@@ -1,0 +1,44 @@
+---
+title: Introduction
+section: Start
+order: 1
+description: Every harness, one interface — Mi is a terminal UI for 10+ coding agent harnesses and custom ACP CLIs with one set of sessions, permissions and themes.
+---
+
+{{splash}}
+
+Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](https://github.com/anomalyco/opencode)'s TUI and [T3 Code](https://github.com/pingdotgg/t3code)'s harness and driving control. It drives each vendor's own harness directly, so every harness keeps its own tools, settings, sign-in and subscription.
+
+> [!WARNING]
+> **Early alpha.** Mi is my daily driver and under active development — expect rough edges, breaking changes, and bugs along the way. If you run into something unexpected, please [open an issue](https://github.com/getmi-dev/mi/issues).
+
+<figure class="preset-shot">
+  <img src="assets/presets/opencode-working.svg" alt="Mi terminal session showing a compact unified left sidebar with sessions, modified files, and bottom-docked context meter beside the transcript, edit diff, and left-bar prompt composer">
+</figure>
+
+- **Every harness, one interface.** All [10 built-in harnesses](harnesses.md#supported-harnesses) and [custom ACP harnesses](harnesses.md#custom-acp-harnesses) appear in one model picker.
+- **No extra prompt.** Mi adds no system prompt. Built-in tools let agents run [agents & subagents](agents.md), switch harnesses, run [Git & PR workflows](git-worktrees.md), use the [Blind Secrets Vault](secrets.md) and [`sudo`](permissions.md#sudo), and load your [plugins & custom tools](plugins.md).
+- **Sessions belong to Mi.** One transcript per [session](sessions.md), uniform across harnesses, with enforced `plan` mode, file-restoring undo, forks, cross-harness handoff, and [isolated Git worktrees](git-worktrees.md).
+- **Built-in workspace tools.** Collapsible [left sidebar with tabs and live inspector](interface.md), a [diff review viewer](diffs-media.md#diff-viewer) with inline review comments, a [rich media viewer](diffs-media.md#rich-media-viewer) with inline video and Picture-in-Picture, plus [`/stats` and `/improve`](cli.md#mi-stats).
+- **One set of permission rules** and OS [sandbox settings](permissions.md#sandbox) for every harness, with a user deny floor and project overrides in JSON — see [Permissions](permissions.md).
+- **Your look.** Six built-in layout [presets](styling.md#presets), 24 built-in [themes](themes.md), and custom presets/themes in `style.toml`.
+
+## Where to go next
+
+| Want to | Read |
+|---|---|
+| Install and run it | [Getting started](getting-started.md) |
+| See combined workflows | [Examples](examples.md) |
+| Check harness sign-in & capabilities | [Harnesses](harnesses.md) |
+| Explore the sidebar, tabs, inspector & prompt tools | [Interface & sidebar](interface.md) |
+| Review diffs and view images or video | [Diffs & media](diffs-media.md) |
+| Use worktrees, `/commit` and `/pr` | [Git & worktrees](git-worktrees.md) |
+| Control what agents may run | [Permissions](permissions.md) |
+| Hand secrets to agents safely | [Secrets](secrets.md) |
+| Add custom tools and plugins | [Plugins & custom tools](plugins.md) |
+| Review privacy, security & vendor compliance | [Privacy & security](privacy.md) |
+| Change how it looks | [Styling](styling.md), [Themes](themes.md) |
+| Look up a CLI flag, command, key or option | [CLI](cli.md), [Commands](commands.md), [Keybindings](keybindings.md), [Configuration](configuration.md) |
+
+> [!TIP]
+> This site follows Mi's themes. Press <kbd>t</kbd> to pick one, <kbd>m</kbd> to switch dark and light, <kbd>/</kbd> to search.

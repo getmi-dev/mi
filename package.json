@@ -1,0 +1,62 @@
+{
+  "name": "mi-code",
+  "version": "0.1.0",
+  "description": "Every harness, one interface — an open-source terminal UI for coding agent harnesses.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://getmi.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getmi-dev/mi.git"
+  },
+  "bugs": {
+    "url": "https://github.com/getmi-dev/mi/issues"
+  },
+  "packageManager": "bun@1.4.4",
+  "workspaces": {
+    "packages": [
+      "packages/*"
+    ],
+    "catalog": {
+      "@opentui/core": "0.9.13",
+      "@opentui/keymap": "0.9.13",
+      "@opentui/solid": "0.9.13",
+      "@tsconfig/bun": "1.0.9",
+      "@types/bun": "1.4.3",
+      "@typescript/native": "npm:typescript@7.1.0-beta",
+      "effect": "4.1.0",
+      "fast-check": "4.9.0",
+      "fuzzysort": "3.1.0",
+      "get-east-asian-width": "1.6.0",
+      "remeda": "2.26.0",
+      "solid-js": "1.9.17",
+      "string-width": "7.2.0",
+      "typescript": "npm:@typescript/typescript6@6.0.2"
+    }
+  },
+  "scripts": {
+    "setup": "bun scripts/setup.ts",
+    "build": "bun scripts/build.ts",
+    "dev": "bun packages/cli/src/main.ts",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun run --filter '*' test",
+    "check": "bun run typecheck && bun run test",
+    "install-local": "bun scripts/install.ts",
+    "docs": "bun docs/build.ts",
+    "docs:dev": "bun docs/build.ts --serve",
+    "docs:screenshots": "bun --cwd packages/tui dev/screenshots.ts"
+  },
+  "overrides": {
+    "@opentui/core": "catalog:",
+    "@opentui/keymap": "catalog:",
+    "@opentui/solid": "catalog:",
+    "@types/bun": "catalog:",
+    "bun-types": "1.4.4",
+    "effect": "catalog:",
+    "solid-js": "catalog:"
+  },
+  "patchedDependencies": {
+    "solid-js@1.9.17": "patches/solid-js@1.9.17.patch"
+  }
+}

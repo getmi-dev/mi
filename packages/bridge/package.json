@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@mi-code/bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc6 --noEmit -p .",
+    "test": "bun test --timeout 30000 --only-failures --pass-with-no-tests"
+  },
+  "dependencies": {
+    "@mi-code/core": "workspace:*",
+    "@opencode/client": "2.5.1"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

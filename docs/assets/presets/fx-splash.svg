@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 969 585" width="969" height="585" role="img" aria-label="Mi fx preset — start screen">
+<title>Mi fx preset — start screen</title>
+<style>text{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13.2px;font-variant-ligatures:none;}</style>
+<rect width="969" height="585" fill="#0d0f14"/>
+<text x="30.8" y="501" fill="#e0914c" xml:space="preserve">&gt; </text>
+<text x="47.6" y="501" fill="#9ba0a9" xml:space="preserve">Ask anything… (@ files · / commands · ! shell)</text>
+<text x="30.8" y="518" fill="#9ba0a9" xml:space="preserve">~/code/mi-code:main</text>
+<text x="812" y="518" fill="#9ba0a9" xml:space="preserve">Claude Opus 4.6</text>
+<text x="896" y="552" fill="#9ba0a9" xml:space="preserve">0.1.0</text>
+</svg>

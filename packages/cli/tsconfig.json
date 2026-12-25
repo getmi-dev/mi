@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../tui/tsconfig.json",
+  // The TUI's keymap bindings only infer correctly when its sources load before this entry,
+  // as they do in the TUI's own project.
+  "include": ["../tui/src", "../tui/dev", "src", "test"]
+}

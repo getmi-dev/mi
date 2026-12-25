@@ -1,0 +1,6 @@
+[install]
+exact = true
+# Only install newly resolved package versions published at least 3 days ago (as upstream OpenCode).
+minimumReleaseAge = 259200
+# The pinned OpenCode packages and OpenTUI are exact versions chosen on purpose, as upstream excludes them.
+minimumReleaseAgeExcludes = ["@opencode/ai", "@opencode/client", "@opencode/plugin", "@opencode/protocol", "@opencode/schema", "@opencode/theme", "@opencode/util", "@opentui/core", "@opentui/core-darwin-arm64", "@opentui/core-darwin-x64", "@opentui/core-linux-arm64", "@opentui/core-linux-arm64-musl", "@opentui/core-linux-x64", "@opentui/core-linux-x64-musl", "@opentui/core-win32-arm64", "@opentui/core-win32-x64", "@opentui/keymap", "@opentui/solid", "bun-types", "typescript@7.1.0-beta"]

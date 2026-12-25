@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800">
+  <title>Mi</title>
+  <!-- Sharp flat-top M with a 45-degree V and colinear slash i.
+       Equal perpendicular cut width (53.76u = 43.75% of the 122.88u stem)
+       for both the vertical M/i channel and the diagonal i cut. -->
+  <path fill="#fff" d="
+    M80 144 H202.88 L400 341.12 L543.36 197.76 V369.28 L400 512.64 L202.88 315.52 V656 H80 Z
+    M597.12 144 H720 V192.64 L597.12 315.52 Z
+    M597.12 391.55 L720 268.67 V656 H597.12 Z
+  "/>
+</svg>

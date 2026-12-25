@@ -1,0 +1,251 @@
+// A Mi window's connection to the host: attaches to the running one, or launches it detached. Reconnects (and
+// relaunches) when the connection drops, so a host that crashed comes back on the next request.
+import { spawn } from "node:child_process"
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import type { Dirs } from "./dirs"
+import { PROTOCOL, readRuntime, type HostRuntime, type Reply } from "./protocol"
+import type { HostEvent } from "./core"
+import type { Method, Params, Result } from "./methods"
+
+export interface HostClientOptions {
+  readonly dirs: Dirs
+  /** This Mi's build: a host of another build is replaced once it is idle. */
+  readonly build: string
+  /** How to start the host: `mi host`, or bun with host.ts from the repository. */
+  readonly command: { readonly command: string; readonly args: ReadonlyArray<string>; readonly env?: Record<string, string> }
+  readonly log?: (message: string, extra?: unknown) => void
+}
+
+/** What a window uses of its host connection; tests serve it from a core in-process. */
+export type HostConnection = Pick<HostClient, "call" | "onEvents" | "onReconnect"> & Partial<Pick<HostClient, "watch">>
+
+export class HostError extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404,
+    readonly tag?: string,
+  ) {
+    super(message)
+  }
+}
+
+const READY_TIMEOUT_MS = 20_000
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export class HostClient {
+  private socket: WebSocket | undefined
+  private connecting: Promise<WebSocket> | undefined
+  private sequence = 0
+  private readonly pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; socket: WebSocket }>()
+  private readonly listeners = new Set<(events: ReadonlyArray<HostEvent>) => void>()
+  private readonly reconnectListeners = new Set<() => void>()
+  private closed = false
+  /** Whether a host answered before: a later connection may have missed events. */
+  private everConnected = false
+  private watchedSessions: ReadonlyArray<string> | undefined
+
+  constructor(private readonly options: HostClientOptions) {}
+
+  /** Connects now (launching the host if needed). Requests connect on their own too. */
+  async connect() {
+    await this.ensure()
+  }
+
+  onEvents(listener: (events: ReadonlyArray<HostEvent>) => void) {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
+
+  /** Called after the connection came back, when events may have been missed. */
+  onReconnect(listener: () => void) {
+    this.reconnectListeners.add(listener)
+    return () => this.reconnectListeners.delete(listener)
+  }
+
+  async call<M extends Method>(method: M, ...params: Params<M> extends undefined ? [] : [Params<M>]): Promise<Result<M>> {
+    const socket = await this.ensure()
+    const id = ++this.sequence
+    return new Promise<Result<M>>((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, socket })
+      socket.send(JSON.stringify({ id, method, params: params[0] ?? {} }))
+    })
+  }
+
+  /** Tells the host which sessions this window wants transcript/streaming events for. */
+  watch(sessions: ReadonlyArray<string>) {
+    this.watchedSessions = sessions
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ id: 0, method: "client.watch", params: { sessions } }))
+    }
+  }
+
+  close() {
+    this.closed = true
+    this.socket?.close()
+  }
+
+  private ensure(): Promise<WebSocket> {
+    if (this.socket?.readyState === WebSocket.OPEN) return Promise.resolve(this.socket)
+    this.connecting ??= this.open().finally(() => (this.connecting = undefined))
+    return this.connecting
+  }
+
+  private async open(): Promise<WebSocket> {
+    const deadline = Date.now() + READY_TIMEOUT_MS
+    const wasConnected = this.everConnected
+    for (;;) {
+      const runtime = readRuntime(this.options.dirs.data)
+      const socket = runtime && alive(runtime.pid) ? await this.attach(runtime).catch(() => undefined) : undefined
+      if (socket && runtime) {
+        if (await this.replaceStale(runtime, socket)) continue
+        this.adopt(socket)
+        if (wasConnected) for (const listener of this.reconnectListeners) listener()
+        return socket
+      }
+      // No host, or one that doesn't answer (its pid may belong to another process now): launch ours.
+      mkdirSync(this.options.dirs.data, { recursive: true })
+      const unlock = lock(path.join(this.options.dirs.data, "host.launching"))
+      if (unlock)
+        try {
+          if (readRuntime(this.options.dirs.data)?.pid === runtime?.pid) rmSync(path.join(this.options.dirs.data, "host.json"), { force: true })
+          await this.launch(deadline)
+        } finally {
+          unlock()
+        }
+      if (Date.now() > deadline) throw new Error(`Mi's host did not start. See ${path.join(this.options.dirs.state, "host.log")}`)
+      await sleep(150)
+    }
+  }
+
+  /** A host of another build is asked to stop when idle; returns whether to look for a new one. */
+  private async replaceStale(runtime: HostRuntime, socket: WebSocket) {
+    if (runtime.build === this.options.build && runtime.protocol === PROTOCOL) return false
+    const reply = await this.request<{ stopping: boolean }>(socket, "host.retire").catch(() => ({ stopping: false }))
+    if (!reply.stopping) {
+      this.options.log?.("using a host of another build while it serves other windows or runs sessions", { host: runtime.build, mi: this.options.build })
+      return false
+    }
+    socket.close()
+    // Wait for it to go before launching ours.
+    for (let attempt = 0; attempt < 50 && alive(runtime.pid); attempt++) await sleep(100)
+    return true
+  }
+
+  /** One request on a socket that isn't the client's yet. */
+  private request<T>(socket: WebSocket, method: string): Promise<T> {
+    const id = ++this.sequence
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, socket })
+      socket.send(JSON.stringify({ id, method, params: {} }))
+    })
+  }
+
+  /** Opens a socket to the host; requests go through it once `adopt`ed. */
+  private attach(runtime: HostRuntime): Promise<WebSocket> {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(`ws://127.0.0.1:${runtime.port}/?token=${runtime.token}`)
+      socket.onopen = () => resolve(socket)
+      socket.onerror = () => reject(new Error("Could not connect to Mi's host"))
+      socket.onmessage = (message) => this.receive(String(message.data))
+      socket.onclose = () => {
+        // Requests sent on it never get an answer now.
+        for (const [id, request] of this.pending)
+          if (request.socket === socket) {
+            this.pending.delete(id)
+            request.reject(new Error("Lost the connection to Mi's host"))
+          }
+        if (this.socket !== socket) return
+        this.socket = undefined
+        if (!this.closed) void this.ensure().catch((error) => this.options.log?.("host reconnect failed", { error: String(error) }))
+      }
+    })
+  }
+
+  private adopt(socket: WebSocket) {
+    this.socket = socket
+    this.everConnected = true
+    if (this.watchedSessions !== undefined && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ id: 0, method: "client.watch", params: { sessions: this.watchedSessions } }))
+    }
+  }
+
+  private receive(data: string) {
+    const message = JSON.parse(data) as Reply | { events: ReadonlyArray<HostEvent> }
+    if ("events" in message) {
+      for (const listener of this.listeners) listener(message.events)
+      return
+    }
+    const pending = this.pending.get(message.id)
+    if (!pending) return
+    this.pending.delete(message.id)
+    if ("error" in message) pending.reject(new HostError(message.error.message, message.error.status, message.error.tag))
+    else pending.resolve(message.result)
+  }
+
+  private async launch(deadline: number) {
+    const { dirs, command } = this.options
+    mkdirSync(dirs.data, { recursive: true })
+    mkdirSync(dirs.state, { recursive: true })
+    const logFd = openSync(path.join(dirs.state, "host.log"), "a")
+    let child
+    try {
+      // Detached: its own session, so closing this terminal doesn't stop it.
+      // Start in the home directory so the shared host never pins an arbitrary project directory.
+      child = spawn(command.command, [...command.args], {
+        cwd: os.homedir(),
+        detached: true,
+        stdio: ["ignore", logFd, logFd],
+        env: { ...process.env, ...command.env, MI_BUILD: this.options.build },
+      })
+    } finally {
+      closeSync(logFd)
+    }
+    child.unref()
+    let exited: number | null | undefined
+    child.once("exit", (code) => (exited = code))
+    while (Date.now() < deadline) {
+      const runtime = readRuntime(dirs.data)
+      if (runtime?.pid === child.pid) return
+      if (exited !== undefined) throw new Error(`Mi's host exited during startup (code ${exited}). See ${path.join(dirs.state, "host.log")}`)
+      await sleep(50)
+    }
+  }
+}
+
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+
+/** Takes a lock file holding this pid; undefined while another live process holds it. */
+function lock(file: string): (() => void) | undefined {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(file, "wx", 0o600)
+      try {
+        writeFileSync(fd, String(process.pid))
+      } finally {
+        closeSync(fd)
+      }
+      return () => rmSync(file, { force: true })
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      let holder = Number.NaN
+      let mtimeMs = 0
+      try {
+        holder = Number(readFileSync(file, "utf8").trim())
+        mtimeMs = statSync(file).mtimeMs
+      } catch {}
+      if (holder > 0 && holder !== process.pid && alive(holder)) return undefined
+      if ((!Number.isFinite(holder) || holder <= 0) && mtimeMs > 0 && Date.now() - mtimeMs < 2_000) return undefined
+      rmSync(file, { force: true })
+    }
+  }
+  return undefined
+}

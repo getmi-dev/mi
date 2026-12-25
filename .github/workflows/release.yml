@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify versions and checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Verify package versions match tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          bun -e '
+            const expected = process.env.GITHUB_REF_NAME.replace(/^v/, "")
+            const files = [
+              "package.json",
+              "packages/core/package.json",
+              "packages/bridge/package.json",
+              "packages/tui/package.json",
+              "packages/cli/package.json",
+            ]
+            for (const file of files) {
+              const pkg = await Bun.file(file).json()
+              if (pkg.version !== expected) {
+                console.error(`${file}: expected version ${expected}, got ${pkg.version}`)
+                process.exit(1)
+              }
+            }
+            console.log(`All package versions match tag v${expected}`)
+          '
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck and test
+        run: bun run check
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-arm64
+            os: macos-15
+          - target: darwin-x64
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: "0.17.1"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build release archive
+        run: bun run build
+
+      - name: Smoke test binary
+        run: |
+          tarball=$(ls dist/mi-code-*-${{ matrix.target }}.tar.gz)
+          tmpdir=$(mktemp -d)
+          tar -xzf "$tarball" -C "$tmpdir"
+          "$tmpdir"/mi-code-*/mi --version
+          rm -rf "$tmpdir"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/mi-code-*-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish draft GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: release-*
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: sha256sum mi-code-*.tar.gz > SHA256SUMS.txt
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --draft \
+            --generate-notes \
+            --title "${GITHUB_REF_NAME}" \
+            release-assets/mi-code-*.tar.gz \
+            release-assets/SHA256SUMS.txt

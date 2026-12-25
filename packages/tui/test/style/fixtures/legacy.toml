@@ -1,0 +1,10 @@
+# Synthetic palette in Omarchy's legacy ANSI form: only colorN keys, no mode.
+color0 = "#101010"
+color1 = "#cc3333"
+color2 = "#33cc33"
+color3 = "#cccc33"
+color4 = "#3366cc"
+color5 = "#cc33cc"
+color6 = "#33cccc"
+color7 = "#e0e0e0"
+color8 = "#707070"
