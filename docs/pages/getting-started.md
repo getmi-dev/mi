@@ -25,9 +25,6 @@ curl -fsSL https://getmi.dev/install.sh | bash
 
 # Homebrew (macOS & Linux)
 brew install getmi-dev/tap/mi
-
-# Arch Linux (AUR)
-yay -S mi-code-bin
 ```
 
 Prebuilt tarballs and `SHA256SUMS.txt` are also available on [GitHub Releases](https://github.com/getmi-dev/mi/releases).
