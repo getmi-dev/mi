@@ -22,7 +22,7 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 
 1. **Unmodified vendor CLIs** driven over their official local interface.
 2. **Credentials stay in vendor CLIs** — Mi never reads, stores, or proxies vendor auth tokens.
-3. **Zero system prompt injection** — harnesses keep their native prompts, rules, and policies.
+3. **Zero system prompt injection** — harnesses keep their native prompts, rules, and policies. Mi's built-in MCP server sends no `instructions` block and can be disabled completely with `"builtinTools": false` in `config.json`.
 4. **No standing approvals** — Mi answers permission requests with single-use `once` or `reject` choices only, so your rules stay in charge.
 
 ## Local security guardrails

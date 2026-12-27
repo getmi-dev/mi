@@ -295,6 +295,22 @@ export const Info = Schema.Struct({
     description:
       'Configure Mi subagents: false disables the `subagent` tool; an object enables or disables presets by name (e.g. { "worker": false }); default true',
   }),
+  // Mi: Mi's built-in MCP tools (`subagent`, `switch_harness`, `session_read`, `worktree`, `sudo`).
+  builtinTools: Schema.optional(
+    Schema.Union([
+      Schema.Boolean,
+      Schema.Struct({
+        subagent: Schema.optional(Schema.Boolean),
+        switch_harness: Schema.optional(Schema.Boolean),
+        session_read: Schema.optional(Schema.Boolean),
+        worktree: Schema.optional(Schema.Boolean),
+        sudo: Schema.optional(Schema.Boolean),
+      }),
+    ]),
+  ).annotate({
+    description:
+      "Configure Mi's built-in MCP tools: false disables all built-in tools (omitting the `mi` MCP server when no custom plugin tools are active); or toggle individual tools (`subagent`, `switch_harness`, `session_read`, `worktree`, `sudo`); default true",
+  }),
 })
 export type Info = Schema.Schema.Type<typeof Info>
 

@@ -95,6 +95,42 @@ export const MI_TOOLS = [
 ] as const
 export type MiTool = (typeof MI_TOOLS)[number]
 
+export type BuiltinToolsConfig = Record<MiTool, boolean>
+
+/** Parses `builtinTools` (and legacy `subagents: false` alias) from `config.json`; defaults all built-in tools to enabled. */
+export function parseBuiltinToolsConfig(value: unknown, subagents?: unknown): BuiltinToolsConfig {
+  if (value === false) {
+    return {
+      subagent: false,
+      switch_harness: false,
+      session_read: false,
+      worktree: false,
+      sudo: false,
+    }
+  }
+  const result: BuiltinToolsConfig = {
+    subagent: true,
+    switch_harness: true,
+    session_read: true,
+    worktree: true,
+    sudo: true,
+  }
+  let subagentExplicit = false
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const map = value as Record<string, unknown>
+    for (const tool of MI_TOOLS) {
+      if (typeof map[tool] === "boolean") {
+        result[tool] = map[tool]
+        if (tool === "subagent") subagentExplicit = true
+      }
+    }
+  }
+  if (!subagentExplicit && subagents === false) {
+    result.subagent = false
+  }
+  return result
+}
+
 /** Extracts the raw tool name if a harness tool call targets Mi's MCP server (`mcp__mi__foo` or `mi_foo`). */
 export function extractMiToolName(name: string): string | undefined {
   const doublePrefix = `mcp__${MI_SERVER}__`
@@ -138,25 +174,10 @@ async function answer(message: RpcMessage, delegation: Delegation, signal: Abort
   switch (message.method) {
     case "initialize": {
       const asked = message.params?.protocolVersion
-      const delegationParts = [
-        delegation.subagent
-          ? "Use `subagent` when the user asks for a subagent preset (e.g. `@reviewer`, `@scout`, `@worker`, or a custom preset) or asks to delegate a task to another harness/model"
-          : undefined,
-        delegation.switchHarness
-          ? "use `switch_harness` only when the user asks to hand the whole session to another harness"
-          : undefined,
-      ].filter(Boolean)
-      const delegationInstruction = delegationParts.length
-        ? `${delegationParts[0]![0]!.toUpperCase()}${delegationParts[0]!.slice(1)}${delegationParts[1] ? `; ${delegationParts[1]}` : ""}. `
-        : ""
-      const worktreeInstruction = delegation.worktree
-        ? "When the user asks to move this session into a new Git worktree, call Mi's `worktree` tool with a short branch name so Mi moves the session into it when your turn ends. "
-        : ""
       return reply({
         protocolVersion: typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: {} },
         serverInfo: { name: MI_SERVER, title: "Mi", version: "0.1.0" },
-        instructions: `Mi runs this session. ${delegationInstruction}${worktreeInstruction}Whenever a command needs \`sudo\` (root privileges), use Mi's \`sudo\` tool instead of running \`sudo\` in a shell or asking the user to run it manually: Mi will trigger the native OS authentication prompt and run the command if approved (or abort if cancelled).`,
       })
     }
     case "ping":
@@ -267,9 +288,11 @@ function call(delegation: Delegation, name: unknown, args: Record<string, unknow
 
 function tools(delegation: Delegation) {
   const usableHarnesses = delegation.harnesses.filter(usable)
-  const catalog = usableHarnesses
-    .map((entry) => `- ${entry.id} (${entry.name}): models ${entry.status.models.map((model) => model.id).join(", ") || "default"}${entry.status.defaultModel ? `; default ${entry.status.defaultModel}` : ""}`)
-    .join("\n")
+  const formatCatalog = (entries: ReadonlyArray<HarnessEntry>) =>
+    entries
+      .map((entry) => `- ${entry.id} (${entry.name}): models ${entry.status.models.map((model) => model.id).join(", ") || "default"}${entry.status.defaultModel ? `; default ${entry.status.defaultModel}` : ""}`)
+      .join("\n")
+  const catalog = formatCatalog(usableHarnesses)
   const presets = delegation.agents ?? []
   const presetCatalog = presets.length
     ? `\n\nSubagent presets (pass \`agent\` to apply their prompt, mode, permissions, and defaults):\n${presets
@@ -284,7 +307,8 @@ function tools(delegation: Delegation) {
         })
         .join("\n")}`
     : ""
-  const others = usableHarnesses.filter((entry) => entry.id !== delegation.harness).map((entry) => entry.id)
+  const othersEntries = usableHarnesses.filter((entry) => entry.id !== delegation.harness)
+  const others = othersEntries.map((entry) => entry.id)
   const coreTools = [
     ...(delegation.subagent
       ? [
@@ -321,12 +345,14 @@ function tools(delegation: Delegation) {
           },
         ]
       : []),
-    ...(delegation.switchHarness
+    ...(delegation.switchHarness && others.length > 0
       ? [
           {
             name: "switch_harness",
             title: "Hand this session to another harness",
-            description: `Hands this whole session to another harness Mi runs, when the user asks to switch to it. The switch happens once your current turn ends, so finish your reply after calling it. The other harness gets this conversation and then \`prompt\`, if given, as its next instruction.\n\nHarnesses:\n${catalog}`,
+            description: delegation.subagent
+              ? `Hands this whole session to another harness Mi runs, when the user asks to switch to it. The switch happens once your current turn ends, so finish your reply after calling it. The other harness gets this conversation and then \`prompt\`, if given, as its next instruction. Available harnesses: ${others.join(", ")} (see \`subagent\` for models).`
+              : `Hands this whole session to another harness Mi runs, when the user asks to switch to it. The switch happens once your current turn ends, so finish your reply after calling it. The other harness gets this conversation and then \`prompt\`, if given, as its next instruction.\n\nHarnesses:\n${formatCatalog(othersEntries)}`,
             inputSchema: {
               type: "object",
               properties: {
@@ -383,7 +409,7 @@ const worktreeTool = () => ({
   name: "worktree",
   title: "Start a worktree",
   description:
-    "Creates a Git worktree on a new branch where Mi keeps its worktrees, and moves this session into it once your current turn ends, so finish your reply after calling it. Use it when the user asks to work in a new worktree. Uncommitted changes stay in the current directory.",
+    "Creates a Git worktree on a new branch where Mi keeps its worktrees, and moves this session into it once your current turn ends, so finish your reply after calling it. Uncommitted changes stay in the current directory.",
   inputSchema: {
     type: "object",
     properties: {
@@ -417,7 +443,7 @@ const sudoTools = () => [
     name: "sudo",
     title: "Run a command with sudo",
     description:
-      "Runs a shell command with elevated privileges via the native OS authentication dialog (Polkit `pkexec` on Linux, SecurityAgent on macOS). Always use this instead of running `sudo` in a shell or asking the user to run a `sudo` command manually: the user authenticates in the OS prompt (or cancels to deny), passwords never touch Mi or logs, and it works even when the harness runs inside a sandbox. Do not prefix `command` with `sudo`.",
+      "Runs a shell command with elevated privileges via the native OS authentication dialog (Polkit `pkexec` on Linux, SecurityAgent on macOS) outside harness sandboxes. The user authenticates or cancels in the OS prompt, so passwords never enter the session or logs. Do not prefix `command` with `sudo`.",
     inputSchema: {
       type: "object",
       properties: {

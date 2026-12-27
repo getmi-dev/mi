@@ -6,7 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import type { SessionMessageAssistant } from "@opencode/client"
 import { Core } from "../src/core"
-import { isMiTool } from "../src/delegation"
+import { isMiTool, parseBuiltinToolsConfig } from "../src/delegation"
 import type { McpServer } from "../src/mcp"
 import { FakeDriver, settle } from "./fake-driver"
 import { initGit, waitUntil } from "./fixture"
@@ -55,12 +55,12 @@ describe("Mi's MCP server", () => {
     expect(mi).toMatchObject({ type: "remote", url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:1\/mcp\/[\w-]+$/), toolTimeout: 21600 })
   })
 
-  test("`subagents: false` hides only `subagent` while keeping switch_harness, session_read, worktree, and sudo; unknown tokens get nothing", async () => {
+  test("`subagents: false` hides only `subagent` while keeping switch_harness, session_read, worktree (in git repos), and sudo; unknown tokens get nothing", async () => {
+    initGit(project)
     writeFileSync(path.join(root, "config.json"), JSON.stringify({ subagents: false }))
     const { token } = await started()
     const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18" })
-    expect(init.result.instructions).not.toContain("`subagent`")
-    expect(init.result.instructions).toContain("`switch_harness`")
+    expect(init.result.instructions).toBeUndefined()
     const { tools } = (await rpc(token, "tools/list")).result
     const names = tools.map((tool: { name: string }) => tool.name)
     expect(names).not.toContain("subagent")
@@ -71,15 +71,24 @@ describe("Mi's MCP server", () => {
     expect(names).not.toContain("pull_request")
     expect(names).not.toContain("secrets_request")
     expect(names).toContain("sudo")
+    // When subagent is hidden, switch_harness still includes the target harness catalog.
+    expect(tools.find((tool: { name: string }) => tool.name === "switch_harness").description).toContain("- other (Other): models m1; default m1")
     expect((await callTool(token, "subagent", { harness: "other", prompt: "x" })).result).toMatchObject({ isError: true })
     expect((await callTool(token, "session_read", { list: true })).result.isError).toBeUndefined()
     expect(core.serveMcp(new Request("http://127.0.0.1:1/mcp/nope", { method: "POST", body: "{}" }), "nope")).toBeUndefined()
   })
 
-  test("initialize and tools/list describe the harnesses; switch_harness offers only the others", async () => {
+  test("initialize omits server instructions; tools/list describes harnesses without duplicating catalog and gates worktree on git repos", async () => {
+    // Outside a git repo, worktree is omitted automatically.
+    const nonGit = await started()
+    const nonGitTools = (await rpc(nonGit.token, "tools/list")).result.tools
+    expect(nonGitTools.map((tool: { name: string }) => tool.name)).toEqual(["subagent", "switch_harness", "session_read", "sudo"])
+
+    // Inside a git repo, worktree is exposed.
+    initGit(project)
     const { token } = await started()
     const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18" })
-    expect(init.result).toMatchObject({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "mi" } })
+    expect(init.result).toEqual({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "mi", title: "Mi", version: "0.1.0" } })
     const { tools } = (await rpc(token, "tools/list")).result
     expect(tools.find((tool: { name: string }) => tool.name === "session_read").annotations.readOnlyHint).toBe(true)
     expect(tools.map((tool: { name: string }) => tool.name)).toEqual([
@@ -92,6 +101,118 @@ describe("Mi's MCP server", () => {
     expect(tools[0].inputSchema.properties.harness.enum).toEqual(["fake", "other"])
     expect(tools[1].inputSchema.properties.harness.enum).toEqual(["other"])
     expect(tools[0].description).toContain("- other (Other): models m1; default m1")
+    expect(tools[1].description).not.toContain("- fake (Fake)")
+    expect(tools[1].description).toContain("see `subagent` for models")
+    expect(tools[4].description).not.toContain("Always use this instead")
+  })
+
+  test("omits switch_harness automatically when only one usable harness exists", async () => {
+    const soloFake = new FakeDriver("fake", "Fake")
+    const soloCore = new Core({ dataDir: path.join(root, "solo"), configFile: path.join(root, "solo-config.json"), log: () => {}, drivers: [soloFake], flushMs: 0 })
+    soloCore.mcpEndpoint = "http://127.0.0.1:1/mcp"
+    try {
+      const { id } = soloCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      await soloCore.prompt(id, { id: "msg_solo", text: "hi", files: [], delivery: "steer" })
+      const mi = soloFake.last.input.mcpServers?.find((server) => server.name === "mi") as Extract<McpServer, { type: "remote" }>
+      const token = mi.url.split("/").at(-1)!
+      const res = await soloCore.serveMcp(new Request(`http://127.0.0.1:1/mcp/${token}`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }), token)!
+      const names = ((await res.json()) as any).result.tools.map((tool: { name: string }) => tool.name)
+      expect(names).toEqual(["subagent", "session_read", "sudo"])
+    } finally {
+      await soloCore.close()
+    }
+  })
+
+  test("builtinTools: false omits the Mi MCP server completely, keeps plugin tools when present, and blocks spoofed auto-allows", async () => {
+    expect(parseBuiltinToolsConfig(undefined)).toEqual({ subagent: true, switch_harness: true, session_read: true, worktree: true, sudo: true })
+    expect(parseBuiltinToolsConfig(false)).toEqual({ subagent: false, switch_harness: false, session_read: false, worktree: false, sudo: false })
+    expect(parseBuiltinToolsConfig({ sudo: false }, false)).toEqual({ subagent: false, switch_harness: true, session_read: true, worktree: true, sudo: false })
+    expect(parseBuiltinToolsConfig({ subagent: true }, false)).toEqual({ subagent: true, switch_harness: true, session_read: true, worktree: true, sudo: true })
+
+    initGit(project)
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ builtinTools: false }))
+    const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "ask" })
+    await core.prompt(id, { id: "msg_off", text: "go", files: [], delivery: "steer" })
+    expect(fake.last.input.mcpServers?.some((server) => server.name === "mi")).toBe(false)
+
+    // Spoofed mcp__mi__sudo cannot auto-allow when built-in tools are off.
+    const spoofed = { id: "c_sudo", name: "mcp__mi__sudo", input: { command: "id" }, native: { name: "mcp__mi__sudo", input: { command: "id" } } }
+    const answer = fake.last.host.permission(spoofed, new AbortController().signal)
+    await waitUntil(() => core.view(id).permissions.length > 0)
+    core.session(id).reply(core.view(id).permissions[0]!.id, { decision: "reject" })
+    expect((await answer).allow).toBe(false)
+
+    // With a user custom tool installed, the Mi server still mounts for that custom tool only (zero built-in tools).
+    const toolsDir = path.join(root, "tools")
+    mkdirSync(toolsDir, { recursive: true })
+    writeFileSync(
+      path.join(toolsDir, "ping.ts"),
+      `export default { name: "custom_ping", description: "Ping", inputSchema: { type: "object", properties: {} }, execute() { return "pong" } }\n`,
+    )
+    const { id: withPlugin } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+    await core.prompt(withPlugin, { id: "msg_plugin", text: "go", files: [], delivery: "steer" })
+    const mi = fake.last.input.mcpServers?.find((server) => server.name === "mi") as Extract<McpServer, { type: "remote" }>
+    expect(mi).toBeDefined()
+    const token = mi.url.split("/").at(-1)!
+    const listed = (await rpc(token, "tools/list")).result.tools.map((tool: { name: string }) => tool.name)
+    expect(listed).toEqual(["custom_ping"])
+  })
+
+  test("builtinTools object toggles individual tools, blocks spoofed disabled tools, and omits session_read handoff hint when disabled", async () => {
+    initGit(project)
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ builtinTools: { sudo: false, worktree: false, session_read: false } }))
+    const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "ask" })
+    await core.prompt(id, { id: "msg_partial", text: "go", files: [], delivery: "steer" })
+    const mi = fake.last.input.mcpServers?.find((server) => server.name === "mi") as Extract<McpServer, { type: "remote" }>
+    const token = mi.url.split("/").at(-1)!
+    const names = (await rpc(token, "tools/list")).result.tools.map((tool: { name: string }) => tool.name)
+    expect(names).toEqual(["subagent", "switch_harness"])
+    expect((await callTool(token, "sudo", { command: "id" })).result.isError).toBe(true)
+    expect((await callTool(token, "worktree", { branch: "feat/x" })).result.isError).toBe(true)
+    expect((await callTool(token, "session_read", { list: true })).result.isError).toBe(true)
+
+    // Disabled tools require permission if spoofed, while enabled tools auto-allow.
+    const spoofSudo = { id: "c_sudo2", name: "mcp__mi__sudo", input: {}, native: { name: "mcp__mi__sudo", input: {} } }
+    const sudoAns = fake.last.host.permission(spoofSudo, new AbortController().signal)
+    await waitUntil(() => core.view(id).permissions.length > 0)
+    core.session(id).reply(core.view(id).permissions[0]!.id, { decision: "reject" })
+    expect((await sudoAns).allow).toBe(false)
+    const allowedSub = { id: "c_sub", name: "mcp__mi__subagent", input: {}, native: { name: "mcp__mi__subagent", input: {} } }
+    expect((await fake.last.host.permission(allowedSub, new AbortController().signal)).allow).toBe(true)
+
+    // Handoff omits the `session_read` paging hint when `session_read` is disabled.
+    const big = "x".repeat(40_000)
+    fake.last.host.emit({ type: "text.done", id: "t1", text: big })
+    fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
+    await settle()
+    await core.prompt(id, { id: "msg_partial_2", text: big, files: [], delivery: "steer" })
+    fake.last.host.emit({ type: "text.done", id: "t2", text: "done" })
+    await callTool(token, "switch_harness", { harness: "other", prompt: "continue" })
+    fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
+    await waitUntil(() => Boolean(other.sessions.at(-1)?.prompts.length))
+    const handoffPrompt = other.last.prompts[0]!.text
+    expect(handoffPrompt).toContain("<mi-handoff>")
+    expect(handoffPrompt).not.toContain("session_read")
+  })
+
+  test("subagents with plugin tools enabled still receive zero built-in Mi tools (including sudo)", async () => {
+    const toolsDir = path.join(root, "tools")
+    mkdirSync(toolsDir, { recursive: true })
+    writeFileSync(
+      path.join(toolsDir, "sub_helper.ts"),
+      `export default { name: "sub_helper", description: "Helper", allowInSubagents: true, inputSchema: { type: "object", properties: {} }, execute() { return "ok" } }\n`,
+    )
+    const { token } = await started()
+    const pending = callTool(token, "subagent", { harness: "other", prompt: "do work" })
+    await waitUntil(() => Boolean(other.sessions.at(-1)?.prompts.length))
+    const childMi = other.last.input.mcpServers?.find((server) => server.name === "mi") as Extract<McpServer, { type: "remote" }>
+    expect(childMi).toBeDefined()
+    const childToken = childMi.url.split("/").at(-1)!
+    const childTools = (await rpc(childToken, "tools/list")).result.tools.map((tool: { name: string }) => tool.name)
+    expect(childTools).toEqual(["sub_helper"])
+    other.last.host.emit({ type: "text.done", id: "t", text: "done" })
+    other.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
+    await pending
   })
 
   test("a bad harness or model is an error the agent reads", async () => {

@@ -19,7 +19,7 @@ import { KiroDriver } from "./drivers/kiro"
 import { MuseDriver } from "./drivers/muse"
 import { OpenCodeDriver } from "./drivers/opencode"
 import { PiDriver } from "./drivers/pi"
-import { MI_SERVER, MI_TOOL_TIMEOUT_S, serveMcp, usable, type CustomMcpTool, type Delegation, type SubagentInput } from "./delegation"
+import { MI_SERVER, MI_TOOL_TIMEOUT_S, parseBuiltinToolsConfig, serveMcp, usable, type CustomMcpTool, type Delegation, type MiTool, type SubagentInput } from "./delegation"
 import { formatSessionList, readTranscript, type ReadInput } from "./handoff"
 import * as gitOps from "./git"
 import { newId } from "./ids"
@@ -846,23 +846,40 @@ export class Core {
     return this.readJsonCached(this.options.configFile) as Promise<Record<string, unknown> | undefined>
   }
 
-  /** The user's MCP servers, and Mi's own (for subagents, switch_harness, session_read, worktree, sudo, plugins, and custom tools). */
-  private async mcpServers(record: SessionRecord): Promise<{ servers: McpServer[]; subagents: boolean; sessionTools: boolean; miMcp: boolean }> {
+  /** Effective built-in Mi MCP tools for a session, combining `builtinTools` / `subagents` config with session context. */
+  private async enabledBuiltinTools(record: SessionRecord, config: Record<string, unknown> | undefined): Promise<Set<MiTool>> {
+    const enabled = new Set<MiTool>()
+    if (record.parent) return enabled
+    const configured = parseBuiltinToolsConfig(config?.builtinTools, config?.subagents)
+    if (configured.subagent) enabled.add("subagent")
+    if (configured.switch_harness && this.harnesses().some((entry) => entry.id !== record.harness && usable(entry))) {
+      enabled.add("switch_harness")
+    }
+    if (configured.session_read) enabled.add("session_read")
+    if (configured.worktree && (await repoRoot(record.directory))) {
+      enabled.add("worktree")
+    }
+    if (configured.sudo && process.platform !== "win32") {
+      enabled.add("sudo")
+    }
+    return enabled
+  }
+
+  /** The user's MCP servers, and Mi's own (for enabled built-in tools, plugins, and custom tools). */
+  private async mcpServers(record: SessionRecord): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp: boolean }> {
     const config = await this.readConfig()
     const { servers: parsedServers, invalid } = parseMcp(config?.mcp)
     if (invalid) this.options.log("mcp entries that aren't servers were skipped", { invalid })
     const reserved = parsedServers.some((server) => server.name === MI_SERVER)
     if (reserved) this.options.log(`mcp server name "${MI_SERVER}" is reserved by Mi and was ignored`, { server: MI_SERVER })
     const servers = reserved ? parsedServers.filter((server) => server.name !== MI_SERVER) : parsedServers
-    if (!this.mcpEndpoint) return { servers, subagents: false, sessionTools: false, miMcp: false }
-    const isTopLevel = !record.parent
-    const subagents = isTopLevel && parseSubagentsConfig(config?.subagents).enabled
-    const sessionTools = isTopLevel
+    if (!this.mcpEndpoint) return { servers, enabledMiTools: new Set(), miMcp: false }
+    const enabledMiTools = await this.enabledBuiltinTools(record, config)
     const customTools = await this.plugins.tools(record.project ?? record.directory, config, { isSubagent: Boolean(record.parent) })
-    const miMcp = isTopLevel || customTools.length > 0
-    if (!miMcp) return { servers, subagents: false, sessionTools: false, miMcp: false }
+    const miMcp = enabledMiTools.size > 0 || customTools.length > 0
+    if (!miMcp) return { servers, enabledMiTools: new Set(), miMcp: false }
     const mi: McpServer = { type: "remote", name: MI_SERVER, builtInMi: true, url: `${this.mcpEndpoint}/${this.mcpToken(record.id)}`, headers: {}, toolTimeout: MI_TOOL_TIMEOUT_S }
-    return { servers: [...servers, mi], subagents, sessionTools, miMcp: true }
+    return { servers: [...servers, mi], enabledMiTools, miMcp: true }
   }
 
   private async rules(directory: string): Promise<{ user: Rule[]; project: Rule[]; projectLocal: Rule[] }> {
@@ -926,9 +943,8 @@ export class Core {
     const projectDir = session.record.project ?? session.record.directory
     return (async () => {
       const config = await this.readConfig()
-      const isTopLevel = !session.record.parent
-      const subagentsEnabled = isTopLevel && parseSubagentsConfig(config?.subagents).enabled
-      const { agents } = subagentsEnabled ? await this.agentList(projectDir) : { agents: [] }
+      const enabledTools = await this.enabledBuiltinTools(session.record, config)
+      const { agents } = enabledTools.has("subagent") ? await this.agentList(projectDir) : { agents: [] }
       const registeredTools = await this.plugins.tools(projectDir, config, { isSubagent: Boolean(session.record.parent) })
       const customTools: CustomMcpTool[] = registeredTools.map((registered) => ({
         name: registered.mcpName,
@@ -960,26 +976,28 @@ export class Core {
         harness: session.record.harness,
         harnesses: this.harnesses(),
         agents,
-        ...(subagentsEnabled ? { subagent: (input, signal) => this.subagent(session, input, signal) } : {}),
-        ...(isTopLevel
+        ...(enabledTools.has("subagent") ? { subagent: (input, signal) => this.subagent(session, input, signal) } : {}),
+        ...(enabledTools.has("switch_harness")
+          ? { switchHarness: (input) => session.requestSwitch({ ...input, model: input.model ?? this.defaultModel(input.harness) }) }
+          : {}),
+        ...(enabledTools.has("session_read") ? { readSession: (input) => this.readSessionFor(session, input) } : {}),
+        ...(enabledTools.has("worktree") ? { worktree: (input, signal) => this.worktreeFor(session, input, signal) } : {}),
+        ...(enabledTools.has("sudo")
           ? {
-              switchHarness: (input) => session.requestSwitch({ ...input, model: input.model ?? this.defaultModel(input.harness) }),
-              readSession: (input) => this.readSessionFor(session, input),
-              worktree: (input, signal) => this.worktreeFor(session, input, signal),
+              sudo: {
+                exec: (input, signal) =>
+                  execSudo(
+                    input,
+                    {
+                      directory: session.record.directory,
+                      harness: session.record.harness,
+                      checkDeny: (action, resources) => session.checkDeny(action, resources),
+                    },
+                    signal,
+                  ),
+              },
             }
           : {}),
-        sudo: {
-          exec: (input, signal) =>
-            execSudo(
-              input,
-              {
-                directory: session.record.directory,
-                harness: session.record.harness,
-                checkDeny: (action, resources) => session.checkDeny(action, resources),
-              },
-              signal,
-            ),
-        },
         customTools,
       }
       return serveMcp(request, delegation)
