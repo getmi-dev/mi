@@ -7,6 +7,7 @@ import {
   findParts,
   findPattern,
   findRanges,
+  markdownPlainText,
   offsetRow,
   paintChunks,
 } from "../src/routes/session/find"
@@ -152,6 +153,15 @@ describe("find", () => {
     expect(offsetRow(info, text, text.indexOf("beta"))).toBe(0)
     expect(offsetRow(info, text, text.indexOf("gamma"))).toBe(1)
     expect(offsetRow(info, text, text.indexOf("second"))).toBe(2)
+  })
+
+  test("markdownPlainText hides fence info strings and unwraps emphasis while keeping code verbatim", () => {
+    const plain = markdownPlainText("```typescript\nconst a = 1 * 2\n```\n\nWe use typescript, **foo**bar and [docs](https://example.com).")
+    expect(plain).toContain("const a = 1 * 2")
+    expect(plain).toContain("We use typescript, foobar and docs.")
+    expect(plain).not.toContain("https://example.com")
+    expect(findRanges(plain, findPattern("typescript")).length).toBe(1)
+    expect(findRanges(plain, findPattern("foobar")).length).toBe(1)
   })
 })
 
@@ -345,4 +355,89 @@ test("Find highlights prompts and markdown, moves between matches, and clears on
   await search("haystack")
   await app.waitForFrame((frame) => frame.includes("Find · 1 of 1"))
   await app.waitFor(() => currentOn("haystack")[0] === "The haystack was summarized.")
+})
+
+test("Find searches across unmounted messages on a large transcript without eagerly mounting every row", async () => {
+  const sessionID = "ses_find_large"
+  const location = { directory, project: { id: "project", directory, canonical: directory } }
+  const model = { providerID: "demo", id: "model" }
+  const total = 140
+  const messages = Array.from({ length: total }, (_, index) => ({
+    id: `msg-${String(index).padStart(3, "0")}`,
+    type: "user",
+    text:
+      index === 0
+        ? "First unmounted beacon"
+        : index === 70
+          ? "Middle unmounted beacon"
+          : index === total - 1
+            ? "Tail visible beacon"
+            : `Filler row ${index}`,
+    time: { created: index + 1 },
+  }))
+
+  await using app = await createAppFixture({
+    width: 100,
+    height: 30,
+    args: { sessionID },
+    config: { animations: false, tabs: { mode: "off" } },
+    fetch: async (url) => {
+      if (url.pathname === `/api/session/${sessionID}`)
+        return json({
+          data: {
+            id: sessionID,
+            projectID: "project",
+            title: "Large Find",
+            agent: "build",
+            model,
+            location: { directory },
+            cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: { created: 0, updated: 0 },
+          },
+        })
+      if (url.pathname === `/api/session/${sessionID}/message`) return json({ data: messages.toReversed(), cursor: {} })
+      if (url.pathname === `/api/session/${sessionID}/inbox`) return json({ data: [] })
+      if (url.pathname === "/api/agent")
+        return json({ location, data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }] })
+      if (url.pathname === "/api/provider") return json({ location, data: [{ id: "demo", name: "Demo" }] })
+      if (url.pathname === "/api/model")
+        return json({ location, data: [{ id: "model", providerID: "demo", name: "Demo Model", variants: [] }] })
+      return undefined
+    },
+  })
+  await app.ready
+  await app.waitForFrame((frame) => frame.includes("Tail visible beacon"))
+
+  const countMountedFiller = () => {
+    let found = 0
+    const walk = (node: { plainText?: string; getChildren: () => any[] }) => {
+      if (typeof node.plainText === "string" && node.plainText.startsWith("Filler row ")) found++
+      for (const child of node.getChildren()) walk(child)
+    }
+    walk(app.renderer.root as any)
+    return found
+  }
+
+  app.mockInput.pressKey("x", { ctrl: true })
+  app.mockInput.pressKey("f")
+  await app.waitForFrame((frame) => frame.includes("Find in session..."))
+  await app.mockInput.typeText("beacon")
+
+  // Finds all 3 matches (including unmounted rows 0 and 70) and jumps to match 1 without mounting all 140 rows.
+  await app.waitForFrame((frame) => frame.includes("Find · 1 of 3") && frame.includes("First unmounted beacon"))
+  expect(countMountedFiller()).toBeLessThan(80)
+
+  // Next jumps cleanly to match 2 (middle) and match 3 (tail), keeping mounted rows bounded.
+  app.mockInput.pressEnter()
+  await app.waitForFrame((frame) => frame.includes("Find · 2 of 3") && frame.includes("Middle unmounted beacon"))
+  expect(countMountedFiller()).toBeLessThan(80)
+
+  app.mockInput.pressEnter()
+  await app.waitForFrame((frame) => frame.includes("Find · 3 of 3") && frame.includes("Tail visible beacon"))
+  expect(countMountedFiller()).toBeLessThan(80)
+
+  // Previous wraps back cleanly to match 2.
+  app.mockInput.pressEnter({ shift: true })
+  await app.waitForFrame((frame) => frame.includes("Find · 2 of 3") && frame.includes("Middle unmounted beacon"))
 })
