@@ -25,6 +25,13 @@ import {
 import os from "node:os"
 import path from "node:path"
 
+export class InstructionsArgumentError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "InstructionsArgumentError"
+  }
+}
+
 export type InstructionConfigEntry = boolean | string
 export type InstructionsConfig = Readonly<Record<string, InstructionConfigEntry>>
 
@@ -368,12 +375,12 @@ export function inspectInstructions(options: InstructionsOptions): InstructionsS
         targetState = "broken-symlink"
         detail = pointsToMi
           ? !sourceExists && resolvedLink === sourcePath
-            ? "Symlink target ~/.config/mi/AGENTS.md is missing"
+            ? `Symlink target ${shortenHome(sourcePath, home)} is missing`
             : `Mi symlink target is missing (${resolvedLink})`
           : `Broken symlink pointing to ${resolvedLink}`
       } else if (!sourceExists) {
         targetState = pointsToMi ? "stale" : "foreign-symlink"
-        detail = pointsToMi ? "Source ~/.config/mi/AGENTS.md is missing" : `Symlinked to ${resolvedLink}`
+        detail = pointsToMi ? `Source ${shortenHome(sourcePath, home)} is missing` : `Symlinked to ${resolvedLink}`
       } else if (resolvedLink === expectedLinkTarget) {
         if (expectedMode === "direct") {
           targetState = "synced"
@@ -502,13 +509,13 @@ export function syncInstructions(options: SyncInstructionsOptions): InstructionS
   const backup = options.backup === true
 
   const report = inspectInstructions(options)
+  const requested = selectTargets(report.targets, options.harnesses, "sync")
   if (!report.sourceExists) {
     throw new Error(
       `Source instructions file not found at ${report.sourcePath}. Create it or run \`mi instructions adopt <harness|path>\` first.`,
     )
   }
 
-  const requested = selectTargets(report.targets, options.harnesses, "sync")
   const sourceContent = readFileSync(report.sourcePath, "utf8")
   const sourceHash = sha256(sourceContent)
   const state = readState(report.generatedDir)
@@ -708,14 +715,14 @@ export function adoptInstructions(sourceRef: string, options: AdoptInstructionsO
   const home = options.home ?? os.homedir()
   const report = inspectInstructions(options)
   const trimmed = sourceRef.trim()
-  if (!trimmed) throw new Error("Provide a harness ID (e.g. `claude`) or file path to adopt")
+  if (!trimmed) throw new InstructionsArgumentError("Provide a harness ID (e.g. `claude`) or file path to adopt")
 
   const matchedTarget = report.targets.find((item) => item.id === trimmed)
   const fromPath = matchedTarget ? matchedTarget.targetPath : path.resolve(expandPath(trimmed, home))
 
   const content = readTextIfFile(fromPath)
   if (content === undefined) {
-    throw new Error(`Could not read instructions file at ${fromPath}`)
+    throw new InstructionsArgumentError(`Could not read instructions file at ${fromPath}`)
   }
 
   if (path.resolve(fromPath) === path.resolve(report.sourcePath)) {
@@ -748,13 +755,15 @@ export function adoptInstructions(sourceRef: string, options: AdoptInstructionsO
 /** Formats a human-readable status report for `mi instructions status`. */
 export function formatInstructionsStatus(report: InstructionsStatusReport, home = os.homedir()): string {
   const out: string[] = []
-  out.push(`Source: ${shortenHome(report.sourcePath, home)} (${report.sourceExists ? "present" : "missing"})`)
+  const sourceDisplay = shortenHome(report.sourcePath, home)
+  const configDisplay = shortenHome(path.dirname(report.sourcePath), home)
+  out.push(`Source: ${sourceDisplay} (${report.sourceExists ? "present" : "missing"})`)
   if (report.sidecars.length > 0) {
     out.push(
       `Sidecars: ${report.sidecars.map((s) => `${path.basename(s.path)}${s.empty ? " (empty)" : ""}`).join(", ")}`,
     )
   } else {
-    out.push("Sidecars: none (optional ~/.config/mi/AGENTS.<harness>.md)")
+    out.push(`Sidecars: none (optional ${configDisplay}/AGENTS.<harness>.md)`)
   }
   out.push("")
 
@@ -774,7 +783,7 @@ export function formatInstructionsStatus(report: InstructionsStatusReport, home 
   const unlinkedInstalled = report.targets.filter((t) => t.enabled && t.state !== "synced")
   if (!report.sourceExists) {
     out.push("")
-    out.push("Create ~/.config/mi/AGENTS.md or run `mi instructions adopt <harness|path>` to get started.")
+    out.push(`Create ${sourceDisplay} or run \`mi instructions adopt <harness|path>\` to get started.`)
   } else if (unlinkedInstalled.length > 0) {
     out.push("")
     const needsOverride = unlinkedInstalled.some(
@@ -811,7 +820,9 @@ function selectTargets(
   for (const id of filter) {
     const target = byId.get(id)
     if (!target) {
-      throw new Error(`Unknown harness "${id}" for instructions ${op}. Known: ${targets.map((t) => t.id).join(", ")}`)
+      throw new InstructionsArgumentError(
+        `Unknown harness "${id}" for instructions ${op}. Known: ${targets.map((t) => t.id).join(", ")}`,
+      )
     }
     selected.push(target)
   }

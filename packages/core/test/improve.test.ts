@@ -1,6 +1,6 @@
 // `mi improve`: local session mining (6 analyzers), PR-review learning, idempotent applying, and formatting.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { SessionMessageInfo } from "@opencode/client"
@@ -891,5 +891,97 @@ describe("applying proposals and formatting", () => {
     } finally {
       await core.close()
     }
+  })
+
+  test("loadExistingPermissionRules honors MI_HOME and XDG_CONFIG_HOME when filtering already-applied proposals", async () => {
+    for (const i of [1, 2, 3]) {
+      saveSession({ id: `env-perm-${i}` }, [
+        user(`ep${i}`, "run tests", i * 10_000),
+        assistant(i * 10_001, { tools: [approvedBash("bun test")] }),
+      ])
+    }
+
+    const prevMiHome = process.env.MI_HOME
+    const prevXdgConfig = process.env.XDG_CONFIG_HOME
+    const miHomeDir = mkdtempSync(path.join(os.tmpdir(), "mi-improve-mihome-"))
+    const xdgConfigDir = mkdtempSync(path.join(os.tmpdir(), "mi-improve-xdg-"))
+    try {
+      // 1. MI_HOME/config/config.json with matching permission rule hides the proposal.
+      const miConfigDir = path.join(miHomeDir, "config")
+      mkdirSync(miConfigDir, { recursive: true })
+      writeFileSync(path.join(miConfigDir, "config.json"), JSON.stringify({ permissions: { shell: { "bun test*": "allow" } } }))
+      process.env.MI_HOME = miHomeDir
+
+      const withMiHome = await analyzeImprove(store, { directory: project, checkDiffKept: false })
+      expect(withMiHome.proposals.some((p) => p.id === "perm-allow-bun-test")).toBe(false)
+      expect(withMiHome.skippedApplied).toBeGreaterThanOrEqual(1)
+
+      // 2. XDG_CONFIG_HOME/mi/config.json with matching permission rule also hides the proposal when MI_HOME is unset.
+      delete process.env.MI_HOME
+      const xdgMiDir = path.join(xdgConfigDir, "mi")
+      mkdirSync(xdgMiDir, { recursive: true })
+      writeFileSync(path.join(xdgMiDir, "config.json"), JSON.stringify({ permissions: { shell: { "bun test*": "allow" } } }))
+      process.env.XDG_CONFIG_HOME = xdgConfigDir
+
+      const withXdg = await analyzeImprove(store, { directory: project, checkDiffKept: false })
+      expect(withXdg.proposals.some((p) => p.id === "perm-allow-bun-test")).toBe(false)
+      expect(withXdg.skippedApplied).toBeGreaterThanOrEqual(1)
+    } finally {
+      if (prevMiHome === undefined) delete process.env.MI_HOME
+      else process.env.MI_HOME = prevMiHome
+      if (prevXdgConfig === undefined) delete process.env.XDG_CONFIG_HOME
+      else process.env.XDG_CONFIG_HOME = prevXdgConfig
+      rmSync(miHomeDir, { recursive: true, force: true })
+      rmSync(xdgConfigDir, { recursive: true, force: true })
+    }
+  })
+
+  test("deduplicates identical steering bullets in agents-md-steering-patterns proposal", async () => {
+    for (const i of [1, 2, 3, 4]) {
+      saveSession({ id: `dup-steer-${i}` }, [
+        user(`du${i}`, "run tests", i * 10_000),
+        assistant(i * 10_001, { tools: [] }),
+        user(`dc${i}`, "No, don't use npm here — use bun test instead", i * 10_000 + 2_000),
+        assistant(i * 10_001 + 2_000, { tools: [] }),
+      ])
+    }
+
+    const report = await analyzeImprove(store, { directory: project, checkDiffKept: false })
+    const steering = report.proposals.find((p) => p.id === "agents-md-steering-patterns")
+    expect(steering).toBeDefined()
+    const bullets = steering!.content.split("\n").filter((line) => line.startsWith("- "))
+    expect(bullets).toEqual(["- No, don't use npm here — use bun test instead"])
+  })
+
+  test("excludes normal no-match exit code 1 from rg/grep while still mining real exit code 2+ errors", async () => {
+    for (const i of [1, 2, 3]) {
+      saveSession({ id: `rg-nomatch-${i}` }, [
+        user(`rgu${i}`, "search codebase", i * 10_000),
+        assistant(i * 10_001, {
+          tools: [
+            failedBash("rg nonexistentSymbol src/", "Exit code 1"),
+            failedBash("grep -rn missingToken packages/", "Command exited with code 1"),
+            failedBash("cd packages && rg anotherMiss", "exit status 1"),
+          ],
+        }),
+      ])
+    }
+
+    const noMatchReport = await analyzeImprove(store, { directory: project, checkDiffKept: false })
+    expect(noMatchReport.proposals.some((p) => p.id === "agents-md-failed-cmd-rg")).toBe(false)
+    expect(noMatchReport.proposals.some((p) => p.id === "agents-md-failed-cmd-grep")).toBe(false)
+
+    // Exit code 2 (actual rg error such as invalid flag / bad regex) MUST still be mined.
+    for (const i of [1, 2, 3]) {
+      saveSession({ id: `rg-err2-${i}` }, [
+        user(`rge${i}`, "bad regex search", 100_000 + i * 10_000),
+        assistant(100_001 + i * 10_000, {
+          tools: [failedBash("rg --bogus-flag pattern src/", "Exit code 2")],
+        }),
+      ])
+    }
+
+    const realErrReport = await analyzeImprove(store, { directory: project, checkDiffKept: false })
+    expect(realErrReport.proposals.some((p) => p.id === "agents-md-failed-cmd-rg")).toBe(true)
   })
 })

@@ -2,10 +2,13 @@
 // content-hash-pinned repository trust for `.mi/plugins/` and `.mi/tools/`.
 import { useKeyboard } from "@opentui/solid"
 import { createSignal, For, onMount, Show } from "solid-js"
+import { useConfig } from "../config"
 import { useClient } from "../context/client"
+import { useTuiTerminalEnvironment } from "../context/runtime"
 import { useTheme } from "../context/theme"
 import { DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
 import { useToast } from "../ui/toast"
+import { resolveUserConfigDisplay } from "../util/config-directories"
 
 interface TrustChange {
   readonly path: string
@@ -42,9 +45,12 @@ interface PluginInventory {
 
 export function DialogPlugins() {
   const client = useClient()
+  const config = useConfig()
   const dialog = useDialog()
+  const env = useTuiTerminalEnvironment().variables ?? process.env
   const theme = useTheme().surface("dialog")
   const toast = useToast()
+  const userConfigDir = () => resolveUserConfigDisplay(config.path, env)
 
   const [inventory, setInventory] = createSignal<PluginInventory | undefined>()
   const [busy, setBusy] = createSignal(false)
@@ -103,7 +109,7 @@ export function DialogPlugins() {
       header={
         <DialogHeader
           title="Plugins, Custom Tools & Project Trust"
-          description="User: ~/.config/mi/{plugins,tools} · Project: .mi/{plugins,tools} (hash-pinned trust)"
+          description={`User: ${userConfigDir()}/{plugins,tools} · Project: .mi/{plugins,tools} (hash-pinned trust)`}
           onClose={() => dialog.clear()}
         />
       }
@@ -137,7 +143,7 @@ export function DialogPlugins() {
             <text fg={theme.text.muted}>
               {busy()
                 ? "Loading plugins…"
-                : "No custom tools or plugins found. Drop a .ts file in ~/.config/mi/tools/ or a plugin folder in ~/.config/mi/plugins/."}
+                : `No custom tools or plugins found. Drop a .ts file in ${userConfigDir()}/tools/ or a plugin folder in ${userConfigDir()}/plugins/.`}
             </text>
           }
         >

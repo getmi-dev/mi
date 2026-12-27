@@ -102,6 +102,11 @@ try {
   process.exit(2)
 }
 
+if (!process.stdin.isTTY || !process.stdout.isTTY) {
+  console.error("mi: interactive terminal (TTY) required")
+  process.exit(1)
+}
+
 // MI_HOME puts every directory under one root, for isolated runs; absolute, for the host.
 const home = process.env.MI_HOME
 if (home) process.env.MI_HOME = path.resolve(home)

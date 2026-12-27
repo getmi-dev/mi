@@ -41,6 +41,7 @@ export {
 } from "./sudo"
 export {
   BUILTIN_INSTRUCTION_HARNESSES,
+  InstructionsArgumentError,
   adoptInstructions,
   formatInstructionsStatus,
   formatStateLabel,

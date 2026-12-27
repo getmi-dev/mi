@@ -44,6 +44,15 @@ test("mi stats reads without starting the host and writes nothing", () => {
   expect(JSON.parse(empty.stdout.toString())).toMatchObject({ turns: 0, sessions: 0 })
   expect(existsSync(path.join(home, "data"))).toBe(false)
 
+  const overviewJson = run("--section", "overview", "--format", "json")
+  expect(overviewJson.exitCode).toBe(0)
+  expect(JSON.parse(overviewJson.stdout.toString())).toMatchObject({
+    turns: 0,
+    sessions: 0,
+    usage: [],
+    projects: [],
+  })
+
   const help = run("--help")
   expect(help.exitCode).toBe(0)
   expect(help.stdout.toString()).toContain("--no-diff-kept")

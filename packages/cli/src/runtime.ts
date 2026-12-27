@@ -12,7 +12,7 @@ export const MAX_LOG_BYTES = 5 * 1024 * 1024
 export const errorDetail = (error: unknown) => (error instanceof Error ? (error.stack ?? error.message) : String(error))
 
 export function parseCliArgs(argv: string[]) {
-  return parseArgs({
+  const parsed = parseArgs({
     args: argv,
     allowPositionals: true,
     options: {
@@ -26,6 +26,15 @@ export function parseCliArgs(argv: string[]) {
       help: { type: "boolean", short: "h" },
     },
   })
+  if (!parsed.values.help && !parsed.values.version) {
+    if (parsed.positionals.length > 1) {
+      throw new Error(`unexpected argument: ${parsed.positionals[1]}`)
+    }
+    if (parsed.values.fork && !parsed.values.session && !parsed.values.continue) {
+      throw new Error("--fork requires --session or --continue")
+    }
+  }
+  return parsed
 }
 
 export function resolveDirectory(input: string | undefined, cwd = process.cwd()): string {

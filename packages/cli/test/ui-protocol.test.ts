@@ -1014,4 +1014,71 @@ sys.exit(rc)`,
       wedgedServer.stop(true)
     }
   }, 30_000)
+
+  test("passes `instructions` subcommand through directly in interactive TTY without contacting UI daemon", async () => {
+    const dir = tempDir()
+    const clientBin = compileClient(dir)
+    const cliEntry = path.resolve(import.meta.dir, "../src/main.ts")
+    const sockPath = path.join(dir, "unused-ui.sock")
+    const miHome = path.join(dir, "mi-home")
+    let daemonContacted = false
+
+    const server = Bun.listen({
+      unix: sockPath,
+      socket: {
+        open(socket) {
+          daemonContacted = true
+          socket.end()
+        },
+        data() {},
+      },
+    })
+
+    try {
+      const ptyProc = Bun.spawn(
+        [
+          "python3",
+          "-c",
+          `import os, pty, select, subprocess, sys, time
+master, slave = pty.openpty()
+env = dict(os.environ)
+env["MI_RUNTIME"] = sys.argv[2]
+env["MI_RUNTIME_ENTRY"] = sys.argv[3]
+env["MI_UI_SOCK"] = sys.argv[4]
+env["MI_HOME"] = sys.argv[5]
+p = subprocess.Popen([sys.argv[1], "instructions", "status"], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+os.close(slave)
+out = bytearray()
+deadline = time.monotonic() + 5.0
+while time.monotonic() < deadline:
+    r, _, _ = select.select([master], [], [], 0.1)
+    if master in r:
+        try:
+            chunk = os.read(master, 4096)
+            if not chunk: break
+            out.extend(chunk)
+        except OSError:
+            break
+    if p.poll() is not None:
+        break
+rc = p.wait(timeout=2)
+os.close(master)
+sys.stdout.buffer.write(out)
+sys.exit(rc)`,
+          clientBin,
+          process.execPath,
+          cliEntry,
+          sockPath,
+          miHome,
+        ],
+        { stdout: "pipe", stderr: "pipe" },
+      )
+      const [out, exitCode] = await Promise.all([new Response(ptyProc.stdout).text(), ptyProc.exited])
+      expect(exitCode).toBe(0)
+      expect(daemonContacted).toBe(false)
+      expect(out).toContain(`Source: ${path.join(miHome, "config", "AGENTS.md")} (missing)`)
+    } finally {
+      server.stop(true)
+    }
+  }, 30_000)
 })
