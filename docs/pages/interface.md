@@ -62,5 +62,5 @@ Press <kbd>↓</kbd> with an empty prompt to open an inline subagent picker abov
 ## Usage limits & alerts
 
 - **Plan limits (`/usage`):** Inspect quota windows and per-model breakdowns; Mi refreshes limits after each turn and warns when approaching a cap.
-- **Session mining (`/improve`):** Mine workflow fixes for `AGENTS.md`, skills, presets, and permission rules in `/improve`. See [`mi improve`](cli.md#mi-improve).
+- **Workflow audits (`/mi-improve`):** Use the built-in `/mi-improve` skill ([`mi skills`](cli.md#mi-skills)) to audit sessions, PR reviews, and active setup on demand.
 - **Attention alerts:** Enable sounds and unfocused desktop notifications per event under [`attention`](configuration.md#attention) in `config.json` (or `/settings`).

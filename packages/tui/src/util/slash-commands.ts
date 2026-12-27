@@ -70,7 +70,6 @@ const COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "mode.switch": ["permissions", "permission", "approvals", "yolo", "auto", "allow-all", "always-approve"],
   "provider.connect": ["login"],
   "usage.show": ["usage", "cost", "quota", "credits"],
-  "improve.show": ["improve"],
   "app.settings": ["config", "settings"],
   "theme.switch": ["theme", "themes"],
   "help.show": ["help"],

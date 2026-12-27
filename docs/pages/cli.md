@@ -25,7 +25,7 @@ mi [directory] [options]
 
 Mode precedence: `--mode`, then `MI_MODE`, then `mode` in `config.json`, then `full-access`. See [Permissions](permissions.md#modes).
 
-To open a directory whose name matches a subcommand (like `improve`, `trust`, `instructions`, or `skills`), pass a relative path such as `mi ./improve`.
+To open a directory whose name matches a subcommand (like `trust`, `instructions`, or `skills`), pass a relative path such as `mi ./trust`.
 
 ## Examples
 
@@ -37,28 +37,6 @@ mi -c --fork                          # fork the last session
 mi -s ses_01J... -p "now add tests"   # continue a session with a prompt
 mi -m ask -p "audit the auth flow"    # start in Ask mode
 ```
-
-## mi improve
-
-```sh
-mi improve [--period 30d] [--project [dir]] [--pr] [--scope project|developer] [--format text|md|json] [--apply <id|all>] [--ai] [--agent] [--harness harness[/model]]
-```
-
-Mines local session history (and optionally merged PR reviews via `gh`) for repeated command failures, steering corrections, frequently approved permissions, reread files, and recurring workflows, then proposes concrete updates to `AGENTS.md`, `.mi/permissions.json`, skills, and subagent presets.
-
-Runs fast local mining by default without calling any model. Add `--ai` for on-demand read-only LLM synthesis, or `--agent` to launch an interactive investigation session backed by `session_read`. `/improve` runs the same flow inside Mi (`a` apply, `m` pick agent, `w` refine with live-streaming AI, `e`/`E` investigate).
-
-| Option | Default | Effect |
-|---|---|---|
-| `--period <period>` | `30d` | `7d`, `30d`, `4w`, … or `all` |
-| `--project [dir]` | | Restrict to this directory (default `.`) |
-| `--pr` | | Also analyze human review comments from recent merged PRs via `gh` |
-| `--scope <scope>` | `project` | `project` or `developer` target for generated proposals |
-| `--format <format>` | `text` | `text`, `md`, or `json` (`json` prints session info without opening TUI with `--agent`) |
-| `--apply <id\|all>` | | Apply one proposal or all proposals (not combined with `--agent`) |
-| `--ai` | | Run on-demand read-only LLM synthesis (uses `--harness`, [`writer`](configuration.md#writer), or recent agent) |
-| `--agent` | | Launch an interactive investigation session backed by `session_read` |
-| `--harness <harness[/model]>` | | Harness (or `harness/model`) for `--ai` or `--agent` |
 
 ## mi trust
 
@@ -96,7 +74,7 @@ Sync global `AGENTS.md` (resolved from `instructions.source` in `config.json`, e
 mi skills [status|sync|toggle|enable|disable|adopt|unlink] [--harness <id>] [--backup] [--force] [--move] [--dry-run] [--json]
 ```
 
-Manage built-in Mi skills (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`) and sync shared skills from `~/.agents/skills` (configurable via [`skills.source`](configuration.md#harnesses-modes-subagents)) across installed harnesses. Native `~/.agents/skills` readers (Codex, Antigravity, OpenCode, Pi) and `~/.claude/skills` readers (Copilot, Cursor when Claude is synced) avoid duplicate links automatically. Existing unmanaged copies and foreign symlinks are never overwritten without `--backup` or `--force`. `/skills` (<kbd>tab</kbd> or `/skills manage`) provides the same toggling and sync controls inside Mi.
+Manage built-in Mi skills (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`) and sync shared skills from `~/.agents/skills` (configurable via [`skills.source`](configuration.md#harnesses-modes-subagents)) across installed harnesses. Native `~/.agents/skills` readers (Codex, Antigravity, OpenCode, Pi) and `~/.claude/skills` readers (Copilot, Cursor when Claude is synced) avoid duplicate links automatically. Existing unmanaged copies and foreign symlinks are never overwritten without `--backup` or `--force`. `/skills` (<kbd>tab</kbd> or `/skills manage`) provides the same toggling and sync controls inside Mi.
 
 | Command | Effect |
 |---|---|

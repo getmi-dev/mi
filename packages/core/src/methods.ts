@@ -1,6 +1,5 @@
 // What a Mi window can ask the host: every method takes one JSON object and answers JSON.
 import type { Core, CreateInput } from "./core"
-import { applyImproveProposal, type ImproveProposal, type ImproveReport, type ImproveScope } from "./improve"
 import type { Mode } from "./permissions"
 import type { PromptInput } from "./session"
 
@@ -17,45 +16,6 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
     if (core.working) return { restarting: false }
     setTimeout(() => host.stop("restarted from a window"), 10)
     return { restarting: true }
-  },
-
-  /** `/improve`: fast local session mining + on-demand Stage 2 writer synthesis. */
-  "improve.run": (input: {
-    runId?: string
-    period?: string
-    directory?: string
-    baseDir?: string
-    includePr?: boolean
-    scope?: ImproveScope
-    synthesize?: boolean
-    offline?: boolean
-    writer?: string
-    includeApplied?: boolean
-  }) => core.runImprove(input),
-  "improve.cancel": (input: { runId: string }) => core.cancelImprove(input.runId),
-  "improve.investigate": (input: {
-    period?: string
-    directory: string
-    projectOnly?: boolean
-    includePr?: boolean
-    scope?: ImproveScope
-    proposalId?: string
-    report?: ImproveReport
-    harness?: string
-    model?: string
-    variant?: string
-    agent?: string
-    mode?: Mode
-  }) => core.investigateImprove(input),
-  "improve.apply": (input: { proposal: ImproveProposal; directory: string }) => {
-    const result = applyImproveProposal(input.proposal, input.directory)
-    if (input.proposal.scope === "developer" && input.proposal.kind === "agents_md" && result.action !== "unchanged") {
-      core.refreshManagedInstructionsSafe()
-    }
-    if (input.proposal.scope === "developer" && input.proposal.kind === "skill" && result.action !== "unchanged") {
-      core.refreshManagedSkillsSafe()
-    }
-    return result
   },
 
   "harness.list": () => core.harnesses(),

@@ -353,7 +353,7 @@ function tools(delegation: Delegation) {
               properties: {
                 session_id: {
                   type: "string",
-                  description: "Optional ID of another session in this project (or any project when cross-project read is enabled) to inspect",
+                  description: "Optional ID of another session in this project to inspect",
                 },
                 list: {
                   type: "boolean",

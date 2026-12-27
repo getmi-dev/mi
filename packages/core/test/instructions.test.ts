@@ -298,7 +298,7 @@ describe("drift detection & safety", () => {
 })
 
 describe("Core & RPC integration", () => {
-  test("instructions.* RPC and improve.apply refresh managed generated files automatically", () => {
+  test("instructions.* RPC refreshes managed generated files automatically", () => {
     const { root, home, configDir, dataDir } = setupSandbox()
     const customTarget = path.join(home, ".custom-agent", "AGENTS.md")
     const configFile = path.join(configDir, "config.json")

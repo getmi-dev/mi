@@ -50,7 +50,6 @@ const { values, positionals } = parsed
 
 if (values.help) {
   console.log(`mi [directory] [options]
-mi improve [options] Mine local sessions & PR reviews for AGENTS.md, skills, agents, and rules (mi improve --help)
 mi trust [cmd] [dir] Inspect or approve project-local .mi/plugins and .mi/tools (mi trust --help)
 mi instructions [cmd] Sync global AGENTS.md across installed harnesses (mi instructions --help)
 mi skills [cmd]      Manage Mi built-in skills and sync ~/.agents/skills across harnesses (mi skills --help)

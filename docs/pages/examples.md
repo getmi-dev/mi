@@ -61,11 +61,11 @@ Save a reusable preset in `~/.config/mi/presets/<name>.toml` (inheriting from a 
 
 In standalone terminals, `tabs.mode` and `sidebar.inspector` default to `"auto"` and show automatically; inside Herdr, Rex, or cmux, both hide automatically so the multiplexer owns panes and chrome (set `tabs.mode: "on"` or `sidebar.inspector: "show"` in `config.json` to keep either visible). See [Custom presets](styling.md#custom-presets) and [Configuration](configuration.md#tabs).
 
-## 6. Weekly hygiene loop: `mi improve --pr`
+## 6. Weekly hygiene loop: `/mi-improve`
 
 Turn repeated friction and human PR feedback into lasting repo improvements:
 
-1. Run `mi improve --period 30d --pr` (add `--ai` for LLM synthesis) or open `/improve` inside Mi to review findings from recent sessions and merged PR reviews.
-2. Refine findings with `w` and apply updates directly to `AGENTS.md`, `.mi/permissions.json`, skills, or subagent presets.
+1. Run the built-in `/mi-improve` skill inside Mi (pick project, developer, or PR review scope) to audit `mi.db` / `session_read`, optional `gh`/`glab` PR comments, `AGENTS.md`, skills, subagent presets, permission rules, and installed/enabled tools.
+2. Confirm the ranked proposals you want and let the agent apply concise updates directly.
 
-See [`mi improve`](cli.md#mi-improve).
+See [`mi skills`](cli.md#mi-skills).

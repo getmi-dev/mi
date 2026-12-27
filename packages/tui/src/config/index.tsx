@@ -74,7 +74,7 @@ export const Info = Schema.Struct({
         Schema.Union([Schema.Boolean, Schema.Record(Schema.String, Schema.Boolean)]),
       ).annotate({
         description:
-          'Configure Mi built-in skills (mi-commit, mi-pr, mi-pr-review, mi-1password): false disables all, or map names to true/false (e.g. { "mi-pr": false }); default true',
+          'Configure Mi built-in skills (mi-commit, mi-pr, mi-pr-review, mi-1password, mi-improve): false disables all, or map names to true/false (e.g. { "mi-pr": false }); default true',
       }),
       harnesses: Schema.optional(
         Schema.Record(Schema.String, Schema.Union([Schema.Boolean, Schema.String])),
@@ -321,10 +321,10 @@ export const Info = Schema.Struct({
     description:
       'Configure Mi subagents: false disables the `subagent` tool; an object enables or disables presets by name (e.g. { "worker": false }); default true',
   }),
-  // Mi: cheap harness/model for hidden utility turns (fallback session titles and `/improve --ai`).
+  // Mi: cheap harness/model for hidden utility turns (fallback session titles).
   writer: Schema.optional(Schema.String).annotate({
     description:
-      'harness/model for hidden utility turns (fallback session titles and `/improve` AI refinement), e.g. "claude/haiku"',
+      'harness/model for hidden utility turns (fallback session titles), e.g. "claude/haiku"',
   }),
   // Mi: fallback session title generation when a harness does not emit a native title (requires `writer`; default true).
   titles: Schema.optional(Schema.Boolean).annotate({

@@ -18,7 +18,7 @@ import {
 
 export const SKILLS_HELP = `mi skills [command] [options]
 
-Manage built-in Mi skills (mi-commit, mi-pr, mi-pr-review, mi-1password) and sync shared skills
+Manage built-in Mi skills (mi-commit, mi-pr, mi-pr-review, mi-1password, mi-improve) and sync shared skills
 from ~/.agents/skills (configurable via skills.source) across installed harnesses.
 
 Commands:

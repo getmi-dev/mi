@@ -79,7 +79,7 @@ Set `authMethodId` if the ACP agent requires an `authenticate` call. Saved edits
 
 ## Writer
 
-One cheap `harness/model` for Mi's hidden read-only utility turns (fallback session titles and `mi improve --ai` / `/improve`):
+One cheap `harness/model` for Mi's hidden read-only utility turns (fallback session titles):
 
 ```json
 { "writer": "claude/haiku" }
@@ -87,7 +87,7 @@ One cheap `harness/model` for Mi's hidden read-only utility turns (fallback sess
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `writer` | `string` | *(unset)* | `harness/model` for hidden utility turns. When unset: fallback [titles](sessions.md#titles) stay off, and [`mi improve --ai`](cli.md#mi-improve) falls back to the most recent usable agent (`--harness` overrides per run). |
+| `writer` | `string` | *(unset)* | `harness/model` for hidden utility turns. When unset, fallback [titles](sessions.md#titles) stay off. |
 | `titles` | `boolean` | `true` | Generate fallback session titles with `writer` when a harness does not emit a native title. Set `false` to disable even when `writer` is configured. See [Titles](sessions.md#titles). |
 
 ## Input
