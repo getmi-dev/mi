@@ -253,5 +253,7 @@ test.each([true, false])("/usage shows the current harness's plan limits (report
   const frame = await setup.waitForFrame(
     (frame) => /Codex · Session .*12% left/.test(frame) && /Codex · Weekly .*60% left/.test(frame),
   )
+  expect(frame).toContain("Search usage")
+  expect(frame).not.toContain("Search models")
   expect(frame).not.toContain("Claude Code · Session")
 })

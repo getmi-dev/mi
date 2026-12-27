@@ -1,13 +1,16 @@
 // Mi: harness status and checking. Lists every harness with its status and how to sign in with its own CLI.
 // Progress arrives as `rpc.mi.harness.updated` events.
+import { useTerminalDimensions } from "@opentui/solid"
 import { Show, createSignal, onCleanup, onMount } from "solid-js"
 import { useClient } from "../context/client"
 import { useEvent } from "../context/event"
 import { useTheme } from "../context/theme"
+import { DIALOG_LIST_INSET, dialogWidth } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
-import { HARNESS_UPDATED, harnessApi, harnessStatusText, type Harness } from "../util/harness"
+import { HARNESS_UPDATED, harnessApi, harnessRowDisplay, type Harness } from "../util/harness"
+import { stringWidth } from "../util/string-width"
 import { Spinner } from "./spinner"
 
 /** Follows the harness list: reloads it when harnesses change and merges live updates over in-flight list loads. */
@@ -60,6 +63,7 @@ export function useHarnesses() {
 export function DialogHarnesses() {
   const toast = useToast()
   const theme = useTheme().surface("dialog")
+  const dimensions = useTerminalDimensions()
   const { api, list, error } = useHarnesses()
   onMount(() => void api.refresh().catch((cause) => toast.error(cause)))
 
@@ -85,17 +89,28 @@ export function DialogHarnesses() {
     })
   }
 
+  const rowWidth = () => Math.max(20, Math.min(dialogWidth("medium"), dimensions().width) - DIALOG_LIST_INSET * 2)
+
   return (
     <DialogSelect<string>
       title="Harnesses"
       flat={true}
-      options={(list() ?? []).map((harness) => ({
-        value: harness.id,
-        title: harness.name,
-        description: harnessStatusText(harness),
-        footer: action(harness),
-        onSelect: () => choose(harness),
-      }))}
+      options={(list() ?? []).map((harness) => {
+        const footer = action(harness)
+        const budget = Math.max(
+          12,
+          rowWidth() - stringWidth(harness.name) - 1 - (footer ? stringWidth(footer) + 1 : 0),
+        )
+        const display = harnessRowDisplay(harness, budget)
+        return {
+          value: harness.id,
+          title: harness.name,
+          description: display.description,
+          ...(display.detail ? { detail: display.detail } : {}),
+          footer,
+          onSelect: () => choose(harness),
+        }
+      })}
       emptyView={
         <box paddingLeft={4} paddingRight={4}>
           <Show

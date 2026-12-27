@@ -120,12 +120,26 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
             })
           batch(() => {
             const changed = this.current()?.id !== id
+            const previousSelection = changed ? model.selection() : undefined
             if (changed) model.remember()
             setAgentStore("current", id)
             if (route.data.type === "session") setAgentStore("draftBySession", route.data.sessionID, { agent: id })
-            // Retain both selections while agent and model commits arrive separately.
-            const selected = changed && route.data.type === "session" ? model.current() : undefined
-            if (selected) model.set(selected)
+            // Retain both selections while agent and model commits arrive separately, and carry over
+            // model + effort variant when switching to an agent without its own model override (e.g. plan).
+            if (changed) {
+              const target = this.current()
+              if (route.data.type === "session") {
+                const remembered = target ? model.remembered(route.data.sessionID, target.id) : undefined
+                if (!remembered && !target?.model && previousSelection) {
+                  model.setSelection(previousSelection)
+                } else {
+                  const selected = model.current()
+                  if (selected) model.set(selected)
+                }
+              } else if (target && !target.model && previousSelection && !model.hasNewSessionModel(target.id)) {
+                model.set(previousSelection)
+              }
+            }
           })
         },
         move(direction: 1 | -1) {
@@ -283,7 +297,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         const session = data.session.get(sessionID)
         const selected =
           selectionState.selectionBySessionAgent[sessionID]?.[current.id] ??
-          (!session?.agent || session.agent === current.id ? durableSelection(sessionID) : undefined)
+          (!session?.agent || session.agent === current.id || !current.model ? durableSelection(sessionID) : undefined)
         if (selected) {
           const info = findModel(selected)
           return {
@@ -368,6 +382,16 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       return {
         current: currentModel,
         selection: currentSelection,
+        remembered(sessionID: string, agentID: string) {
+          return selectionState.selectionBySessionAgent[sessionID]?.[agentID]
+        },
+        hasNewSessionModel(agentID: string) {
+          return selectionState.newSessionModelByLocationAgent[locationAgentKey(agentID)] !== undefined
+        },
+        setSelection(selection: ModelSelection) {
+          if (route.data.type !== "session") return
+          setSessionDraft(route.data.sessionID, { ...selection })
+        },
         remember() {
           const current = agent.current()
           const selection = currentSelection()

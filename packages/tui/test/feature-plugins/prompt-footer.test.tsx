@@ -111,10 +111,18 @@ test("prompt footer can hide shortcut hints", async () => {
     },
   } as unknown as Context
   const [hints, setHints] = createSignal(true)
+  const [agent, setAgent] = createSignal("build")
   const app = await testRender(
     () => (
       <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
-        <PromptFooter context={context} sessionID="session" mode="normal" showDetails={true} hints={hints()} />
+        <PromptFooter
+          context={context}
+          sessionID="session"
+          mode="normal"
+          showDetails={true}
+          hints={hints()}
+          agent={agent()}
+        />
       </box>
     ),
     { width: 80, height: 1 },
@@ -125,9 +133,14 @@ test("prompt footer can hide shortcut hints", async () => {
     expect(app.captureCharFrame()).toContain("shift+tab plan")
     expect(app.captureCharFrame()).toContain("ctrl+p commands")
 
+    setAgent("plan")
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain("shift+tab build")
+    expect(app.captureCharFrame()).not.toContain("shift+tab plan")
+
     setHints(false)
     await app.renderOnce()
-    expect(app.captureCharFrame()).not.toContain("shift+tab plan")
+    expect(app.captureCharFrame()).not.toContain("shift+tab build")
     expect(app.captureCharFrame()).not.toContain("ctrl+p commands")
   } finally {
     app.renderer.destroy()

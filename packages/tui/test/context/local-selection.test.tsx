@@ -175,6 +175,22 @@ test("same-model agent switches clear drafts without a model acknowledgment", as
   expect(setup.local.model.current()?.modelID).toBe("second")
 })
 
+test("switching to plan mode keeps the active model and effort variant visible", async () => {
+  await using setup = await renderLocal({
+    models: [model("first", ["low", "high"]), model("second", ["low", "high"])],
+    agents: [agent("build"), agent("plan")],
+    sessions: [session("ses_plan_effort", { providerID: "provider", id: "first", variant: "high" })],
+  })
+  await setup.data.session.sync("ses_plan_effort")
+  setup.route.navigate({ type: "session", sessionID: "ses_plan_effort" })
+  expect(setup.local.model.variant.current()).toBe("high")
+
+  setup.local.agent.set("plan")
+  expect(setup.local.agent.current()?.id).toBe("plan")
+  expect(setup.local.model.selection()).toEqual({ providerID: "provider", modelID: "first", variant: "high" })
+  expect(setup.local.model.variant.current()).toBe("high")
+})
+
 async function publishSelection(
   setup: Awaited<ReturnType<typeof renderLocal>>,
   agent: string,

@@ -121,7 +121,7 @@ export function DialogUsage() {
             ]
               .filter(Boolean)
               .join(" · ")}
-            placeholder="Search models"
+            placeholder="Search usage"
             options={[
               ...windows().map((item) => {
                 const left = item.limit.budget.limit > 0 ? item.limit.left / item.limit.budget.limit : 1

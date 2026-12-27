@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { harnessStatusText, needsCheck, type Harness } from "../../src/util/harness"
+import { harnessRowDisplay, harnessStatusText, needsCheck, truncateWords, type Harness } from "../../src/util/harness"
 
 const harness = (patch: Partial<Harness>): Harness => ({
   id: "antigravity",
@@ -36,5 +36,29 @@ describe("harness status", () => {
       false,
     )
     expect(needsCheck(harness({ status: "ready", models: 0 }))).toBe(false)
+  })
+
+  test("keeps Signed in visible alongside a word-truncated warning note and full detail", () => {
+    const warning =
+      "Mi speaks the protocol of 0.116.0; you have 0.118.0. If Codex misbehaves in Mi, update Mi."
+    const codex = harness({
+      id: "codex",
+      name: "Codex",
+      status: "warning",
+      signedIn: true,
+      models: 3,
+      message: warning,
+    })
+    expect(harnessStatusText(codex)).toBe(`Signed in · ${warning}`)
+
+    const row = harnessRowDisplay(codex, 44)
+    expect(row.description.startsWith("Signed in · ")).toBe(true)
+    expect(row.description.length).toBeLessThanOrEqual(44)
+    expect(row.description.endsWith("…")).toBe(true)
+    // Truncates cleanly on a word boundary instead of clipping mid-word.
+    expect(row.description).not.toMatch(/ \w…$/)
+    expect(row.detail).toBe(warning)
+
+    expect(truncateWords("alpha beta gamma delta", 14)).toBe("alpha beta…")
   })
 })

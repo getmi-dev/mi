@@ -220,3 +220,64 @@ test("subagent spawned live via session.created fetches and renders its transcri
   )
   expect(childMessageReads).toBeGreaterThanOrEqual(1)
 })
+
+test("inline subagent picker resets inactive filter when switching to another session", async () => {
+  const sessionA = { ...session("ses_filter_a"), title: "Session A" }
+  const childA = { ...session("ses_filter_a_child"), parentID: sessionA.id, title: "Finished work", agent: "Explore" }
+  const sessionB = { ...session("ses_filter_b"), title: "Session B" }
+  const childB = { ...session("ses_filter_b_child"), parentID: sessionB.id, title: "Live work", agent: "Explore" }
+
+  await using setup = await createAppFixture({
+    width: 100,
+    height: 30,
+    config: { animations: false, tabs: { mode: "off" } },
+    args: { sessionID: sessionA.id },
+    fetch: (url) => {
+      if (url.pathname === "/api/session/active") return json({ data: { [childB.id]: { type: "running" } } })
+      if (url.pathname === "/api/session") {
+        const parentID = url.searchParams.get("parentID")
+        if (parentID === sessionA.id) return json({ data: [childA], cursor: {} })
+        if (parentID === sessionB.id) return json({ data: [childB], cursor: {} })
+        return json({ data: [sessionA, childA, sessionB, childB], cursor: {} })
+      }
+      if (url.pathname === `/api/session/${sessionA.id}`) return json({ data: sessionA })
+      if (url.pathname === `/api/session/${childA.id}`) return json({ data: childA })
+      if (url.pathname === `/api/session/${sessionB.id}`) return json({ data: sessionB })
+      if (url.pathname === `/api/session/${childB.id}`) return json({ data: childB })
+      if (url.pathname === `/api/session/${sessionA.id}/message`)
+        return json({ data: [{ id: "m_a", type: "user", text: "Session A prompt", time: { created: 1 } }], cursor: {} })
+      if (url.pathname.endsWith("/message")) return json({ data: [], cursor: {} })
+      if (url.pathname.endsWith("/inbox")) return json({ data: [] })
+    },
+  })
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("Session A prompt"))
+  await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof TextareaRenderable)
+
+  // Open picker in session A and toggle ctrl+a to inactive.
+  setup.mockInput.pressArrow("down")
+  await setup.waitForFrame((frame) => frame.includes("No active subagents"))
+  setup.mockInput.pressKey("a", { ctrl: true })
+  await setup.waitForFrame((frame) => frame.includes("Explore: Finished work"))
+  setup.mockInput.pressEscape()
+  await setup.waitForFrame((frame) => !frame.includes("Explore: Finished work"))
+  await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof TextareaRenderable)
+
+  // Switch to session B via /sessions dialog.
+  await setup.mockInput.typeText("/sessions")
+  await setup.waitForFrame((frame) => frame.includes("/sessions"))
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("Session B"))
+  setup.mockInput.pressArrow("down")
+  await setup.renderOnce()
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("1 subagent"))
+  await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof TextareaRenderable)
+
+  // Open picker in session B: filter must have reset to active, showing the live subagent.
+  setup.mockInput.pressArrow("down")
+  const frame = await setup.waitForFrame(
+    (text) => text.includes("Subagents") && text.includes("Explore: Live work") && text.includes("Running"),
+  )
+  expect(frame).not.toContain("No inactive subagents")
+})
