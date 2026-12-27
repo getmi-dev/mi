@@ -17,7 +17,7 @@
 import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
 import type { Agent } from "./driver"
-import { parseRules, READ_ONLY_INSPECTION_SHELL_RULES, type Rule } from "./permissions"
+import { parseRules, PLAN_MUTATION_PERMISSIONS, READ_ONLY_INSPECTION_SHELL_RULES, type Rule } from "./permissions"
 
 export interface CustomAgent {
   readonly name: string
@@ -46,6 +46,7 @@ const READ_ONLY_REVIEW_PERMISSIONS: ReadonlyArray<Rule> = [
   { action: "edit", resource: "*", effect: "deny" },
   { action: "shell", resource: "*", effect: "deny" },
   ...READ_ONLY_INSPECTION_SHELL_RULES,
+  ...PLAN_MUTATION_PERMISSIONS,
 ]
 
 const READ_ONLY_SCOUT_PERMISSIONS: ReadonlyArray<Rule> = [...READ_ONLY_REVIEW_PERMISSIONS]

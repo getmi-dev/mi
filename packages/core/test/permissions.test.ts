@@ -8,6 +8,7 @@ import {
   describe as describeRule,
   evaluate,
   evaluateAll,
+  isBlanketDenied,
   judge,
   matches,
   modeOf,
@@ -16,6 +17,7 @@ import {
   persistRules,
   policyFor,
   resolveSandbox,
+  SANDBOX_READ_ONLY_PERMISSIONS,
   type Rule,
 } from "../src/permissions"
 import { subjectFor, type Subject } from "../src/subject"
@@ -405,5 +407,37 @@ describe("config", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  test("SANDBOX_READ_ONLY_PERMISSIONS enforces edit, mutation, and shell-write denials even in full-access", () => {
+    const policy = policyFor({ mode: "full-access", sandbox: SANDBOX_READ_ONLY_PERMISSIONS })
+    expect(judge(policy, subjectFor("Edit", { file_path: "/p/a.ts" }, "/p")).effect).toBe("deny")
+    expect(judge(policy, subjectFor("bash", { command: "rm -rf dist" }, "/p")).effect).toBe("deny")
+    expect(judge(policy, subjectFor("bash", { command: "echo hi > out.txt" }, "/p")).effect).toBe("deny")
+    expect(judge(policy, { action: "git.worktree", resources: ["mi/feat"], external: [], save: [], metadata: {} }).effect).toBe("deny")
+    expect(judge(policy, { action: "sudo", resources: ["id"], external: [], save: [], metadata: {} }).effect).toBe("deny")
+    // Opaque shell commands escalate to ask when sandbox denies edit.
+    expect(judge(policy, subjectFor("bash", { command: "echo $(date)" }, "/p")).effect).toBe("ask")
+    // Plain reads and read-only shell commands remain allowed.
+    expect(judge(policy, subjectFor("Read", { file_path: "/p/a.ts" }, "/p")).effect).toBe("allow")
+    expect(judge(policy, subjectFor("bash", { command: "git status" }, "/p")).effect).toBe("allow")
+  })
+
+  test("isBlanketDenied detects blanket denies while respecting narrower allow/ask exceptions", () => {
+    expect(isBlanketDenied(policyFor({ mode: "full-access", user: [rule("sudo", "*", "deny")] }), "sudo")).toBe(true)
+    expect(isBlanketDenied(policyFor({ mode: "full-access", user: [rule("sudo", "rm *", "deny")] }), "sudo")).toBe(false)
+    expect(
+      isBlanketDenied(
+        policyFor({ mode: "full-access", user: [rule("sudo", "*", "deny"), rule("sudo", "apt *", "allow")] }),
+        "sudo",
+      ),
+    ).toBe(false)
+    expect(
+      isBlanketDenied(
+        policyFor({ mode: "full-access", user: [rule("sudo", "apt *", "allow"), rule("sudo", "*", "deny")] }),
+        "sudo",
+      ),
+    ).toBe(true)
+    expect(isBlanketDenied(policyFor({ mode: "full-access", sandbox: SANDBOX_READ_ONLY_PERMISSIONS }), "sudo")).toBe(true)
   })
 })

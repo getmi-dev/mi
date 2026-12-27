@@ -45,6 +45,7 @@ beforeEach(() => {
     log: () => {},
     drivers: [fake],
     flushMs: 0,
+    sudoAvailable: () => true,
   })
   core.mcpEndpoint = "http://127.0.0.1:1/mcp"
 })

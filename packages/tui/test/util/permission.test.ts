@@ -32,4 +32,25 @@ test("preserves permission roots and self-contained metadata", () => {
       },
     }),
   ).toMatchObject({ title: 'Publish "Report" to console:opencode.ai:org_1 (private)', lines: [] })
+  expect(
+    permissionPresentation({
+      action: "sudo",
+      resources: ["systemctl restart nginx"],
+      metadata: {
+        command: "systemctl restart nginx",
+        reason: "Reload config",
+        cwd: "/etc/nginx",
+        warning: "Runs as root outside the workspace-write sandbox (with network access)",
+      },
+    }),
+  ).toEqual({
+    icon: "#",
+    title: "Sudo command",
+    lines: [
+      "$ sudo systemctl restart nginx",
+      "Reason: Reload config",
+      "Directory: /etc/nginx",
+      "Warning: Runs as root outside the workspace-write sandbox (with network access)",
+    ],
+  })
 })

@@ -49,9 +49,17 @@ export interface WorktreeInput {
   readonly base?: string
 }
 
-/** Mi's built-in sudo runner: prompts via the native OS authentication dialog outside harness sandboxes. */
+/** Mi's built-in sudo runner: confirms in Mi's TUI and prompts via the native OS authentication dialog. */
 export interface SudoTool {
+  /** When false, omitted from `tools/list` while still returning policy denials on stale calls. */
+  readonly exposed?: boolean
   exec(input: SudoExecInput, signal: AbortSignal): Promise<string>
+}
+
+export interface WorktreeTool {
+  /** When false, omitted from `tools/list` while still returning policy denials on stale calls. */
+  readonly exposed?: boolean
+  run(input: WorktreeInput, signal: AbortSignal): Promise<string>
 }
 
 /** A user custom tool or plugin tool mounted on Mi's MCP server. */
@@ -78,7 +86,7 @@ export interface Delegation {
   /** A page of this session's own transcript. Omit to hide `session_read`. */
   readonly readSession?: (input: ReadInput) => string
   /** Creates a tracked worktree on a new branch and moves the session into it on turn end. */
-  readonly worktree?: (input: WorktreeInput, signal: AbortSignal) => Promise<string>
+  readonly worktree?: WorktreeTool | ((input: WorktreeInput, signal: AbortSignal) => Promise<string>)
   readonly sudo?: SudoTool
   readonly customTools?: ReadonlyArray<CustomMcpTool>
 }
@@ -205,7 +213,8 @@ function call(delegation: Delegation, name: unknown, args: Record<string, unknow
       const branch = text(args.branch)
       if (!branch) throw new Error("`branch` is required")
       const base = text(args.base)
-      return delegation.worktree({ branch, ...(base ? { base } : {}) }, signal)
+      const run = typeof delegation.worktree === "function" ? delegation.worktree : delegation.worktree.run
+      return run({ branch, ...(base ? { base } : {}) }, signal)
     }
     if (delegation.sudo && name === "sudo") return callSudo(delegation.sudo, args, signal)
     const custom = delegation.customTools?.find((tool) => tool.name === name)
@@ -402,7 +411,14 @@ function tools(delegation: Delegation) {
     inputSchema: tool.inputSchema,
     ...(tool.annotations ? { annotations: tool.annotations } : {}),
   }))
-  return [...coreTools, ...(delegation.worktree ? [worktreeTool()] : []), ...(delegation.sudo ? sudoTools() : []), ...custom]
+  const worktreeExposed = isWorktreeExposed(delegation.worktree)
+  const sudoExposed = Boolean(delegation.sudo && delegation.sudo.exposed !== false)
+  return [...coreTools, ...(worktreeExposed ? [worktreeTool()] : []), ...(sudoExposed ? sudoTools() : []), ...custom]
+}
+
+function isWorktreeExposed(worktree: Delegation["worktree"]): boolean {
+  if (!worktree) return false
+  return typeof worktree === "function" ? true : worktree.exposed !== false
 }
 
 const worktreeTool = () => ({
@@ -443,7 +459,7 @@ const sudoTools = () => [
     name: "sudo",
     title: "Run a command with sudo",
     description:
-      "Runs a shell command with elevated privileges via the native OS authentication dialog (Polkit `pkexec` on Linux, SecurityAgent on macOS) outside harness sandboxes. The user authenticates or cancels in the OS prompt, so passwords never enter the session or logs. Do not prefix `command` with `sudo`.",
+      "Runs a shell command with elevated privileges after Mi TUI confirmation and the native OS authentication dialog (Polkit `pkexec` on Linux, SecurityAgent on macOS) outside harness sandboxes. The user reviews and confirms the command in Mi, then authenticates or cancels in the OS prompt, so passwords never enter the session or logs. Do not prefix `command` with `sudo`.",
     inputSchema: {
       type: "object",
       properties: {

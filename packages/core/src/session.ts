@@ -24,16 +24,19 @@ import {
   blockedMessage,
   describe,
   evaluate,
+  isBlanketDenied,
   judge,
   PLAN_MUTATION_PERMISSIONS,
   PLAN_READ_ONLY_PERMISSIONS,
   policyFor,
+  SANDBOX_READ_ONLY_PERMISSIONS,
   type Policy,
   type ResolvedSandbox,
   type Rule,
 } from "./permissions"
 import type { NativeRef, SessionRecord, StatsEvent, Store, TurnRecord } from "./store"
 import { subjectFor, type Subject } from "./subject"
+import { sudoSubject, type SudoExecInput } from "./sudo"
 import { ZERO_TOKENS, type SessionView } from "./view"
 
 export interface SessionDeps {
@@ -881,6 +884,7 @@ export class LiveSession {
       user: rules.user,
       project: rules.project,
       projectLocal: rules.projectLocal,
+      ...(sandbox?.mode === "read-only" ? { sandbox: SANDBOX_READ_ONLY_PERMISSIONS } : {}),
       agent: customAgent?.permissions,
       approved: record.approved,
     })
@@ -1658,11 +1662,34 @@ export class LiveSession {
     if (!answer.allow) throw new Error(answer.message ?? `The user declined ${action}`)
   }
 
-  /** Effective permission policy for this session, including plan-mode tightening when active. */
+  /** Resolves the active OS sandbox policy for this session's current access mode. */
+  async resolvedSandbox(): Promise<ResolvedSandbox | undefined> {
+    const access = this.record.mode === "full-access" ? "full" : "project"
+    return this.deps.sandbox?.(access)
+  }
+
+  /** Whether `action` is blanket-denied under the current policy with no narrower allow/ask exception. */
+  async isActionBlanketDenied(action: string): Promise<boolean> {
+    return isBlanketDenied(await this.policy(), action)
+  }
+
+  /**
+   * Authorizes a `sudo` tool call: enforces `sudo`, `shell`, `read`, `edit`, and `external_directory` deny rules,
+   * and always requires one-shot Mi TUI confirmation before invoking the native OS dialog.
+   */
+  async authorizeSudo(input: SudoExecInput, signal: AbortSignal): Promise<void> {
+    const sandbox = await this.resolvedSandbox()
+    const { subject } = sudoSubject(input, this.record.directory, { sandbox })
+    const answer = await this.check(subject, signal)
+    if (!answer.allow) throw new Error(answer.message ?? "User cancelled sudo request")
+  }
+
+  /** Effective permission policy for this session, including read-only sandbox and plan-mode tightening when active. */
   private async policy(): Promise<Policy> {
     const { record } = this
-    const rules = await this.deps.rules(record.directory)
+    const [rules, sandbox] = await Promise.all([this.deps.rules(record.directory), this.resolvedSandbox()])
     const agentRules = record.customAgent ? (await this.deps.customAgent?.(record.customAgent, record.harness))?.permissions : undefined
+    const sandboxRules = sandbox?.mode === "read-only" ? SANDBOX_READ_ONLY_PERMISSIONS : undefined
     const planRules =
       record.agent === "plan"
         ? this.driver?.session.planFallback
@@ -1674,6 +1701,7 @@ export class LiveSession {
       user: rules.user,
       project: rules.project,
       projectLocal: rules.projectLocal,
+      ...(sandboxRules ? { sandbox: sandboxRules } : {}),
       ...(planRules ? { plan: planRules } : {}),
       agent: agentRules,
       approved: record.approved,

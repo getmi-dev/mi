@@ -72,6 +72,23 @@ export function permissionPresentation(
     }
   }
 
+  if (action === "sudo") {
+    const command = text(input.command) || text(metadata.command)
+    const reason = text(metadata.reason)
+    const cwd = text(metadata.cwd)
+    const warning = text(metadata.warning)
+    return {
+      icon: "#",
+      title: "Sudo command",
+      lines: [
+        ...(command ? [`$ sudo ${command}`] : resources.map((item) => `$ sudo ${item}`)),
+        ...(reason ? [`Reason: ${reason}`] : []),
+        ...(cwd ? [`Directory: ${formatPath(cwd)}`] : []),
+        ...(warning ? [`Warning: ${warning}`] : []),
+      ],
+    }
+  }
+
   if (action === "subagent") {
     const agent = text(input.agent) || "general"
     const description = text(input.description)

@@ -186,11 +186,14 @@ export function PermissionPrompt(props: { request: PermissionRequest; directory?
                   {(line) => (
                     <text
                       fg={
-                        props.request.action === "shell" ||
-                        props.request.action === "subagent" ||
-                        props.request.action === "task"
-                          ? theme.text.base
-                          : theme.text.muted
+                        props.request.action === "sudo" && line.startsWith("Warning: ")
+                          ? theme.text.feedback.warning.base
+                          : props.request.action === "shell" ||
+                              (props.request.action === "sudo" && line.startsWith("$ sudo ")) ||
+                              props.request.action === "subagent" ||
+                              props.request.action === "task"
+                            ? theme.text.base
+                            : theme.text.muted
                       }
                     >
                       {line}

@@ -89,7 +89,7 @@ function start(
   mcpServers?: McpServer[],
   interruptSettleMs?: number,
   customAgent?: StartAgent,
-  extraInput?: Partial<Pick<Parameters<ClaudeDriver["start"]>[0], "resume" | "resumeCost" | "resumeAt">>,
+  extraInput?: Partial<Pick<Parameters<ClaudeDriver["start"]>[0], "resume" | "resumeCost" | "resumeAt" | "sandbox">>,
 ) {
   const queries: ScriptedQuery[] = []
   const driver = new ClaudeDriver({
@@ -552,5 +552,31 @@ describe("Claude Code driver", () => {
       { name: "review", description: "Review PR" },
       { name: "github:issue (MCP)", description: "Create issue", source: "mcp" },
     ])
+  })
+
+  test("read-only sandbox passes filesystem.denyWrite on Claude Code instead of allowWrite", async () => {
+    const { session } = start(undefined, undefined, undefined, undefined, {
+      sandbox: { mode: "read-only", network: false, writable: ["/cache"] },
+    })
+    await session.prompt({ id: "m1", text: "inspect", files: [] })
+    expect(lastOptions.sandbox).toEqual({
+      enabled: true,
+      allowUnsandboxedCommands: false,
+      network: { allowedDomains: [] },
+      filesystem: { denyWrite: ["/p"] },
+    })
+    await session.close()
+
+    const writable = start(undefined, undefined, undefined, undefined, {
+      sandbox: { mode: "workspace-write", network: false, writable: ["/cache"] },
+    })
+    await writable.session.prompt({ id: "m2", text: "edit", files: [] })
+    expect(lastOptions.sandbox).toEqual({
+      enabled: true,
+      allowUnsandboxedCommands: false,
+      network: { allowedDomains: [] },
+      filesystem: { allowWrite: ["/cache"] },
+    })
+    await writable.session.close()
   })
 })
