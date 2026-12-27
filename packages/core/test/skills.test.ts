@@ -63,12 +63,12 @@ describe("skills config parsing", () => {
     const parsed = parseSkillsConfig({
       source: "~/dotfiles/skills",
       builtins: { "mi-pr": false, "mi-commit": true, bad: "nope" },
-      harnesses: { claude: true, kiro: false, custom: "~/.custom/skills", empty: "   " },
+      harnesses: { claude: true, copilot: false, custom: "~/.custom/skills", empty: "   " },
     })
     expect(parsed.config).toEqual({
       source: "~/dotfiles/skills",
       builtins: { "mi-pr": false, "mi-commit": true },
-      harnesses: { claude: true, kiro: false, custom: "~/.custom/skills" },
+      harnesses: { claude: true, copilot: false, custom: "~/.custom/skills" },
     })
     expect(parsed.invalid).toBe(2)
   })
@@ -84,11 +84,11 @@ describe("built-in skills & deduplicated cross-harness sync", () => {
   })
 
   test("links built-ins into ~/.agents/skills, mirrors to isolated harnesses, and avoids duplicates on native/via-claude harnesses", () => {
-    const { home, dataDir, base } = setupSandbox(["claude", "codex", "agy", "opencode", "copilot", "cursor-agent", "kiro-cli"])
+    const { home, dataDir, base } = setupSandbox(["claude", "codex", "agy", "opencode", "copilot"])
     const sharedDir = path.join(home, ".agents", "skills")
     createSkill(sharedDir, "deploy-app", "Deploy the app")
 
-    const synced = syncSkills(base)
+    const synced = syncSkills({ ...base, config: { harnesses: { custom: "~/.custom/skills" } } })
     const builtinDir = path.join(dataDir, "skills", "builtin")
 
     // Built-ins materialized and symlinked into ~/.agents/skills
@@ -105,8 +105,8 @@ describe("built-in skills & deduplicated cross-harness sync", () => {
     expect(origins.get("mi-improve")).toBe("builtin")
     expect(origins.get("deploy-app")).toBe("shared")
 
-    // Isolated harnesses (claude, kiro) receive per-skill symlinks for built-ins + user skills
-    for (const dir of [path.join(home, ".claude", "skills"), path.join(home, ".kiro", "skills")]) {
+    // Isolated harnesses (claude, custom) receive per-skill symlinks for built-ins + user skills
+    for (const dir of [path.join(home, ".claude", "skills"), path.join(home, ".custom", "skills")]) {
       expect(lstatSync(path.join(dir, "deploy-app")).isSymbolicLink()).toBe(true)
       expect(lstatSync(path.join(dir, "mi-commit")).isSymbolicLink()).toBe(true)
       expect(lstatSync(path.join(dir, "mi-pr")).isSymbolicLink()).toBe(true)
@@ -120,23 +120,21 @@ describe("built-in skills & deduplicated cross-harness sync", () => {
     expect(existsSync(path.join(home, ".gemini", "config", "skills"))).toBe(false)
     expect(existsSync(path.join(home, ".config", "opencode", "skills"))).toBe(false)
 
-    // Inheriting readers (copilot, cursor) inherit ~/.claude/skills when claude is enabled
+    // Inheriting readers (copilot) inherit ~/.claude/skills when claude is enabled
     expect(existsSync(path.join(home, ".copilot", "skills"))).toBe(false)
-    expect(existsSync(path.join(home, ".cursor", "skills"))).toBe(false)
 
     const byId = new Map(synced.status.harnesses.map((h) => [h.id, h]))
     expect(byId.get("claude")?.state).toBe("synced")
-    expect(byId.get("kiro")?.state).toBe("synced")
+    expect(byId.get("custom")?.state).toBe("synced")
     expect(byId.get("codex")?.state).toBe("native")
     expect(byId.get("copilot")?.state).toBe("via-claude")
-    expect(byId.get("cursor")?.state).toBe("via-claude")
 
     // Second sync is idempotent
-    const second = syncSkills(base)
+    const second = syncSkills({ ...base, config: { harnesses: { custom: "~/.custom/skills" } } })
     expect(second.actions.every((a) => a.action === "unchanged")).toBe(true)
   })
 
-  test("falls back to direct symlinks for copilot/cursor when claude is not installed, and for codex when skills.source is custom", () => {
+  test("falls back to direct symlinks for copilot when claude is not installed, and for codex when skills.source is custom", () => {
     const { root, home, base } = setupSandbox(["codex", "copilot"])
     const customSource = path.join(root, "custom-skills")
     createSkill(customSource, "custom-flow")

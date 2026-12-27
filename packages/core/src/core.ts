@@ -12,13 +12,8 @@ import { AntigravityDriver } from "./drivers/antigravity"
 import { ClaudeDriver } from "./drivers/claude"
 import { CodexDriver } from "./drivers/codex"
 import { CopilotDriver } from "./drivers/copilot"
-import { CursorDriver } from "./drivers/cursor"
 import { CustomAcpDriver, parseCustomHarnesses } from "./drivers/custom-acp"
-import { FxDriver } from "./drivers/fx"
-import { KiroDriver } from "./drivers/kiro"
-import { MuseDriver } from "./drivers/muse"
 import { OpenCodeDriver } from "./drivers/opencode"
-import { PiDriver } from "./drivers/pi"
 import { MI_SERVER, MI_TOOL_TIMEOUT_S, parseBuiltinToolsConfig, serveMcp, usable, type CustomMcpTool, type Delegation, type MiTool, type SubagentInput } from "./delegation"
 import { formatSessionList, readTranscript, type ReadInput } from "./handoff"
 import * as gitOps from "./git"
@@ -145,11 +140,6 @@ export class Core {
         new AntigravityDriver(),
         new CopilotDriver(),
         new OpenCodeDriver(),
-        new PiDriver(),
-        new CursorDriver(),
-        new MuseDriver(),
-        new KiroDriver(),
-        new FxDriver(),
       ]
     for (const driver of builtIn) this.drivers.set(driver.id, driver)
     this.builtinDriverIds = new Set(builtIn.map((driver) => driver.id))

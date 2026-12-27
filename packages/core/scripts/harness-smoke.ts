@@ -1,4 +1,4 @@
-// Live smoke runner for all 10 built-in harnesses (uses your local CLI sign-ins).
+// Live smoke runner for all 5 built-in harnesses (uses your local CLI sign-ins).
 // Usage:
 //   bun packages/core/scripts/harness-smoke.ts list
 //   bun packages/core/scripts/harness-smoke.ts <harness|all> [--model <id>] [--timeout <sec>] [prompt]
@@ -10,12 +10,7 @@ import { AntigravityDriver } from "../src/drivers/antigravity"
 import { ClaudeDriver } from "../src/drivers/claude"
 import { CodexDriver } from "../src/drivers/codex"
 import { CopilotDriver } from "../src/drivers/copilot"
-import { CursorDriver } from "../src/drivers/cursor"
-import { FxDriver } from "../src/drivers/fx"
-import { KiroDriver } from "../src/drivers/kiro"
-import { MuseDriver } from "../src/drivers/muse"
 import { OpenCodeDriver } from "../src/drivers/opencode"
-import { PiDriver } from "../src/drivers/pi"
 
 const DEFAULT_PROMPT = "Run `cat hello.txt`, then append a line 'world' to hello.txt. Be brief."
 const DEFAULT_TIMEOUT_SEC = 120
@@ -25,12 +20,7 @@ export const HARNESS_FACTORIES: Record<string, () => Driver> = {
   codex: () => new CodexDriver(),
   antigravity: () => new AntigravityDriver(),
   copilot: () => new CopilotDriver(),
-  cursor: () => new CursorDriver(),
-  fx: () => new FxDriver(),
-  kiro: () => new KiroDriver(),
-  muse: () => new MuseDriver(),
   opencode: () => new OpenCodeDriver(),
-  pi: () => new PiDriver(),
 }
 
 const HELP = `Usage: bun packages/core/scripts/harness-smoke.ts <list|all|harness> [options] [prompt]

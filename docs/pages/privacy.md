@@ -27,7 +27,7 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 
 ## Local security guardrails
 
-- **Permission rules & OS sandboxes:** User `deny` rules in `config.json` form a hard floor that project rules and subagent presets cannot loosen; OS sandboxes run on Claude Code, Codex, and Muse Code. See [Permissions](permissions.md).
+- **Permission rules & OS sandboxes:** User `deny` rules in `config.json` form a hard floor that project rules and subagent presets cannot loosen; OS sandboxes run on Claude Code and Codex. See [Permissions](permissions.md).
 - **Scoped `sudo`:** Enforces `sudo`, `shell`, `read`, `edit`, and `external_directory` deny rules, always requires one-shot Mi TUI confirmation before delegating auth to the native OS dialog (`pkexec` on Linux, SecurityAgent on macOS), and hides and blocks `sudo` whenever any sandbox (`workspace-write` or `read-only`) is active, as well as in `plan` mode, subagents, blanket-deny policies, and headless/SSH/Windows sessions. See [Sudo](permissions.md#sudo).
 - **Hash-pinned project trust:** Repository `.mi/plugins/` and `.mi/tools/` never auto-run and re-prompt whenever any file hash changes. See [Project trust](plugins.md#project-trust-hash-pinned).
 
@@ -41,8 +41,6 @@ Mi sets telemetry, error-reporting, and auto-update opt-outs automatically for e
 | Codex | `analytics.enabled=false`, `DO_NOT_TRACK=1` |
 | Antigravity | `--disable-telemetry`, `AGY_CLI_DISABLE_AUTO_UPDATE`, `DO_NOT_TRACK=1` |
 | Copilot | `--disable-client-telemetry`, `--no-auto-update`, `DO_NOT_TRACK=1` |
-| Muse Code | `MUSE_NO_AUTO_UPDATE=1`, `DO_NOT_TRACK=1` |
-| Cursor | `DO_NOT_TRACK=1`, `NO_OPEN_BROWSER=1` |
 | All other built-in & custom ACP harnesses | `DO_NOT_TRACK=1` |
 
 Mi omits `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` because it disables Claude Code's session titles. See [Claude Code](harnesses.md#claude-code) for the claude.ai connector opt-out, and check Antigravity's settings for product-improvement data use.

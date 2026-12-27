@@ -120,7 +120,7 @@ export function classifySkillPath(
     }
   }
   if (
-    /(?:^|\/)\.(?:claude|gemini|codex|copilot|cursor|kiro|pi|opencode)(?:\/|$)/.test(normalized) ||
+    /(?:^|\/)\.(?:claude|gemini|codex|copilot|opencode)(?:\/|$)/.test(normalized) ||
     isWithin(path.join(home, ".config/opencode"), resolved)
   ) {
     return "harness"

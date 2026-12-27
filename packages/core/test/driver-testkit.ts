@@ -272,7 +272,7 @@ export async function waitFor(condition: () => boolean, timeoutMs = 5_000): Prom
   await waitUntil(condition, { timeoutMs })
 }
 
-/** Lightweight reusable scripted JSON-RPC peer for Codex & Muse driver tests. */
+/** Lightweight reusable scripted JSON-RPC peer for Codex driver tests. */
 export class ScriptedRpcServer {
   readonly sent: Array<{ method: string; params: unknown }> = []
   running = true

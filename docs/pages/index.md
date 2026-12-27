@@ -2,7 +2,7 @@
 title: Introduction
 section: Start
 order: 1
-description: Every harness, one interface — Mi is a terminal UI for 10+ coding agent harnesses and custom ACP CLIs with one set of sessions, permissions and themes.
+description: Every harness, one interface — Mi is a terminal UI for Claude Code, Codex, Antigravity, Copilot, OpenCode, and custom ACP CLIs with one set of sessions, permissions and themes.
 ---
 
 {{splash}}
@@ -16,7 +16,7 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
   <img src="assets/presets/opencode-working.svg" alt="Mi terminal session showing the session inspector sidebar with modified files and bottom-docked context meter beside the transcript, edit diff, and left-bar prompt composer">
 </figure>
 
-- **Every harness, one interface.** All [10 built-in harnesses](harnesses.md#supported-harnesses) and [custom ACP harnesses](harnesses.md#custom-acp-harnesses) appear in one model picker.
+- **Every harness, one interface.** All [5 built-in harnesses](harnesses.md#supported-harnesses) (Claude Code, Codex, Antigravity, Copilot, OpenCode) and [custom ACP harnesses](harnesses.md#custom-acp-harnesses) appear in one model picker.
 - **No extra prompt.** Mi adds no system prompt or MCP server instructions. Optional built-in MCP tools let agents run [agents & subagents](agents.md), switch harnesses, create [Git worktrees](git-worktrees.md), run [`sudo`](permissions.md#sudo), and load your [plugins & custom tools](plugins.md) — and can be disabled individually or entirely via [`builtinTools`](configuration.md#harnesses-modes-subagents).
 - **Sessions belong to Mi.** One transcript per [session](sessions.md), uniform across harnesses, with enforced `plan` mode, file-restoring undo, forks, cross-harness handoff, and [isolated Git worktrees](git-worktrees.md).
 - **Built-in workspace tools.** Optional [session inspector](interface.md) (`left`, `right`, `top`, `bottom`, or `off`), [inline edit diffs](diffs-media.md#inline-diffs), a [rich media viewer](diffs-media.md#rich-media-viewer) for images, and synced [built-in skills](cli.md#mi-skills) (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`).

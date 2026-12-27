@@ -4,9 +4,9 @@
 // Built-in Mi skills (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`) are materialized into
 // `~/.local/share/mi/skills/builtin/<name>/SKILL.md` and symlinked into the shared source directory
 // when enabled and synced so native `~/.agents/skills` readers discover them automatically.
-// Non-native harnesses (e.g. Claude Code, Kiro, fx, Muse) receive per-skill symlinks from the shared
+// Non-native harnesses (e.g. Claude Code) receive per-skill symlinks from the shared
 // source into their own skills directory without duplicating skills on harnesses that already scan
-// `~/.agents/skills` (Codex, OpenCode, Antigravity, Pi) or `~/.claude/skills` (Copilot, Cursor).
+// `~/.agents/skills` (Codex, OpenCode, Antigravity) or `~/.claude/skills` (Copilot).
 //
 // Safety invariant: Mi never silently overwrites unmanaged directories, copies, or foreign symlinks;
 // those states are reported explicitly and require `--backup` or `--force`. On startup, Mi only
@@ -422,14 +422,6 @@ export const BUILTIN_SKILL_HARNESSES: ReadonlyArray<BuiltinSkillHarness> = [
     detectDirs: (env, home) => [expandEnvDir(env.COPILOT_HOME, home) ?? path.join(home, ".copilot")],
   },
   {
-    id: "cursor",
-    name: "Cursor",
-    binaries: ["cursor-agent", "agent"],
-    discovery: "inherits-claude",
-    resolveDir: (_env, home) => path.join(home, ".cursor", "skills"),
-    detectDirs: (_env, home) => [path.join(home, ".cursor")],
-  },
-  {
     id: "opencode",
     name: "OpenCode",
     binaries: ["opencode"],
@@ -437,40 +429,6 @@ export const BUILTIN_SKILL_HARNESSES: ReadonlyArray<BuiltinSkillHarness> = [
     resolveDir: (env, home) =>
       path.join(expandEnvDir(env.XDG_CONFIG_HOME, home) ?? path.join(home, ".config"), "opencode", "skills"),
     detectDirs: (env, home) => [path.join(expandEnvDir(env.XDG_CONFIG_HOME, home) ?? path.join(home, ".config"), "opencode")],
-  },
-  {
-    id: "pi",
-    name: "Pi",
-    binaries: ["pi"],
-    discovery: "native-agents",
-    resolveDir: (env, home) =>
-      path.join(expandEnvDir(env.PI_CODING_AGENT_DIR, home) ?? path.join(home, ".pi", "agent"), "skills"),
-    detectDirs: (env, home) => [expandEnvDir(env.PI_CODING_AGENT_DIR, home) ?? path.join(home, ".pi", "agent")],
-  },
-  {
-    id: "kiro",
-    name: "Kiro",
-    binaries: ["kiro-cli"],
-    discovery: "isolated",
-    resolveDir: (_env, home) => path.join(home, ".kiro", "skills"),
-    detectDirs: (_env, home) => [path.join(home, ".kiro")],
-  },
-  {
-    id: "fx",
-    name: "fx",
-    binaries: ["fx"],
-    discovery: "isolated",
-    resolveDir: (env, home) => path.join(expandEnvDir(env.FX_HOME, home) ?? path.join(home, ".fx"), "skills"),
-    detectDirs: (env, home) => [expandEnvDir(env.FX_HOME, home) ?? path.join(home, ".fx")],
-  },
-  {
-    id: "muse",
-    name: "Muse Code",
-    binaries: ["muse"],
-    discovery: "isolated",
-    resolveDir: (env, home) =>
-      path.join(expandEnvDir(env.XDG_CONFIG_HOME, home) ?? path.join(home, ".config"), "muse", "skills"),
-    detectDirs: (env, home) => [path.join(expandEnvDir(env.XDG_CONFIG_HOME, home) ?? path.join(home, ".config"), "muse")],
   },
 ]
 

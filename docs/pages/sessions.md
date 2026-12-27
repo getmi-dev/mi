@@ -15,7 +15,7 @@ Every session runs in either `build` or `plan` mode. Toggle anytime with <kbd>sh
 
 Unlike asking "make a plan first" in chat, `plan` mode enforces planning at the harness level:
 
-- **Hard read-only fence:** Claude Code, Pi, Muse Code, OpenCode, and ACP harnesses switch into their native read-only / plan modes until you return to `build`.
+- **Hard read-only fence:** Claude Code, OpenCode, and ACP harnesses switch into their native read-only / plan modes until you return to `build`.
 - **Native planning workflow:** Codex switches into its native planning mode, asking structured clarifying questions and emitting a plan before editing.
 - **Zero-cost flip:** Press <kbd>shift+tab</kbd> again to return to `build` in the exact same conversation.
 
@@ -39,7 +39,7 @@ Pick another harness's model in `/models` (or ask in plain words) to hand the se
 
 ## Titles
 
-A session starts with the cleaned first line of its first prompt until a harness emits a native title (Pi only if an extension sets one) or you `/rename` it.
+A session starts with the cleaned first line of its first prompt until a harness emits a native title or you `/rename` it.
 
 ## Links and pasted images
 
