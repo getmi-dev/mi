@@ -82,12 +82,24 @@ describe("commit", () => {
     expect(git("log", "-1", "--format=%B")).toBe("feat: b")
   })
 
-  test("refuses secret-looking files unless named; nothing to commit is an error", async () => {
+  test("refuses secret-looking files unless named, with distinct /commit and agent tool guidance; nothing to commit is an error", async () => {
     writeFileSync(path.join(repo, ".env"), "KEY=1\n")
+    writeFileSync(path.join(repo, "id_rsa.key"), "SECRET\n")
     writeFileSync(path.join(repo, "c.ts"), "c\n")
-    await expect(commit(context({ message: "x" }).context, {})).rejects.toThrow(/look like secrets: \.env/)
-    await commit(context({ message: "chore: env" }).context, { files: [".env"] })
-    expect(git("show", "--name-only", "--format=")).toBe(".env")
+
+    const slashErr = await draftCommit(context({ message: "x" }).context, {}).catch((e: Error) => e.message)
+    expect(slashErr).toBe(
+      "Not committing files that look like secrets: .env, id_rsa.key. Remove or unstage them, or ask the agent to commit specific files.",
+    )
+    expect(slashErr).not.toContain("`files`")
+
+    const toolErr = await commit(context({ message: "x" }).context, {}).catch((e: Error) => e.message)
+    expect(toolErr).toBe(
+      "Not committing files that look like secrets: .env, id_rsa.key. Name them in `files` to commit them, or leave them out by naming the others.",
+    )
+
+    await commit(context({ message: "chore: env" }).context, { files: [".env", "id_rsa.key"] })
+    expect(git("show", "--name-only", "--format=").split("\n").sort()).toEqual([".env", "id_rsa.key"])
     await commit(context({ message: "feat: c" }).context, {})
     await expect(draftCommit(context({ message: "x" }).context, {})).rejects.toThrow("Nothing to commit")
   })

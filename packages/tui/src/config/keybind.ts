@@ -247,7 +247,7 @@ export const Definitions = {
   "dialog.prompt.submit": keybind("return", "Submit dialog prompt"),
   "dialog.worktree.generate": keybind("tab", "Generate worktree name"),
   "dialog.worktrees.new": keybind("ctrl+a", "New worktree"),
-  "dialog.worktrees.move": keybind("ctrl+m", "Move session to worktree"),
+  "dialog.worktrees.move": keybind("ctrl+g", "Move session to worktree"),
   "dialog.worktrees.delete": keybind("ctrl+d", "Delete worktree"),
   "dialog.worktrees.refresh": keybind("ctrl+r", "Refresh worktrees"),
   "prompt.autocomplete.prev": keybind("up,ctrl+p", "Move to previous autocomplete item"),

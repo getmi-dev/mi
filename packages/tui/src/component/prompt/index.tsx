@@ -337,7 +337,7 @@ export function Prompt(props: PromptProps) {
             setPendingDirectory(undefined)
             return
           }
-          const error = await client.api.session.move({ sessionID, directory: input }).then(
+          const error = await client.api.session.move({ sessionID, directory }).then(
             () => undefined,
             (error) => error,
           )

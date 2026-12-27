@@ -229,6 +229,7 @@ function DiffViewer(props: {
       location: input.location,
       mode: input.mode,
       ...(base ? { base: base.ref } : {}),
+      ...(input.mode === "branch" || input.mode === "working" ? { untracked: "files" } : {}),
       context: VCS_DIFF_CONTEXT_LINES,
     })
     return { base, files: normalizeDiffs(result.data ?? []) }

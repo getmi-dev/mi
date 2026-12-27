@@ -652,6 +652,25 @@ describe("reliability and diffs", () => {
     }
   })
 
+  test("move rejects nonexistent paths and non-directories without mutating the session or closing the driver", async () => {
+    const file = path.join(project, "not-a-dir.txt")
+    writeFileSync(file, "hello\n")
+    const missing = path.join(project, "does-not-exist")
+    const { id } = create()
+    await prompt(id, "msg_1", "hi")
+    const driver = fake.last
+    driver.host.emit({ type: "turn.completed", outcome: "succeeded" })
+    await settle()
+
+    await expect(core.move(id, missing)).rejects.toThrow("does not exist")
+    expect(driver.closed).toBe(false)
+    expect(core.store.session(id)?.directory).toBe(project)
+
+    await expect(core.move(id, file)).rejects.toThrow("is not a directory")
+    expect(driver.closed).toBe(false)
+    expect(core.store.session(id)?.directory).toBe(project)
+  })
+
   test("limits falls back to known() before checkHarness; checkHarness emits skill.updated", async () => {
     const { id } = create()
     await prompt(id, "msg_1", "hi")

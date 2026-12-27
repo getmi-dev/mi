@@ -1,12 +1,14 @@
 // The project on disk: file lookups, Git state and diffs, worktrees, and moving a session between them. Worktrees
 // are plain Git worktrees, where `worktrees.location` says (Mi's data directory by default); any harness works in
 // them. The host creates them and cleans up the ones it created (`mi.worktree` `cleanup`, from `/worktrees`).
-import { existsSync } from "node:fs"
+import { statSync } from "node:fs"
 import { stat } from "node:fs/promises"
+import os from "node:os"
 import path from "node:path"
 import { parsePatch } from "@mi-code/core"
 import { belongsToProject, projectId, sessionRoute, type Context, type Handler } from "./context"
 import { badRequest, body, decodeSegment, HttpError, json, noContent, nonNegativeInt, notFound } from "./http"
+import { withSessionViewFallback } from "./routes/sessions"
 
 export const workspace: Handler = async (context, route) => {
   const { pathname, method, url } = route
@@ -133,9 +135,23 @@ export const workspace: Handler = async (context, route) => {
   if (session && session.method === "POST" && session.rest === "move") {
     const input = await body<{ directory?: unknown }>(route.request)
     if (typeof input.directory !== "string" || !input.directory.trim()) throw badRequest("directory is required")
+    const raw = input.directory.trim()
+    const expanded = raw === "~" ? os.homedir() : raw.startsWith("~/") ? path.join(os.homedir(), raw.slice(2)) : raw
+    const base = path.isAbsolute(expanded)
+      ? context.directory
+      : (
+          await withSessionViewFallback(
+            context.host,
+            "session.info",
+            session.sessionID,
+            () => context.host.call("session.info", { id: session.sessionID }),
+            (view) => view.info,
+          )
+        ).location.directory || context.directory
+    const target = existingDirectory(context, path.resolve(base, expanded))
     await context.host.call("session.move", {
       session: session.sessionID,
-      directory: path.resolve(context.directory, input.directory.trim()),
+      directory: target,
     })
     return noContent()
   }
@@ -162,7 +178,13 @@ function within(context: Context, requested: string | null) {
 
 function existingDirectory(context: Context, requested: string | null) {
   const dir = within(context, requested)
-  if (!existsSync(dir)) throw notFound("LocationNotFoundError", `${dir} does not exist`)
+  let info: ReturnType<typeof statSync>
+  try {
+    info = statSync(dir)
+  } catch {
+    throw notFound("LocationNotFoundError", `${dir} does not exist`)
+  }
+  if (!info.isDirectory()) throw badRequest(`${dir} is not a directory`)
   return dir
 }
 
@@ -178,6 +200,13 @@ async function git(directory: string, args: string[]) {
   return { ok: (await proc.exited) === 0, text, error: error.trim() }
 }
 
+const DEFAULT_BRANCH_CANDIDATES: ReadonlyArray<readonly [ref: string, name: string]> = [
+  ["refs/remotes/origin/main", "origin/main"],
+  ["refs/remotes/origin/master", "origin/master"],
+  ["refs/heads/main", "main"],
+  ["refs/heads/master", "master"],
+]
+
 async function branch(directory: string) {
   const [current, remoteHead] = await Promise.all([
     git(directory, ["rev-parse", "--abbrev-ref", "HEAD"]),
@@ -185,7 +214,31 @@ async function branch(directory: string) {
   ])
   if (!current.ok) return null
   const name = current.text.trim()
-  return { branch: { current: name, default: remoteHead.ok ? remoteHead.text.trim().replace(/^origin\//, "") : name } }
+  let defaultBranch = remoteHead.ok ? remoteHead.text.trim().replace(/^origin\//, "") : undefined
+  if (!defaultBranch) {
+    const checks = await Promise.all(
+      DEFAULT_BRANCH_CANDIDATES.map(([ref]) => git(directory, ["rev-parse", "--verify", "--quiet", ref])),
+    )
+    defaultBranch = DEFAULT_BRANCH_CANDIDATES.find((_, index) => checks[index]?.ok)?.[1] ?? name
+  }
+  return { branch: { current: name, default: defaultBranch } }
+}
+
+async function countTextLines(fullPath: string): Promise<number> {
+  const info = await stat(fullPath).catch(() => undefined)
+  if (!info || !info.isFile() || info.size === 0 || info.size > MAX_UNTRACKED_BYTES) return 0
+  const bytes = await Bun.file(fullPath).bytes().catch(() => undefined)
+  if (!bytes || bytes.length === 0) return 0
+  const sampleLen = Math.min(bytes.length, 8192)
+  for (let i = 0; i < sampleLen; i++) {
+    if (bytes[i] === 0) return 0
+  }
+  let lines = 0
+  for (let i = 0; i < bytes.length; i++) {
+    if (bytes[i] === 10) lines++
+  }
+  if (bytes[bytes.length - 1] !== 10) lines++
+  return lines
 }
 
 async function vcsStatus(directory: string) {
@@ -197,6 +250,7 @@ async function vcsStatus(directory: string) {
   const stats = parseNumstat(numstat.ok ? numstat.text : "")
   const tokens = porcelain.text.split("\0")
   const files: Array<{ file: string; additions: number; deletions: number; status: "added" | "deleted" | "modified" }> = []
+  const untrackedIndices: number[] = []
   for (let i = 0; i < tokens.length; i++) {
     const entry = tokens[i]
     if (!entry || entry.length < 4) continue
@@ -207,7 +261,21 @@ async function vcsStatus(directory: string) {
     const status: "added" | "deleted" | "modified" =
       x === "?" || x === "A" || y === "A" ? "added" : x === "D" || y === "D" ? "deleted" : "modified"
     const counts = stats.get(file)
-    files.push({ file, additions: counts?.additions ?? 0, deletions: counts?.deletions ?? 0, status })
+    const index = files.push({ file, additions: counts?.additions ?? 0, deletions: counts?.deletions ?? 0, status }) - 1
+    if (!counts && status === "added" && untrackedIndices.length < MAX_UNTRACKED) {
+      untrackedIndices.push(index)
+    }
+  }
+  if (untrackedIndices.length > 0) {
+    let next = 0
+    const workers = Array.from({ length: Math.min(UNTRACKED_CONCURRENCY, untrackedIndices.length) }, async () => {
+      while (next < untrackedIndices.length) {
+        const idx = untrackedIndices[next++]!
+        const entry = files[idx]!
+        entry.additions = await countTextLines(path.join(directory, entry.file))
+      }
+    })
+    await Promise.all(workers)
   }
   return files
 }

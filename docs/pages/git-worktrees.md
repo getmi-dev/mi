@@ -20,7 +20,7 @@ Run `/worktrees` (or `worktrees.open` in the command palette) to manage workspac
 | Key | Action |
 |---|---|
 | <kbd>enter</kbd> | Switch to or open the selected worktree / directory |
-| <kbd>ctrl+m</kbd> | Move the current session into the selected worktree |
+| <kbd>ctrl+g</kbd> | Move the current session into the selected worktree |
 | <kbd>ctrl+a</kbd> | Create a new worktree (press <kbd>tab</kbd> in the name dialog for a random slug) |
 | <kbd>ctrl+d</kbd> *(twice)* | Delete a linked worktree |
 | <kbd>ctrl+r</kbd> | Refresh the list |
