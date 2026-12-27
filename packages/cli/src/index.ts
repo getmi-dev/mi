@@ -50,7 +50,6 @@ const { values, positionals } = parsed
 
 if (values.help) {
   console.log(`mi [directory] [options]
-mi stats [options]   Where your agent hours and money go (mi stats --help). A directory named stats: mi ./stats
 mi improve [options] Mine local sessions & PR reviews for AGENTS.md, skills, agents, and rules (mi improve --help)
 mi trust [cmd] [dir] Inspect or approve project-local .mi/plugins and .mi/tools (mi trust --help)
 mi instructions [cmd] Sync global AGENTS.md across installed harnesses (mi instructions --help)

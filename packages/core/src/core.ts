@@ -63,7 +63,7 @@ import {
 } from "./skills"
 import { parseMcp, type McpServer } from "./mcp"
 import { modeOf, parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
-import { parsePeriod } from "./stats"
+import { parsePeriod } from "./improve"
 import { PluginManager, type MiToolContext, type PluginInventory, type PluginUiRequest } from "./plugins"
 import {
   buildSudoEnv,

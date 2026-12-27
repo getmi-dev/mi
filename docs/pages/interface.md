@@ -59,8 +59,8 @@ Press <kbd>↓</kbd> with an empty prompt to open an inline subagent picker abov
 - **Active editor context:** When enabled, attaches your open file and selection from VS Code, Cursor, JetBrains, or Zed — see [`prompt.editor`](configuration.md#prompt).
 - **Inline shell (`!`) & attachments:** Prefix `!` to run a shell command (`$SHELL -c`) into the transcript; paste clipboard images (<kbd>ctrl+v</kbd>) or drag up to 32 local files (images and PDFs).
 
-## Usage limits, `/stats` & alerts
+## Usage limits & alerts
 
 - **Plan limits (`/usage`):** Inspect quota windows and per-model breakdowns; Mi refreshes limits after each turn and warns when approaching a cap.
-- **Analytics (`/stats` & `/improve`):** View local spend, cache rates, and friction in `/stats` (<kbd>←</kbd>/<kbd>→</kbd> or <kbd>1</kbd>–<kbd>4</kbd>, <kbd>tab</kbd> period, <kbd>p</kbd> this project, <kbd>c</kbd> copy Markdown), or mine workflow fixes in `/improve`. See [`mi stats`](cli.md#mi-stats) and [`mi improve`](cli.md#mi-improve).
+- **Session mining (`/improve`):** Mine workflow fixes for `AGENTS.md`, skills, presets, and permission rules in `/improve`. See [`mi improve`](cli.md#mi-improve).
 - **Attention alerts:** Enable sounds and unfocused desktop notifications per event under [`attention`](configuration.md#attention) in `config.json` (or `/settings`).

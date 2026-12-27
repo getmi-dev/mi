@@ -1498,7 +1498,7 @@ export class LiveSession {
     this.titleTimer.unref?.()
   }
 
-  /** The turn's usage for `mi stats`, kept apart from the transcript, which an undo cuts. */
+  /** The turn's usage, kept apart from the transcript, which an undo cuts. */
   private recordTurn(turn: Turn, outcome: "succeeded" | "failed" | "interrupted") {
     const { usage } = turn
     this.addEvent({

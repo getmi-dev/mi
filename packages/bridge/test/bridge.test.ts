@@ -119,25 +119,6 @@ describe("catalog", () => {
   })
 })
 
-describe("stats", () => {
-  test("/stats reads every project's or this project's turns, formatted by the host", async () => {
-    await call("POST", "/api/session", { id: "ses_stats", model: { providerID: "fake", id: "m1" } })
-    await call("POST", "/api/session/ses_stats/prompt", { id: "msg_s", text: "hello" })
-    fake.last.host.emit({ type: "text.delta", id: "t", delta: "hi" })
-    fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-    await settle()
-
-    const all = (await call("POST", "/api/rpc/mi.host/stats", { input: { period: "all" } })).body.output
-    expect(all.stats).toMatchObject({ turns: 1, usage: [{ harness: "fake", model: "m1", turns: 1 }] })
-    expect(all.stats.directory).toBeUndefined()
-    expect(all.text).toContain("Fake")
-    expect(all.markdown).toContain("## Usage and spend")
-    const here = (await call("POST", "/api/rpc/mi.host/stats", { input: { period: "7d", project: true } })).body.output
-    expect(here.stats).toMatchObject({ directory: project, turns: 1 })
-    expect((await call("POST", "/api/rpc/mi.host/stats", { input: { period: "soon" } })).status).toBe(400)
-  })
-})
-
 describe("sessions", () => {
   test("invalid agents leave no session behind and the same ID can be retried", async () => {
     const input = { id: "ses_retry", model: { providerID: "fake", id: "m1" } }

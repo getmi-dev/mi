@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // mi: the TUI (index.ts). The built `mi` is also the host every window shares: `mi host` goes to the core's host
-// before anything else loads. `mi stats` reads the database and exits, without the TUI or the host.
+// before anything else loads.
 import { parseArgs } from "node:util"
 
 function validateDaemonArgs(name: "host" | "ui", description: string, args: string[]): void {
@@ -40,9 +40,6 @@ if (process.argv[2] === "host") {
 } else if (process.argv[2] === "askpass") {
   const { runAskpass } = await import("@mi-code/core/askpass")
   process.exit(await runAskpass(process.argv.slice(3)))
-} else if (process.argv[2] === "stats") {
-  const { runStats } = await import("./stats")
-  process.exit(runStats(process.argv.slice(3)))
 } else if (process.argv[2] === "improve") {
   const { runImprove } = await import("./improve")
   process.exit(await runImprove(process.argv.slice(3)))

@@ -12,7 +12,7 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 ## Network & local IPC
 
 - **Direct vendor traffic only:** The only network traffic leaving your machine is each harness talking directly to its own vendor or configured provider (using your existing accounts, enterprise contracts, and API keys), and optional `gh` calls when `mi improve --pr` is used.
-- **Local stats & mining by default:** `mi stats` / `/stats` and default `mi improve` / `/improve` read local SQLite only and send nothing. `--pr` queries merged PR reviews via `gh`, and on-demand `--ai` or `--agent` sends mined findings to the harness you pick.
+- **Local mining by default:** Default `mi improve` / `/improve` reads local SQLite only and sends nothing. `--pr` queries merged PR reviews via `gh`, and on-demand `--ai` or `--agent` sends mined findings to the harness you pick.
 - **Lazy harness launch:** A harness CLI runs only once you use it.
 - **Loopback IPC only:** Mi's background host binds to `127.0.0.1` behind a per-user `0600` token; the shared UI daemon listens on a user-only `0600` Unix socket in a `0700` directory.
 

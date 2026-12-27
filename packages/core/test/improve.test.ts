@@ -17,13 +17,13 @@ import {
   isProposalAlreadyApplied,
   parseImproveSynthesisReply,
   readImprove,
+  type ImproveGitRunner,
   type ImproveProgressEvent,
   type ImproveSynthesizer,
   type PrCommentFetcher,
 } from "../src/improve"
 import { FakeDriver, settle } from "./fake-driver"
 import { parseRules } from "../src/permissions"
-import type { StatsGitRunner } from "../src/stats"
 import { Store, type SessionRecord } from "../src/store"
 import { ZERO_TOKENS } from "../src/view"
 
@@ -362,7 +362,7 @@ describe("local session mining analyzers", () => {
     // Also record high undo count on opus (3 undone out of 7 turns = 43%)
     store.addEvent({ kind: "undo", time: baseTime + 12_000, session: "ro-opus", harness: "claude", turns: 3 })
 
-    const gitRunner: StatsGitRunner = (_cwd, args) => {
+    const gitRunner: ImproveGitRunner = (_cwd, args) => {
       if (args[0] === "rev-parse" && args[1] === "--is-inside-work-tree") return "true\n"
       if (args[0] === "status") return " M e1.ts\n M e2.ts\n M s1.ts\n M s2.ts\n M s3.ts\n"
       return ""
