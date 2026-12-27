@@ -67,8 +67,7 @@ test("SidebarSubagents lists running and completed child sessions and opens on c
   }
 })
 
-test("SidebarFiles shows modified files with diff counts and opens diff on click", async () => {
-  let opens = 0
+test("SidebarFiles shows modified files with diff counts", async () => {
   const ctx = {
     theme: theme(),
     client: {
@@ -88,10 +87,7 @@ test("SidebarFiles shows modified files with diff counts and opens diff on click
     },
   } as unknown as Context
 
-  const app = await testRender(
-    () => <SidebarFiles context={ctx} sessionID="ses_1" onOpen={() => (opens += 1)} />,
-    { width: 26, height: 6 },
-  )
+  const app = await testRender(() => <SidebarFiles context={ctx} sessionID="ses_1" />, { width: 26, height: 6 })
 
   try {
     await app.waitForFrame((frame) => frame.includes("src/session.ts"))
@@ -99,10 +95,6 @@ test("SidebarFiles shows modified files with diff counts and opens diff on click
     expect(frame).toMatch(/FILES\s+\+16 -4/)
     expect(frame).toMatch(/src\/session\.ts\s+\+2 -1/)
     expect(frame).toMatch(/src\/sidebar\.tsx\s+\+14 -3/)
-
-    const row = frame.split("\n").findIndex((line) => line.includes("src/session.ts"))
-    await app.mockMouse.click(2, row)
-    expect(opens).toBe(1)
   } finally {
     app.renderer.destroy()
   }

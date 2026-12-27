@@ -30,7 +30,7 @@
 > [!WARNING]
 > **Early alpha.** Mi is under active development—expect rough edges, breaking changes, and bugs. If you run into something unexpected, please [open an issue](https://github.com/getmi-dev/mi/issues).
 
-Mi drives each vendor's official coding harness directly on your machine, so every harness keeps its own tools, settings, `CLAUDE.md` / `AGENTS.md`, skills, sign-in, and subscription. Mi adds **no system prompt**, resells **no tokens**, and collects **no telemetry**, while giving every harness one terminal workspace with shared sessions, cross-harness handoff, file-restoring undo, unified permission rules, and a built-in diff review viewer with inline comments.
+Mi drives each vendor's official coding harness directly on your machine, so every harness keeps its own tools, settings, `CLAUDE.md` / `AGENTS.md`, skills, sign-in, and subscription. Mi adds **no system prompt**, resells **no tokens**, and collects **no telemetry**, while giving every harness one terminal workspace with shared sessions, cross-harness handoff, file-restoring undo, unified permission rules, and inline edit diffs & rich media previews.
 
 ## See it in action
 
@@ -48,14 +48,6 @@ Every installed harness shows up in `/models`. Switch models or hand a session t
 
 <p align="center">
   <img src="assets/readme/models.png" alt="Mi multi-harness model picker showing Antigravity, Claude Code, and Codex models in one list" width="100%" />
-</p>
-
-### Built-in diff review, inline comments & rich media
-
-Run `/diff` to open a docked or fullscreen review viewer (**All**, **Committed**, **Uncommitted**, **Last turn**), mark files reviewed (`m`), click any line (or press `c`) to attach inline review comments, and press `S` to send all comments to the agent at once. Mi also renders images inline and in a fullscreen viewer inside your terminal.
-
-<p align="center">
-  <img src="assets/readme/diff.png" alt="Mi built-in diff review viewer with file tree, inline line review comment, send review action, and syntax-highlighted diffs" width="100%" />
 </p>
 
 ## Install
@@ -100,7 +92,7 @@ mi
 
 1. Open `/models` to pick any signed-in harness, model, and reasoning effort.
 2. Type a prompt and press <kbd>Enter</kbd>. Toggle between **build** and **plan** mode with <kbd>Shift+Tab</kbd>.
-3. Review changes in `/diff` (`c` to comment, `S` to send to the agent), roll back turns and files with `/undo`, or switch permission modes with `/mode`.
+3. Roll back turns and files with `/undo`, or switch permission modes with `/mode`.
 
 Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi trust`, `mi instructions`, and `mi skills` — see [CLI](docs/pages/cli.md).
 
@@ -111,7 +103,7 @@ Mi supports **10 built-in harnesses** plus **any custom ACP CLI**. Sign in with 
 ## Features
 
 - **Persistent sessions & file-restoring undo:** Turns keep running in a local background host if you close the terminal. `/undo` restores modified files via per-turn snapshots without touching your other edits, and `/sessions` imports existing harness sessions.
-- **Diff review & rich media:** Dock `/diff` beside your session or open fullscreen, comment on specific lines (`c` or click), send the whole review (`S`), and preview images inline or in a fullscreen viewer.
+- **Inline diffs & rich media:** Syntax-highlighted inline edit diffs in the transcript (split or unified), plus inline image thumbnails and a fullscreen terminal image viewer.
 - **Agents, subagents & handoff:** Use built-in presets (`reviewer`, `scout`, `worker`) or Markdown presets in `~/.config/mi/agents/` and `.mi/agents/` with optional harness, model, effort, worktree, and permission settings — start them as interactive main sessions (`/agents`, `mi --agent <name>`) or delegate them as isolated subagents (`@name`).
 - **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code, Codex, and Muse Code.
 - **Git, PRs & worktrees built in:** Ask in plain words to commit, branch, work in a worktree, open a PR, or reply to review comments—or run `/commit`, `/pr`, and `/worktrees` directly. Open GitHub PRs (`#42`) show next to the branch in the footer.

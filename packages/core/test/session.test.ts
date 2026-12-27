@@ -847,60 +847,17 @@ describe("reliability and diffs", () => {
     }
   })
 
-  test("fallback titles run with a configured writer only when the harness does not emit a native title", async () => {
-    const configFile = path.join(root, "titles-config.json")
-    writeFileSync(configFile, JSON.stringify({ writer: "other/m1" }))
-    const titledCore = new Core({
-      dataDir: root,
-      configFile,
-      log: () => {},
-      drivers: [fake, other],
-      titleDelayMs: 10,
-      flushMs: 0,
-    })
-    try {
-      // 1. Harness does not emit a title -> fallback writer names it after the grace delay.
-      const s1 = titledCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
-      await titledCore.prompt(s1.id, { id: "msg_t1", text: "# Fix auth timeout in login flow\nDetails...", files: [], delivery: "steer" })
-      expect(titledCore.view(s1.id).info.title).toBe("Fix auth timeout in login flow")
-      fake.last.host.emit({ type: "text.done", id: "a1", text: "Fixed the timeout." })
-      fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-      await waitUntil(() => other.sessions.length === 1)
-      // Answer the utility turn on `other`.
-      expect(other.sessions).toHaveLength(1)
-      other.last.host.emit({ type: "text.done", id: "u1", text: '{"title": "Fix login auth timeout"}' })
-      other.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-      await waitUntil(() => titledCore.view(s1.id).info.title === "Fix login auth timeout")
-      expect(titledCore.view(s1.id).info.title).toBe("Fix login auth timeout")
+  test("sessions use the cleaned first prompt line and accept native harness titles unless renamed", async () => {
+    const s1 = create()
+    await prompt(s1.id, "msg_t1", "# Fix auth timeout in login flow\nDetails...")
+    expect(core.view(s1.id).info.title).toBe("Fix auth timeout in login flow")
+    fake.last.host.emit({ type: "title", title: "Native Harness Title" })
+    fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
+    expect(core.view(s1.id).info.title).toBe("Native Harness Title")
 
-      // 2. Harness emits a native title -> fallback writer never runs.
-      const prevCount = other.sessions.length
-      const s2 = titledCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
-      await titledCore.prompt(s2.id, { id: "msg_t2", text: "refactor parser", files: [], delivery: "steer" })
-      fake.last.host.emit({ type: "title", title: "Native Harness Title" })
-      fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-      await settle(25)
-      expect(other.sessions).toHaveLength(prevCount)
-      expect(titledCore.view(s2.id).info.title).toBe("Native Harness Title")
-
-      // 3. `titles: false` disables fallback even when `writer` is set.
-      writeFileSync(configFile, JSON.stringify({ titles: false, writer: "other/m1" }))
-      const s3 = titledCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
-      await titledCore.prompt(s3.id, { id: "msg_t3", text: "check logs", files: [], delivery: "steer" })
-      fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-      await settle(25)
-      expect(other.sessions).toHaveLength(prevCount)
-
-      // 4. Without `writer`, fallback stays off even with `titles: true`.
-      writeFileSync(configFile, JSON.stringify({ titles: true }))
-      const s4 = titledCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
-      await titledCore.prompt(s4.id, { id: "msg_t4", text: "inspect cache", files: [], delivery: "steer" })
-      fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-      await settle(25)
-      expect(other.sessions).toHaveLength(prevCount)
-    } finally {
-      await titledCore.close()
-    }
+    await core.session(s1.id).update({ title: "User Chosen Title", named: true })
+    fake.last.host.emit({ type: "title", title: "Ignored Late Title" })
+    expect(core.view(s1.id).info.title).toBe("User Chosen Title")
   })
 
   test("maxIdleDrivers: 0 evicts even the just-finished idle driver instead of leaving one behind", async () => {
@@ -928,16 +885,13 @@ describe("reliability and diffs", () => {
     }
   })
 
-  test("evictIdle cancels pending fallback title timer and awaits in-flight checkpoint recording before detaching", async () => {
-    const configFile = path.join(root, "evict-titles-config.json")
-    writeFileSync(configFile, JSON.stringify({ writer: "other/m1" }))
+  test("evictIdle awaits in-flight checkpoint recording before detaching", async () => {
     const evictCore = new Core({
       dataDir: root,
-      configFile,
+      configFile: path.join(root, "config.json"),
       log: () => {},
       drivers: [fake, other],
       idleCloseMs: 60_000,
-      titleDelayMs: 40,
       flushMs: 0,
     })
     try {
@@ -962,7 +916,7 @@ describe("reliability and diffs", () => {
       fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
       await waitUntil(() => captureCalls >= 2)
 
-      // Trigger eviction while `recording` is blocked and `titleTimer` is pending.
+      // Trigger eviction while `recording` is blocked.
       let evictedDone = false
       const evictedPromise = firstRef.evictIdle().then((ok) => {
         evictedDone = true
@@ -977,10 +931,6 @@ describe("reliability and diffs", () => {
       expect(await evictedPromise).toBe(true)
       expect(evictCore.store.turns(s1.id).at(-1)?.after).toBeDefined()
       expect(evictCore.session(s1.id)).not.toBe(firstRef)
-
-      // Wait past `titleDelayMs`: the cancelled fallback title timer must never fire on the evicted session.
-      await settle(65)
-      expect(other.sessions).toHaveLength(0)
     } finally {
       await evictCore.close()
     }

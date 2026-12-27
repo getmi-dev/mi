@@ -54,6 +54,7 @@ marked `Mi:` in a comment where it is not a plain deletion.
   `debug.devtools`, `debug.timing`).
 - Graduated feature flags `useNewDesigns()` and `useRichMedia()` (`src/config/flag.ts`), inlining their enabled branches
   and dropping legacy fallbacks (`legacyFooter`, `LegacyDialogExportOptions`, `SessionImages`).
+- Built-in `/diff` review viewer (`feature-plugins/system/diff-viewer*`, `diff.*` keybinds, `diffs.{source,tree,single,fullscreen}` config/settings, and `PatchDiff` review/virtualization plumbing; inline transcript and permission diffs in `component/patch-diff.tsx` stay).
 - Tests for all of the above.
 
 Kept on purpose, although they are OpenCode-specific: rich media (`component/media/*`, `context/media.tsx`), because the

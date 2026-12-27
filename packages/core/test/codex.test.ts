@@ -425,23 +425,6 @@ describe("Codex driver", () => {
     expect(events.some((event) => event.type === "question.answered")).toBe(false)
   })
 
-  test("only Mi's generic commit confirmation gets a shorter question", async () => {
-    const message = 'Allow the mi MCP server to run tool "commit"?'
-    const prompts: string[] = []
-    const { session, server } = start({ question: async (form) => {
-      prompts.push(form.fields[0]!.description!)
-      return { allow: false }
-    } })
-    await session.prompt({ id: "msg_1", text: "go", files: [] })
-    for (const serverName of ["mi", "other"]) {
-      const reply = await server().ask("mcpServer/elicitation/request", {
-        serverName, message, mode: "form", requestedSchema: { type: "object", properties: {} },
-      })
-      expect(reply).toMatchObject({ action: "decline" })
-    }
-    expect(prompts).toEqual(["Do you want to commit?", message])
-  })
-
   test("an empty MCP confirmation requires an explicit yes", async () => {
     for (const allow of [true, false, undefined]) {
       const { session, server } = start({ question: async () => allow === undefined ? undefined : { allow } })

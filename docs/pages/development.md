@@ -194,8 +194,7 @@ Managed automatically by Mi (never needed directly in normal use):
 | `MI_GRAMMARS` | Override the syntax grammar directory |
 | `MI_DISABLE_FILEWATCHER=1` | Disable watching config, style, and plugin files |
 | `MI_OMARCHY_THEME_DIR` | Override Omarchy theme directory |
-| `MI_ZED_DB` | Override Zed workspace SQLite DB path for editor context (`prompt.editor`) |
-| `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SSE_PORT` | Override Claude Code config dir and IDE extension context port (`~/.claude/ide/*.lock`) |
+| `CLAUDE_CONFIG_DIR` | Override Claude Code config dir (`~/.claude`) |
 | `debug.turnTokens` (`config.json`) | `true` or `"verbose"` — show per-turn token usage diagnostics in the transcript |
 
 ## These docs

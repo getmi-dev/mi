@@ -70,7 +70,7 @@ describe("Mi's MCP servers", () => {
       flushMs: 0,
     })
     try {
-      // Without mcpEndpoint (or utility sessions), user's reserved `mi` entry is still stripped and warned.
+      // Without mcpEndpoint, user's reserved `mi` entry is still stripped and warned.
       const { id: s1 } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
       await core.prompt(s1, { id: "msg_1", text: "hi", files: [], delivery: "steer" })
       expect(fake.last.input.mcpServers?.map((s) => s.name)).toEqual(["other"])

@@ -44,7 +44,7 @@ In `~/.config/mi/config.json`:
 | `effort.cycle` | `ctrl+t` | Cycle reasoning effort |
 | `terminal.suspend` | `ctrl+z` | Suspend to the shell |
 
-Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `theme.switch`, `theme.switch_mode`, `provider.connect`, `usage.show`, `status.show`, `session.context`, `session.verbosity.cycle`, `mode.plan`, `effort.list`, `help.show`, `diff.open`, `worktrees.open`, `model.cycle_favorite`, `prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`.
+Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `theme.switch`, `theme.switch_mode`, `provider.connect`, `usage.show`, `status.show`, `session.context`, `session.verbosity.cycle`, `mode.plan`, `effort.list`, `help.show`, `worktrees.open`, `model.cycle_favorite`, `prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`.
 
 ## Sessions
 
@@ -108,24 +108,8 @@ Editing is Emacs-style: <kbd>ctrl+a</kbd>/<kbd>ctrl+e</kbd> line start/end, <kbd
 
 In a permission prompt: <kbd>←</kbd>/<kbd>→</kbd> (or <kbd>h</kbd>/<kbd>l</kbd>) choose, <kbd>enter</kbd> confirms, <kbd>esc</kbd> rejects.
 
-## Diff viewer
-
-| Key | Does | Key | Does |
-|---|---|---|---|
-| `j` `k`, `↓` `↑` | Cursor line down / up | `]` `[` | Next / previous hunk |
-| `h` `l`, `←` `→` | Left / right side (split) | `n` `p`, `alt+↓` `alt+↑` | Next / previous file |
-| `ctrl+d` `ctrl+u` | Half page down / up | `b` | File tree |
-| `ctrl+f` `ctrl+b`, `pagedown` `pageup` | Page down / up | `v` | Split / unified |
-| `gg` `G` | First / last line | `s` | Single file / all files |
-| `d` | Switch source / base branch | `f` | Full screen |
-| `m` | Mark reviewed | `?` | Shortcut help |
-| `c` / click line | Comment / edit on cursor line | `C` (`shift+c`) | Toggle comments overview (`ctrl+d` deletes) |
-| `S` (`shift+s`) | Send review comments to agent | `q` `esc` | Close |
-
-Diff keys (except split-side `h`/`l` and `←`/`→`) are rebindable `diff.*` actions, including `diff.comment_delete` (`ctrl+d`). See [Diffs & media](diffs-media.md#diff-viewer).
-
 ## Panes
 
 | Action | Default | Does |
 |---|---|---|
-| `pane.focus.left` / `right` | `<leader>left` / `<leader>right` | Move focus between transcript and diff pane |
+| `pane.focus.left` / `right` | `<leader>left` / `<leader>right` | Move focus between transcript and right plugin pane |

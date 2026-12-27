@@ -31,7 +31,7 @@ Project-level permission rules go in `<project>/.mi/permissions.json` (shared) a
   },
   "keybinds": { "leader": "ctrl+x" },
   "attention": { "sound": true, "notifications": true, "volume": 0.3 },
-  "diffs": { "view": "split", "source": "turn" },
+  "diffs": { "view": "split", "wrap": "word" },
   "sidebar": { "inspector": "auto" },
   "session": { "thinking": "show", "scrollbar": true },
   "tabs": { "mode": "on", "layout": "vertical" },
@@ -77,19 +77,6 @@ Custom ACP harnesses live under `harnesses.<id>` (`command` is required; every o
 
 Set `authMethodId` if the ACP agent requires an `authenticate` call. Saved edits take effect immediately.
 
-## Writer
-
-One cheap `harness/model` for Mi's hidden read-only utility turns (fallback session titles):
-
-```json
-{ "writer": "claude/haiku" }
-```
-
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `writer` | `string` | *(unset)* | `harness/model` for hidden utility turns. When unset, fallback [titles](sessions.md#titles) stay off. |
-| `titles` | `boolean` | `true` | Generate fallback session titles with `writer` when a harness does not emit a native title. Set `false` to disable even when `writer` is configured. See [Titles](sessions.md#titles). |
-
 ## Input
 
 | Key | Type | Default | Effect |
@@ -110,7 +97,6 @@ Cursor shape and blink live in [`style.toml`](styling.md#cursor) under `[cursor]
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `prompt.editor` | `boolean` | `true` | Attach your editor's open file or selection (VS Code, Cursor, JetBrains, and Zed) |
 | `prompt.paste` | `compact` \| `full` | `compact` | Long pastes (3+ lines or 150+ chars) collapse to a placeholder |
 | `prompt.imagePreview` | `boolean` | `true` | Attachment previews above the prompt |
 
@@ -136,16 +122,12 @@ See [Interface & inspector](interface.md) for how the inspector placement and tr
 
 ## Diffs
 
-See [Diffs & media](diffs-media.md#diff-viewer) for diff sources and review workflows.
+Inline edit diff presentation in the transcript and permission prompts. See [Diffs & media](diffs-media.md#inline-diffs).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `diffs.source` | `branch` \| `working` \| `committed` \| `turn` | `branch` | Initial `/diff` source |
-| `diffs.view` | `auto` \| `split` \| `unified` | `auto` | Diff layout (`auto` splits at ≥100 cols) |
+| `diffs.view` | `auto` \| `split` \| `unified` | `auto` | Inline diff layout (`auto` splits at >120 cols) |
 | `diffs.wrap` | `word` \| `none` | `word` | Line wrapping for inline transcript diffs |
-| `diffs.tree` | `boolean` | `true` | Collapsible file tree |
-| `diffs.single` | `boolean` | `false` | Show one file at a time |
-| `diffs.fullscreen` | `boolean` | `false` | Open fullscreen by default |
 
 ## Worktrees
 
@@ -190,4 +172,4 @@ Sounds and unfocused terminal notifications when a turn ends or needs input (bot
 Built-in plugin IDs (set any to `false` to disable):
 
 - **Sidebar inspector:** `mi.sidebar.todo`, `mi.sidebar.subagents`, `mi.sidebar.files`, `mi.sidebar.context`, `mi.sidebar.limit`, `mi.sidebar.footer`
-- **Footers & system:** `mi.home.footer`, `mi.prompt.footer`, `mi.notifications`, `mi.diffs`
+- **Footers & system:** `mi.home.footer`, `mi.prompt.footer`, `mi.notifications`

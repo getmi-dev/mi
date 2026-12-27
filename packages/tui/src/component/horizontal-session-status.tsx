@@ -108,7 +108,6 @@ export function useHorizontalSessionStatus(sessionID: () => string | undefined, 
         color: "diff",
         additions: diff.additions,
         deletions: diff.deletions,
-        onClick: () => keymap.dispatch("diff.open"),
       })
     }
 

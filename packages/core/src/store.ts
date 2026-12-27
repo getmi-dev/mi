@@ -62,8 +62,6 @@ export interface SessionRecord {
   imported?: { harness: string; id: string }
   /** The session whose agent started this one as a subagent. */
   parent?: string
-  /** A hidden one-shot utility turn (Mi's writer): never shown, deleted when done. */
-  utility?: boolean
 }
 
 /** The files a turn changed, between the snapshots before and after it. */
@@ -121,7 +119,6 @@ function initSchema(db: Database) {
     session TEXT NOT NULL, message TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (session, message))`)
   db.run("CREATE INDEX IF NOT EXISTS sessions_directory ON sessions (directory, updated)")
   db.run("CREATE INDEX IF NOT EXISTS sessions_parent ON sessions (json_extract(data, '$.parent')) WHERE json_extract(data, '$.parent') IS NOT NULL")
-  db.run("CREATE INDEX IF NOT EXISTS sessions_utility ON sessions (id) WHERE json_extract(data, '$.utility') = 1")
   db.run("CREATE TABLE IF NOT EXISTS events (time INTEGER NOT NULL, session TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL)")
   db.run("CREATE INDEX IF NOT EXISTS events_time ON events (time)")
   db.run("CREATE TABLE IF NOT EXISTS worktrees (directory TEXT PRIMARY KEY, data TEXT NOT NULL)")
@@ -218,13 +215,6 @@ export class Store {
     return this.db
       .query<{ id: string }, [string]>("SELECT id FROM sessions WHERE json_extract(data, '$.parent') = ?")
       .all(parent)
-      .map((row) => row.id)
-  }
-
-  utilitySessionIds(): string[] {
-    return this.db
-      .query<{ id: string }, []>("SELECT id FROM sessions WHERE json_extract(data, '$.utility') = 1")
-      .all()
       .map((row) => row.id)
   }
 

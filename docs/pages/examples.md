@@ -2,7 +2,7 @@
 title: Examples
 section: Start
 order: 3
-description: Combined multi-feature workflows across harnesses, subagents, worktrees, diff review, sandboxes, secrets, and local mining.
+description: Combined multi-feature workflows across harnesses, subagents, worktrees, sandboxes, secrets, and local mining.
 ---
 
 # Examples
@@ -26,18 +26,18 @@ Use your favorite reasoning model to plan, hand off cleanly for implementation, 
 
 See [Sessions](sessions.md#switch-harness-mid-session) and [Agents & Subagents](agents.md#built-in-presets).
 
-## 2. Parallel `@worker` in a worktree → inline `/diff` review → `/mi-pr`
+## 2. Parallel `@worker` in a worktree → `/mi-pr`
 
-Offload a bounded task without touching your current checkout, review it line by line, and open a PR cleanly:
+Offload a bounded task without touching your current checkout and open a PR cleanly:
 
 1. Delegate to `@worker` (runs in its own tracked Git worktree on a `mi/` branch and commits its work without merging):
    ```text
    @worker add pagination tests for src/api/list.ts and run the test suite
    ```
-2. Open `/worktrees` (<kbd>enter</kbd>) to inspect the branch, then press `/diff` (`d` → **All**, `c` or click lines to add review comments, `S` to send all comments back to the agent in one turn).
+2. Open `/worktrees` (<kbd>enter</kbd>) to switch to or inspect the worktree branch in your editor or git viewer.
 3. Run `/mi-pr` (or your own shared PR skill synced via `mi skills`) to push and open the PR via `gh` or `glab`. Once merged, Mi cleans up the worktree automatically.
 
-See [Git & worktrees](git-worktrees.md) and [Diffs & media](diffs-media.md#diff-viewer).
+See [Git & worktrees](git-worktrees.md).
 
 ## 3. Hands-off `full-access` inside an OS sandbox with a deny floor
 

@@ -3,7 +3,6 @@ import { stat, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { normalizePromptContent, openEditor, registerExternalEditor } from "../src/editor"
-import { resolveZedDbPath } from "../src/editor-zed"
 import { tmpdir } from "./fixture/fixture"
 
 const editor = process.env.EDITOR
@@ -108,15 +107,4 @@ test.skipIf(process.platform === "win32")("writes temp file with mode 0600 and p
   } finally {
     unregister()
   }
-})
-
-test("resolveZedDbPath reads MI_ZED_DB and ignores legacy OPENCODE_ZED_DB", async () => {
-  await using tmp = await tmpdir()
-  const miDb = path.join(tmp.path, "mi-db.sqlite")
-  const opencodeDb = path.join(tmp.path, "opencode-db.sqlite")
-  await writeFile(miDb, "")
-  await writeFile(opencodeDb, "")
-  expect(resolveZedDbPath({ MI_ZED_DB: miDb, HOME: tmp.path })).toBe(miDb)
-  expect(resolveZedDbPath({ OPENCODE_ZED_DB: opencodeDb, HOME: tmp.path })).toBeUndefined()
-  expect(resolveZedDbPath({ HOME: tmp.path })).toBeUndefined()
 })

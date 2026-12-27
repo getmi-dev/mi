@@ -21,7 +21,6 @@ import {
   type JSX,
 } from "solid-js"
 import { createStore } from "solid-js/store"
-import { useEditorContext } from "../../context/editor"
 import { useClient } from "../../context/client"
 import { useData } from "../../context/data"
 import { getScrollAcceleration } from "../../util/scroll"
@@ -93,7 +92,6 @@ export function Autocomplete(props: {
   hasSkill: (id: string) => boolean
   promptPartTypeId: () => number
 }) {
-  const editor = useEditorContext()
   const renderer = useRenderer()
   const client = useClient()
   const data = useData()
@@ -287,33 +285,6 @@ export function Autocomplete(props: {
         },
       },
     }
-  }
-
-  // Mi: OpenCode references (`/api/reference`) are not offered; harnesses have no equivalent.
-  function normalizeMentionPath(filePath: string) {
-    const baseDir = location.current?.directory || data.location.info()?.directory || paths.cwd
-    const absolute = path.resolve(filePath)
-    const relative = path.relative(baseDir, absolute)
-
-    if (relative && !relative.startsWith("..") && !path.isAbsolute(relative)) {
-      return relative.split(path.sep).join("/")
-    }
-
-    return absolute.split(path.sep).join("/")
-  }
-
-  function insertFileMention(input: { filePath: string; lineStart: number; lineEnd: number }) {
-    const item = normalizeMentionPath(input.filePath)
-    const lineRange = {
-      startLine: input.lineStart,
-      endLine: input.lineEnd,
-    }
-    const { filename, part } = createFilePart({ path: item, type: "file" }, input.filePath, lineRange)
-    const index = store.visible === "reference" ? store.index : props.input().cursorOffset
-
-    setStore("visible", false)
-    setStore("index", index)
-    insertPart(filename, part)
   }
 
   function insertDirectory(directory: string) {
@@ -753,14 +724,6 @@ export function Autocomplete(props: {
   }
 
   onMount(() => {
-    const unsubscribeMention = editor.onMention((mention) => {
-      insertFileMention(mention)
-    })
-
-    onCleanup(() => {
-      unsubscribeMention()
-    })
-
     props.ref({
       get visible() {
         return store.visible

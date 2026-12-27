@@ -16,7 +16,7 @@ Every agent preset (`reviewer`, `scout`, `worker`, or your own) can run either w
 | **Interaction** | Full multi-turn conversation with you | One delegated task; returns final reply to parent (permissions & questions still surface) |
 | **Context** | Its own top-level session | Fresh isolated child session; keeps intermediate noise out of parent |
 | **Lifetime** | Fixed at session start (no mid-session switching; `Shift+Tab` still toggles `plan` ↔ `build`) | Runs for one turn; stops/deletes with parent |
-| **`worktree: true`** | Ignored (uses current directory; use `/worktree` when needed) | Creates an isolated Git worktree on a new branch and commits edits on finish |
+| **`worktree: true`** | Ignored (uses current directory; use `/worktree` when needed) | Creates an isolated Git worktree on a new branch |
 | **Best for** | Interactive reviews, audits, or locked-down specialist sessions | Adversarial checks, noisy codebase/log scouting, parallel background work |
 
 ### How Modes, Skills, Agents, and Subagents fit together
@@ -102,7 +102,7 @@ The Markdown body is the agent's instructions (passed natively per harness—no 
 
 ## Isolated worktrees
 
-When delegated as a subagent with `worktree: true` (including `@worker`), Mi creates a new Git worktree branched from your session's current commit (commit first if it needs uncommitted changes). When the subagent finishes, Mi commits any remaining edits on its branch via [`writer`](configuration.md#writer) and returns the branch name and changed files—nothing is merged automatically. Worktrees clean up per [`worktrees.cleanup`](configuration.md#worktrees).
+When delegated as a subagent with `worktree: true` (including `@worker`), Mi creates a new Git worktree branched from your session's current commit (commit first if it needs uncommitted changes). When the subagent finishes, Mi returns the branch name, its commits, and any leftover uncommitted files—nothing is merged automatically. Worktrees clean up per [`worktrees.cleanup`](configuration.md#worktrees).
 
 ## The `subagent` and `switch_harness` tools
 

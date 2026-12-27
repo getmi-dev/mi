@@ -14,8 +14,9 @@ test("a slot that renders bare text crashes only its own contribution", async ()
 })
 
 test("a dialog that throws while rendering closes instead of crashing the app", async () => {
-  await using plugin = await copyPlugin("dialog-throw")
+  forgetDraft(undefined)
   try {
+    await using plugin = await copyPlugin("dialog-throw")
     await using setup = await createAppFixture({ config: { animations: false, plugins: { [plugin.directory]: true } } })
     await setup.ready
     await setup.waitForFrame((frame) => frame.includes("fixture.dialog-throw crashed in dialog"))

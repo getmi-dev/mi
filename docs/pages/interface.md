@@ -24,7 +24,7 @@ Toggle visibility anytime with <kbd>leader</kbd> <kbd>b</kbd>, or disable indivi
 |---|---|
 | **Todos** | Live task checklist with completed/total count (collapsible when >2 items) |
 | **Subagents** | Active and finished child sessions; click to open a transcript |
-| **Files** | Modified files with `+`/`-` line counts; click to open `/diff` |
+| **Files** | Modified files with `+`/`-` line counts |
 | **Context** | Context usage bar (color-shifts at 75% and 90%), tokens, and cost |
 | **Limits** | Plan usage limit bars (e.g. 5-hour or weekly quotas) |
 | **Workspace footer** | Directory and Git branch; click directory for quick actions |
@@ -49,7 +49,6 @@ Press <kbd>↓</kbd> with an empty prompt to open an inline subagent picker abov
 - **Queue & steering:** <kbd>enter</kbd> steers a running turn (or queues when the harness doesn't steer); <kbd>alt+enter</kbd> queues explicitly. Manage queued prompts with <kbd>leader</kbd> <kbd>q</kbd> (<kbd>enter</kbd> steer now, <kbd>ctrl+u</kbd> pull to composer, <kbd>ctrl+d</kbd> remove). Press <kbd>esc</kbd> twice to interrupt.
 - **History & stash:** <kbd>alt+r</kbd> fuzzy-searches sent prompts without losing your draft. Palette actions `prompt.stash`, `prompt.stash.pop`, and `prompt.stash.list` stash drafts manually (tab switches auto-stash per session).
 - **External editor (`/editor`, <kbd>leader</kbd> <kbd>e</kbd>):** Edit the prompt in `$VISUAL` / `$EDITOR`, expanding compact paste placeholders and realigning `@` mentions on save.
-- **Active editor context:** When enabled, attaches your open file and selection from VS Code, Cursor, JetBrains, or Zed — see [`prompt.editor`](configuration.md#prompt).
 - **Inline shell (`!`) & attachments:** Prefix `!` to run a shell command (`$SHELL -c`) into the transcript; paste clipboard images (<kbd>ctrl+v</kbd>) or drag up to 32 local files (images and PDFs).
 
 ## Usage limits & alerts

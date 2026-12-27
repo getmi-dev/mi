@@ -21,7 +21,6 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/undo` | `/rewind` | Undo the last prompt: restores files and puts the prompt back in the composer |
 | `/redo` | | Cancel the undo |
 | `/compact` | | Compact the conversation through the harness |
-| `/diff` | | Open the [diff viewer](diffs-media.md#diff-viewer) |
 | `/find` | `/search` | Incremental search across the transcript (<kbd>leader</kbd> <kbd>f</kbd> / <kbd>super+f</kbd>) |
 | `/timeline` | | Filter user messages with live preview; jump, revert, copy, or fork |
 | `/copy` | | Copy the last reply |
