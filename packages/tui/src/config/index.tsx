@@ -308,16 +308,6 @@ export const Info = Schema.Struct({
     description:
       'Configure Mi subagents: false disables the `subagent` tool; an object enables or disables presets by name (e.g. { "worker": false }); default true',
   }),
-  // Mi: cheap harness/model for hidden utility turns (fallback session titles).
-  writer: Schema.optional(Schema.String).annotate({
-    description:
-      'harness/model for hidden utility turns (fallback session titles), e.g. "claude/haiku"',
-  }),
-  // Mi: fallback session title generation when a harness does not emit a native title (requires `writer`; default true).
-  titles: Schema.optional(Schema.Boolean).annotate({
-    description:
-      "Generate fallback session titles with `writer` when a harness does not name sessions (default true; requires `writer`)",
-  }),
 })
 export type Info = Schema.Schema.Type<typeof Info>
 

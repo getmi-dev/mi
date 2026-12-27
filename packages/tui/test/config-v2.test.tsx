@@ -19,14 +19,12 @@ test("validates inline diff presentation settings", () => {
   expect(() => decodeInfo({ diffs: { view: "invalid" } })).toThrow()
 })
 
-test("validates unified plugins map, subagents boolean/map, mcp env, writer, and titles settings", () => {
+test("validates unified plugins map, subagents boolean/map, mcp env, instructions, and skills settings", () => {
   expect(
     decodeInfo({
       plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
       subagents: { worker: false },
       mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
-      writer: "claude/haiku",
-      titles: false,
       instructions: { source: "~/.agents/AGENTS.md", claude: true },
       skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { kiro: false } },
     }),
@@ -34,15 +32,11 @@ test("validates unified plugins map, subagents boolean/map, mcp env, writer, and
     plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
     subagents: { worker: false },
     mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
-    writer: "claude/haiku",
-    titles: false,
     instructions: { source: "~/.agents/AGENTS.md", claude: true },
     skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { kiro: false } },
   })
   expect(decodeInfo({ subagents: false })).toEqual({ subagents: false })
   expect(decodeInfo({ subagents: true })).toEqual({ subagents: true })
-  expect(() => decodeInfo({ titles: "claude/haiku" })).toThrow()
-  expect(() => decodeInfo({ titles: "auto" })).toThrow()
   expect(() => decodeInfo({ subagents: { worker: { enabled: false } } })).toThrow()
   expect(() => decodeInfo({ permissions: [{ action: "shell", resource: "*", effect: "deny" }] })).toThrow()
   expect(TuiKeybind.Definitions["app.exit"].default).toBe("ctrl+c,ctrl+d")

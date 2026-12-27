@@ -39,10 +39,7 @@ Pick another harness's model in `/models` (or ask in plain words) to hand the se
 
 ## Titles
 
-A session starts with the cleaned first line of its first prompt until you `/rename` it.
-
-- **Native titles:** Most harnesses replace the initial title automatically when emitted (Pi only if an extension sets one).
-- **Fallback titles (`titles`):** For harnesses that don't name sessions, Mi generates a 3–6 word title in a hidden read-only turn after the first turn finishes whenever top-level [`writer`](configuration.md#writer) is configured (e.g. `{ "writer": "claude/haiku" }`). Stays off when `writer` is unset; set `{ "titles": false }` to disable it even when `writer` is configured.
+A session starts with the cleaned first line of its first prompt until a harness emits a native title (Pi only if an extension sets one) or you `/rename` it.
 
 ## Links and pasted images
 

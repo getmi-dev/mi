@@ -156,7 +156,7 @@ Turn measured friction from Mi's local history, optional PR reviews, and your cu
 2. **Gather measured evidence (read-only).**
    - **Project transcripts:** Call \`session_read({ list: true })\` and \`session_read({ session_id: "<id>" })\` to inspect recent transcripts for failed commands, retries, reread files, permission waits, and user corrections.
    - **Local SQLite (\`mi.db\`) for deeper or cross-project mining:** Locate \`$MI_DB\`, else \`$MI_HOME/mi.db\`, else \`\${XDG_DATA_HOME:-~/.local/share}/mi/mi.db\`, and query it strictly **read-only** (e.g. \`sqlite3 -readonly\` or \`bun -e\` opening \`new Database(path, { readonly: true })\`). Tables:
-     - \`sessions(id, directory, updated, data)\` — JSON: \`title\`, \`project\`, \`harness\`, \`model\`, \`agent\`, \`customAgent\`, \`mode\`, \`cost\`, \`tokens\`, \`approved\`, \`parent\`, \`utility\`. Skip rows where \`json_extract(data, '$.utility') = 1\`.
+     - \`sessions(id, directory, updated, data)\` — JSON: \`title\`, \`project\`, \`harness\`, \`model\`, \`agent\`, \`customAgent\`, \`mode\`, \`cost\`, \`tokens\`, \`approved\`, \`parent\`.
      - \`messages(session, seq, id, data)\` — JSON messages (\`type\`: \`"user"\` | \`"assistant"\`; assistant \`content\` holds tool calls, error states, and permission metadata).
      - \`turns(session, message, data)\` — JSON file-change records (\`files\`, \`harness\`, \`directory\`).
      - \`events(time, session, kind, data)\` — JSON \`"turn"\` (\`outcome\`, \`harness\`, \`model\`, \`cost\`, \`tokens\`, \`requests\`) and \`"undo"\` (\`turns\`, \`harness\`) aggregates.
@@ -167,7 +167,7 @@ Turn measured friction from Mi's local history, optional PR reviews, and your cu
    - **Instructions:** repo \`AGENTS.md\` / \`CLAUDE.md\`, global source \`AGENTS.md\` and sidecars (\`mi instructions status\`).
    - **Skills:** \`.agents/skills/\`, \`~/.agents/skills/\`, and \`mi skills status\` (check disabled, shadowed, drifted, or unused skills).
    - **Subagents & routing:** \`.mi/agents/\`, \`~/.config/mi/agents/\`, and built-in presets (\`reviewer\`, \`scout\`, \`worker\`).
-   - **Permissions & config:** \`.mi/permissions.json\`, \`.mi/permissions.local.json\`, \`~/.config/mi/config.json\` (harnesses, modes, \`writer\`, \`subagents\`, \`mcp\`, \`plugins\`).
+   - **Permissions & config:** \`.mi/permissions.json\`, \`.mi/permissions.local.json\`, \`~/.config/mi/config.json\` (harnesses, modes, \`subagents\`, \`mcp\`, \`plugins\`).
    - **Installed & enabled tools:** configured MCP servers, \`.mi/tools/\`, \`.mi/plugins/\`, \`mi trust status\`, and repository check/build/test scripts (\`package.json\`, \`Makefile\`, etc.).
 
 4. **Present ranked, evidence-backed proposals.**
