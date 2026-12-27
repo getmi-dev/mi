@@ -55,6 +55,7 @@ marked `Mi:` in a comment where it is not a plain deletion.
 - Graduated feature flags `useNewDesigns()` and `useRichMedia()` (`src/config/flag.ts`), inlining their enabled branches
   and dropping legacy fallbacks (`legacyFooter`, `LegacyDialogExportOptions`, `SessionImages`).
 - Built-in `/diff` review viewer (`feature-plugins/system/diff-viewer*`, `diff.*` keybinds, `diffs.{source,tree,single,fullscreen}` config/settings, and `PatchDiff` review/virtualization plumbing; inline transcript and permission diffs in `component/patch-diff.tsx` stay).
+- Built-in attention audio player, bundled MP3 assets, and desktop notification plugin (`attention.ts`, `attention-sounds.*`, `audio.ts`, `audio.d.ts`, `audio/*.mp3`, `context/attention.tsx`, `feature-plugins/system/notifications.ts`, `#attention-sounds` import map, and `attention.*` config/settings); OSC 7501 status reporting (`context/program-status.ts`) stays for terminal/multiplexer alerts.
 - Tests for all of the above.
 
 Kept on purpose, although they are OpenCode-specific: rich media (`component/media/*`, `context/media.tsx`), because the
@@ -68,7 +69,6 @@ the `opencode` theme names; `OPENCODE_*` environment variables.
   `@opencode/core`, `@opencode/ui`, `@opencode/simulation`, `@opencode/latex`, `@opencode/merman`; added `dev:fixture`.
   `tsconfig.json` has no project reference to `../core`.
 - `@opencode/core` helper vendored: `src/util/slug.ts` (from `core/src/util/slug.ts`).
-- Attention sounds ship in `src/audio/` (copied from `@opencode/ui/src/assets/audio`).
 - Syntax grammars load from disk, never from the network: `routes/session/index.tsx` registers
   `localParsers(parsers.parsers)` (`util/grammars.ts`), which maps the URLs in `parsers-config.ts` to the files
   `scripts/grammars.ts` fetched and drops parsers without them. `parsers-config.ts` is unchanged; re-pin with

@@ -39,7 +39,7 @@ export function isAgentWorkspaceMultiplexer(env: TerminalEnv = process.env): boo
 
 /**
  * Returns true when the terminal attached to Mi is remote (SSH, Mosh, Eternal Terminal, Codespaces, Gitpod,
- * remote Rex/Herdr/multiplexer daemons on headless Linux) and should not touch host clipboard, audio, or openers.
+ * remote Rex/Herdr/multiplexer daemons on headless Linux) and should not touch host clipboard or openers.
  */
 export function isRemoteTerminal(
   env: TerminalEnv = process.env,

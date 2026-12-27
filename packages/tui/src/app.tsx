@@ -115,7 +115,6 @@ import { installTreeSitterIdleCleanup } from "./util/tree-sitter-idle"
 import { isRemoteTerminal } from "./util/terminal-context"
 import { registerExternalEditor, type ExternalEditorRunner } from "./editor"
 import { cliErrorMessage, errorFormat } from "./util/error"
-import { AttentionProvider } from "./context/attention"
 import { StorageProvider, useStorage } from "./context/storage"
 import { PanelProvider, usePanel } from "./context/panel"
 import { MediaHost, MediaProvider, useMedia } from "./context/media"
@@ -292,8 +291,8 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
           ? {
               stdin: terminalHost.stdin,
               stdout: terminalHost.stdout,
-              // Local thin-client windows share this host filesystem (enables fast Kitty t=f image transfer,
-              // local clipboard, and media audio) unless the client is running remotely.
+              // Local thin-client windows share this host filesystem (enables fast Kitty t=f image transfer
+              // and local clipboard) unless the client is running remotely.
               remote: remoteTerminal,
               // Avoid hijacking/clobbering process-global `console` across windows in a shared daemon.
               consoleMode: "disabled" as const,
@@ -541,21 +540,19 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                               <FrecencyProvider>
                                                                 <PromptHistoryProvider>
                                                                   <PromptRefProvider>
-                                                                    <AttentionProvider>
-                                                                      <PanelProvider>
-                                                                        <MediaProvider>
-                                                                          <PluginProvider
-                                                                            packages={input.packages}
-                                                                            directories={pluginDirectories}
-                                                                          >
-                                                                            <App
-                                                                              suspend={terminalHost?.suspend}
-                                                                              canSuspend={canSuspend}
-                                                                            />
-                                                                          </PluginProvider>
-                                                                        </MediaProvider>
-                                                                      </PanelProvider>
-                                                                    </AttentionProvider>
+                                                                    <PanelProvider>
+                                                                      <MediaProvider>
+                                                                        <PluginProvider
+                                                                          packages={input.packages}
+                                                                          directories={pluginDirectories}
+                                                                        >
+                                                                          <App
+                                                                            suspend={terminalHost?.suspend}
+                                                                            canSuspend={canSuspend}
+                                                                          />
+                                                                        </PluginProvider>
+                                                                      </MediaProvider>
+                                                                    </PanelProvider>
                                                                   </PromptRefProvider>
                                                                 </PromptHistoryProvider>
                                                               </FrecencyProvider>
@@ -1690,6 +1687,23 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
           message: title ? `Session "${title}" was deleted` : "The current session was deleted",
         })
       }
+    }),
+  )
+
+  onCleanup(
+    event.on("session.execution.failed", (evt) => {
+      if (["provider.free-limit", "provider.go-limit", "provider.go-access"].includes(evt.data.error.type)) return
+      const sessionID = evt.data.sessionID
+      const sameFamily =
+        route.data.type === "session" && data.session.root(route.data.sessionID) === data.session.root(sessionID)
+      toast.show({
+        title: "Session failed",
+        message: evt.data.error.message,
+        variant: "error",
+        ...(sameFamily
+          ? {}
+          : { action: { label: "Open", run: () => route.navigate({ type: "session", sessionID }) } }),
+      })
     }),
   )
 

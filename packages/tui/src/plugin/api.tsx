@@ -70,7 +70,6 @@ import { DialogPrompt } from "../ui/dialog-prompt"
 import { DialogSelect } from "../ui/dialog-select"
 import { useDialog } from "../ui/dialog"
 import { useToast } from "../ui/toast"
-import { useAttention } from "../context/attention"
 import { useStorage } from "../context/storage"
 import { useOptionalPanel } from "../context/panel"
 import { useLocal } from "../context/local"
@@ -127,7 +126,6 @@ export function usePluginHost() {
     themes: useThemes(),
     dialog: useDialog(),
     toast: useToast(),
-    attention: useAttention(),
     storage: useStorage(),
     panel: useOptionalPanel(),
     local: useLocal(),
@@ -290,7 +288,9 @@ export function createPluginContext(input: {
     renderer: host.renderer,
     client: host.client.api,
     data: host.data,
-    attention: host.attention,
+    attention: {
+      notify: async () => ({ ok: false, notification: false, sound: false, skipped: "attention_disabled" }),
+    },
     get theme() {
       return host.themes.current
     },
