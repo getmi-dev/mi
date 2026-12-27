@@ -3,6 +3,7 @@
 import os from "node:os"
 import { parseArgs } from "node:util"
 import {
+  InstructionsArgumentError,
   adoptInstructions,
   formatInstructionsStatus,
   inspectInstructions,
@@ -15,15 +16,16 @@ import {
   type InstructionsOptions,
 } from "@mi-code/core"
 
-export const INSTRUCTIONS_HELP = `mi instructions [command] [options]
+export function formatInstructionsHelp(configDirDisplay = "~/.config/mi"): string {
+  return `mi instructions [command] [options]
 
-Sync ~/.config/mi/AGENTS.md (and optional ~/.config/mi/AGENTS.<harness>.md sidecars)
+Sync ${configDirDisplay}/AGENTS.md (and optional ${configDirDisplay}/AGENTS.<harness>.md sidecars)
 into each installed harness's default global instructions file.
 
 Commands:
   status                    Show source, sidecars, and per-harness link/drift state (default)
   sync                      Symlink safe targets and render combined files for sidecars
-  adopt <harness|path>      Seed ~/.config/mi/AGENTS.md from an existing file or harness
+  adopt <harness|path>      Seed ${configDirDisplay}/AGENTS.md from an existing file or harness
   unlink                    Remove Mi-managed symlinks and generated files
 
 Options:
@@ -33,6 +35,9 @@ Options:
       --dry-run             Show planned actions without modifying files
       --json                Output machine-readable JSON
   -h, --help                Show this help`
+}
+
+export const INSTRUCTIONS_HELP = formatInstructionsHelp()
 
 export interface RunInstructionsOptions {
   readonly configDir?: string
@@ -48,8 +53,15 @@ export function runInstructions(argv: ReadonlyArray<string>, overrides: RunInstr
   const out = overrides.stdout ?? ((text: string) => console.log(text))
   const err = overrides.stderr ?? ((text: string) => console.error(text))
 
+  const env = overrides.env ?? process.env
+  const home = overrides.home ?? os.homedir()
+  const dirs = miDirs(env, home)
+  const configDir = overrides.configDir ?? dirs.config
+  const dataDir = overrides.dataDir ?? dirs.data
+  const helpText = formatInstructionsHelp(shortenHome(configDir, home))
+
   if (argv[0] === "-h" || argv[0] === "--help" || argv[0] === "help") {
-    out(INSTRUCTIONS_HELP)
+    out(helpText)
     return 0
   }
 
@@ -85,15 +97,10 @@ export function runInstructions(argv: ReadonlyArray<string>, overrides: RunInstr
   }
 
   if (parsed.values.help) {
-    out(INSTRUCTIONS_HELP)
+    out(helpText)
     return 0
   }
 
-  const env = overrides.env ?? process.env
-  const home = overrides.home ?? os.homedir()
-  const dirs = miDirs(env, home)
-  const configDir = overrides.configDir ?? dirs.config
-  const dataDir = overrides.dataDir ?? dirs.data
   const { config, customHarnessNames } = readInstructionsConfigFile(resolveConfigFile(configDir))
 
   const baseOptions: InstructionsOptions = {
@@ -111,6 +118,10 @@ export function runInstructions(argv: ReadonlyArray<string>, overrides: RunInstr
     .flatMap((value) => value.split(","))
     .map((value) => value.trim())
     .filter(Boolean)
+  if (rawHarnesses.length > 0 && harnesses.length === 0) {
+    err("mi instructions: --harness requires a harness ID")
+    return 2
+  }
   const asJson = parsed.values.json === true
   const backup = parsed.values.backup === true
   const force = parsed.values.force === true
@@ -123,6 +134,16 @@ export function runInstructions(argv: ReadonlyArray<string>, overrides: RunInstr
         return 2
       }
       const report = inspectInstructions(baseOptions)
+      if (harnesses.length > 0) {
+        const known = new Set(report.targets.map((t) => t.id))
+        for (const id of harnesses) {
+          if (!known.has(id)) {
+            throw new InstructionsArgumentError(
+              `Unknown harness "${id}" for instructions status. Known: ${report.targets.map((t) => t.id).join(", ")}`,
+            )
+          }
+        }
+      }
       out(asJson ? JSON.stringify(report, null, 2) : formatInstructionsStatus(report, home))
       return 0
     }
@@ -199,6 +220,6 @@ export function runInstructions(argv: ReadonlyArray<string>, overrides: RunInstr
     return 0
   } catch (error) {
     err(`mi instructions: ${error instanceof Error ? error.message : String(error)}`)
-    return 1
+    return error instanceof InstructionsArgumentError ? 2 : 1
   }
 }

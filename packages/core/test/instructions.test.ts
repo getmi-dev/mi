@@ -283,6 +283,17 @@ describe("drift detection & safety", () => {
     expect(text).toContain("Sidecars: AGENTS.claude.md")
     expect(text).toContain("synced (gen)")
     expect(text).toContain("synced")
+
+    // Custom configDir outside $HOME renders full resolved path instead of hardcoded ~/.config/mi.
+    const customConfigDir = path.join(os.tmpdir(), "mi-isolated-config-dir")
+    const customText = formatInstructionsStatus(
+      inspectInstructions({ ...base, configDir: customConfigDir }),
+      home,
+    )
+    expect(customText).toContain(`Source: ${path.join(customConfigDir, "AGENTS.md")} (missing)`)
+    expect(customText).toContain(`optional ${customConfigDir}/AGENTS.<harness>.md`)
+    expect(customText).toContain(`Create ${path.join(customConfigDir, "AGENTS.md")}`)
+    expect(customText).not.toContain("~/.config/mi")
   })
 })
 

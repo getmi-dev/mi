@@ -212,6 +212,118 @@ describe("CLI argument parsing and validation", () => {
     })
     expect(badDir.exitCode).toBe(2)
     expect(badDir.stderr.toString()).toContain("directory does not exist")
+
+    // Extra positional argument exits 2.
+    const dirA = tempDir()
+    const dirB = tempDir()
+    const extraPos = Bun.spawnSync([process.execPath, cliEntry, dirA, dirB], {
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    expect(extraPos.exitCode).toBe(2)
+    expect(extraPos.stderr.toString()).toContain("unexpected argument")
+
+    // --fork without --session or --continue exits 2; --fork --help still shows help.
+    const badFork = Bun.spawnSync([process.execPath, cliEntry, "--fork"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    expect(badFork.exitCode).toBe(2)
+    expect(badFork.stderr.toString()).toContain("--fork requires --session or --continue")
+
+    const forkHelp = Bun.spawnSync([process.execPath, cliEntry, "--fork", "--help"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    expect(forkHelp.exitCode).toBe(0)
+    expect(forkHelp.stdout.toString()).toContain("mi [directory] [options]")
+  })
+
+  test("host, ui, and askpass subcommands support --help and reject unknown flags or stray args without starting daemons", () => {
+    const root = tempDir("mi-daemon-help-")
+    const env = isolatedSubprocessEnv(root)
+
+    for (const sub of ["host", "ui"] as const) {
+      const help = Bun.spawnSync([process.execPath, cliEntry, sub, "--help"], { stdout: "pipe", stderr: "pipe", env })
+      expect(help.exitCode).toBe(0)
+      expect(help.stdout.toString()).toContain(`mi ${sub}`)
+      expect(help.stdout.toString()).toContain("-h, --help")
+
+      const shortHelp = Bun.spawnSync([process.execPath, cliEntry, sub, "-h"], { stdout: "pipe", stderr: "pipe", env })
+      expect(shortHelp.exitCode).toBe(0)
+
+      const bogus = Bun.spawnSync([process.execPath, cliEntry, sub, "--bogus"], { stdout: "pipe", stderr: "pipe", env })
+      expect(bogus.exitCode).toBe(2)
+      expect(bogus.stderr.toString()).toContain(`mi ${sub}:`)
+
+      const extra = Bun.spawnSync([process.execPath, cliEntry, sub, "stray"], { stdout: "pipe", stderr: "pipe", env })
+      expect(extra.exitCode).toBe(2)
+      expect(extra.stderr.toString()).toContain("unexpected argument")
+    }
+
+    // Neither host nor ui daemon should have been started or written runtime files.
+    expect(existsSync(path.join(root, "data", "host.json"))).toBe(false)
+    expect(existsSync(path.join(root, "data", "ui.sock"))).toBe(false)
+
+    const askHelp = Bun.spawnSync([process.execPath, cliEntry, "askpass", "--help"], { stdout: "pipe", stderr: "pipe", env })
+    expect(askHelp.exitCode).toBe(0)
+    expect(askHelp.stdout.toString()).toContain("mi askpass")
+
+    const askBogus = Bun.spawnSync([process.execPath, cliEntry, "askpass", "--bogus"], { stdout: "pipe", stderr: "pipe", env })
+    expect(askBogus.exitCode).toBe(2)
+    expect(askBogus.stderr.toString()).toContain("unknown option")
+
+    const askMissingVal = Bun.spawnSync([process.execPath, cliEntry, "askpass", "--url"], { stdout: "pipe", stderr: "pipe", env })
+    expect(askMissingVal.exitCode).toBe(2)
+    expect(askMissingVal.stderr.toString()).toContain("--url requires a value")
+  })
+
+  test("mi trust validates flags, extra args, and nonexistent directories with exit code 2", () => {
+    const root = tempDir("mi-trust-cli-")
+    const env = isolatedSubprocessEnv(root)
+    const run = (...args: string[]) =>
+      Bun.spawnSync([process.execPath, cliEntry, "trust", ...args], { stdout: "pipe", stderr: "pipe", env })
+
+    const help = run("--help")
+    expect(help.exitCode).toBe(0)
+    expect(help.stdout.toString()).toContain("-h, --help")
+    expect(run("-h").exitCode).toBe(0)
+
+    const bogusFlag = run("--bogus")
+    expect(bogusFlag.exitCode).toBe(2)
+    expect(bogusFlag.stderr.toString()).toContain("mi trust:")
+
+    const extraList = run("list", "extra")
+    expect(extraList.exitCode).toBe(2)
+    expect(extraList.stderr.toString()).toContain("unexpected argument")
+
+    const dir = tempDir("mi-trust-dir-")
+    const extraStatus = run("status", dir, "extra")
+    expect(extraStatus.exitCode).toBe(2)
+    expect(extraStatus.stderr.toString()).toContain("unexpected argument")
+
+    const missing = path.join(root, "does-not-exist")
+    for (const cmd of ["status", "approve", "revoke"] as const) {
+      const res = run(cmd, missing)
+      expect(res.exitCode).toBe(2)
+      expect(res.stderr.toString()).toContain("directory does not exist")
+    }
+  })
+
+  test("non-TTY interactive launch fails fast cleanly without emitting ANSI or creating host.launching", () => {
+    const root = tempDir("mi-nontty-")
+    const project = tempDir("mi-nontty-proj-")
+    const res = Bun.spawnSync([process.execPath, cliEntry, project], {
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      env: isolatedSubprocessEnv(root),
+    })
+    expect(res.exitCode).toBe(1)
+    expect(res.stderr.toString()).toContain("mi: interactive terminal (TTY) required")
+    expect(res.stdout.toString()).toBe("")
+    expect(existsSync(path.join(root, "data", "host.launching"))).toBe(false)
+    expect(existsSync(path.join(root, "data", "host.json"))).toBe(false)
   })
 
   test("dispatches `mi host` to the shared host and treats `__host` as a directory path", async () => {

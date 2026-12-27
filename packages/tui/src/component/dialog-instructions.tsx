@@ -4,12 +4,14 @@ import os from "node:os"
 import path from "node:path"
 import { useKeyboard, useRenderer } from "@opentui/solid"
 import { createMemo, createSignal, For, onMount, Show } from "solid-js"
+import { useConfig } from "../config"
 import { useClient } from "../context/client"
 import { useTuiTerminalEnvironment } from "../context/runtime"
 import { useTheme } from "../context/theme"
 import { openFileInEditor } from "../editor"
 import { DialogHeader, DialogLayout, useDialog } from "../ui/dialog"
 import { useToast } from "../ui/toast"
+import { resolveUserConfigDisplay } from "../util/config-directories"
 
 type InstructionTargetState =
   | "synced"
@@ -76,6 +78,7 @@ function badgeLabel(target: InstructionTargetStatus): string {
 
 export function DialogInstructions() {
   const client = useClient()
+  const config = useConfig()
   const dialog = useDialog()
   const renderer = useRenderer()
   const env = useTuiTerminalEnvironment().variables ?? process.env
@@ -182,15 +185,21 @@ export function DialogInstructions() {
     setBusy(true)
     setError("")
     try {
-      await client.api.rpc.call({
+      const res = await client.api.rpc.call({
         rpcID: "mi.host",
         method: "instructions.adopt",
         input: { from: target.id, backup: Boolean(report()?.sourceExists) } as never,
       })
+      const adopted = res.output as { readonly sourcePath?: string } | undefined
+      const destDisplay = adopted?.sourcePath
+        ? shorten(adopted.sourcePath)
+        : report()?.sourcePath
+          ? shorten(report()!.sourcePath)
+          : `${resolveUserConfigDisplay(config.path, env)}/AGENTS.md`
       toast.show({
         variant: "success",
         title: "Adopted instructions",
-        message: `Copied ${target.name}'s file into ~/.config/mi/AGENTS.md`,
+        message: `Copied ${target.name}'s file into ${destDisplay}`,
       })
       await loadStatus()
     } catch (err) {
@@ -313,7 +322,7 @@ export function DialogInstructions() {
 
         <Show when={report() && !report()!.sourceExists}>
           <text fg={theme.text.feedback.warning.base}>
-            ~/.config/mi/AGENTS.md does not exist yet. Press `e` to create it, or select an existing harness and press `d` to adopt it.
+            {shorten(report()!.sourcePath)} does not exist yet. Press `e` to create it, or select an existing harness and press `d` to adopt it.
           </text>
         </Show>
 

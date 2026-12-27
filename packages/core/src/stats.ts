@@ -11,6 +11,8 @@ import { Store, type SessionRecord, type StatsEvent, type TurnRecord } from "./s
 /** Synchronous git command runner used for diff-kept checks; returns stdout on exit 0 or undefined on failure. */
 export type StatsGitRunner = (cwd: string, args: ReadonlyArray<string>) => string | undefined
 
+export type StatsSection = "all" | StatsTab
+
 export interface StatsOptions {
   /** Turns from this time on; all of them when absent. */
   readonly since?: number
@@ -19,7 +21,9 @@ export interface StatsOptions {
   readonly now?: number
   /** Plan windows the harnesses last reported (the host knows them; the database doesn't). */
   readonly limits?: ReadonlyArray<{ readonly harness: string; readonly windows: ReadonlyArray<UsageWindow> }>
-  /** Check whether file-changing turns still survive in their git repositories (default true). */
+  /** Section being requested; non-quality single sections skip expensive git diff-kept checks and unneeded computations. */
+  readonly section?: StatsSection
+  /** Check whether file-changing turns still survive in their git repositories (default true for `all`/`quality`, false otherwise). */
   readonly checkDiffKept?: boolean
   /** Injectable git runner for deterministic tests. */
   readonly gitRunner?: StatsGitRunner
@@ -280,6 +284,11 @@ const EMPTY: StatsSource = { sessions: () => [], messages: () => [], turns: () =
 export function computeStats(store: StatsSource, options: StatsOptions = {}): Stats {
   const now = options.now ?? Date.now()
   const since = options.since ?? 0
+  const section: StatsSection = options.section ?? "all"
+  const needOverview = section === "all" || section === "overview"
+  const needQuality = section === "all" || section === "quality"
+  const needInsights = section === "all" || section === "overview" || section === "quality"
+  const shouldCheckDiffKept = options.checkDiffKept ?? needQuality
   const all = store.sessions()
   const byId = new Map(all.map((record) => [record.id, record]))
   const inScope = (record: SessionRecord) =>
@@ -359,58 +368,65 @@ export function computeStats(store: StatsSource, options: StatsOptions = {}): St
 
   // Harness switches between consecutive turns of a session: the agent's (switch_harness) or the user's.
   const switches = new Map<string, { from: string; to: string; by: "agent" | "you"; count: number }>()
-  for (const list of sessions.values())
-    for (let index = 1; index < list.length; index++) {
-      const before = list[index - 1]!
-      const after = list[index]!
-      if (before.harness === after.harness) continue
-      const by = before.tools.some((tool) => isMiTool(tool.name, "switch_harness") && tool.state.status === "completed") ? "agent" : "you"
-      const key = `${before.harness}\0${after.harness}\0${by}`
-      const row = switches.get(key) ?? { from: before.harness, to: after.harness, by, count: 0 }
-      row.count++
-      switches.set(key, row)
-    }
+  if (needOverview) {
+    for (const list of sessions.values())
+      for (let index = 1; index < list.length; index++) {
+        const before = list[index - 1]!
+        const after = list[index]!
+        if (before.harness === after.harness) continue
+        const by = before.tools.some((tool) => isMiTool(tool.name, "switch_harness") && tool.state.status === "completed") ? "agent" : "you"
+        const key = `${before.harness}\0${after.harness}\0${by}`
+        const row = switches.get(key) ?? { from: before.harness, to: after.harness, by, count: 0 }
+        row.count++
+        switches.set(key, row)
+      }
+  }
 
   // Quality.
-  const undoEvents = events.filter((event) => event.kind === "undo" && event.time >= since && scoped(event.session))
-  function scoped(session: string) {
-    const record = byId.get(session)
-    return record ? inScope(record) : !options.directory
-  }
-  const undoFrom = Math.max(since, recordingSince ?? Infinity)
-  const undone = recordingSince === undefined ? undefined : undoEvents.reduce((sum, event) => sum + (event.kind === "undo" ? event.turns : 0), 0)
-  const undoBase =
-    recordingSince === undefined
-      ? undefined
-      : turns.filter((turn) => turn.started >= undoFrom).length + lost.filter((event) => event.started >= undoFrom).length
-  const undoneByModelMap = new Map<string, { harness: string; model: string; undone: number }>()
-  for (const event of undoEvents) {
-    if (event.kind !== "undo" || event.turns <= 0) continue
-    const record = byId.get(event.session)
-    const model = record?.model ?? ""
-    const key = `${event.harness}\0${model}`
-    const row = undoneByModelMap.get(key) ?? { harness: event.harness, model, undone: 0 }
-    row.undone += event.turns
-    undoneByModelMap.set(key, row)
-  }
-  const undoneByModel = undoneByModelMap.size ? [...undoneByModelMap.values()] : undefined
   const topLevel = [...sessions.values()].filter((list) => !list[0]!.session.parent)
+  let undone: number | undefined
+  let undoBase: number | undefined
+  let undoneByModel: Array<{ harness: string; model: string; undone: number }> | undefined
   let changedFiles = 0
   const turnRecordsBySession = new Map<string, Map<string, TurnRecord>>()
-  for (const [id, list] of sessions) {
-    const records = store.turns(id)
-    const byMessage = new Map<string, TurnRecord>()
-    for (const record of records) byMessage.set(record.messageID, record)
-    turnRecordsBySession.set(id, byMessage)
-    changedFiles += list.filter((turn) => {
-      const rec = turn.prompt ? byMessage.get(turn.prompt) : undefined
-      return Boolean(rec?.files?.length)
-    }).length
+  let diffKept: NonNullable<Stats["quality"]["diffKept"]> | undefined
+  if (needQuality || shouldCheckDiffKept) {
+    function scoped(session: string) {
+      const record = byId.get(session)
+      return record ? inScope(record) : !options.directory
+    }
+    const undoEvents = events.filter((event) => event.kind === "undo" && event.time >= since && scoped(event.session))
+    const undoFrom = Math.max(since, recordingSince ?? Infinity)
+    undone = recordingSince === undefined ? undefined : undoEvents.reduce((sum, event) => sum + (event.kind === "undo" ? event.turns : 0), 0)
+    undoBase =
+      recordingSince === undefined
+        ? undefined
+        : turns.filter((turn) => turn.started >= undoFrom).length + lost.filter((event) => event.started >= undoFrom).length
+    const undoneByModelMap = new Map<string, { harness: string; model: string; undone: number }>()
+    for (const event of undoEvents) {
+      if (event.kind !== "undo" || event.turns <= 0) continue
+      const record = byId.get(event.session)
+      const model = record?.model ?? ""
+      const key = `${event.harness}\0${model}`
+      const row = undoneByModelMap.get(key) ?? { harness: event.harness, model, undone: 0 }
+      row.undone += event.turns
+      undoneByModelMap.set(key, row)
+    }
+    undoneByModel = undoneByModelMap.size ? [...undoneByModelMap.values()] : undefined
+    for (const [id, list] of sessions) {
+      const records = store.turns(id)
+      const byMessage = new Map<string, TurnRecord>()
+      for (const record of records) byMessage.set(record.messageID, record)
+      turnRecordsBySession.set(id, byMessage)
+      changedFiles += list.filter((turn) => {
+        const rec = turn.prompt ? byMessage.get(turn.prompt) : undefined
+        return Boolean(rec?.files?.length)
+      }).length
+    }
+    diffKept = shouldCheckDiffKept
+      ? computeDiffKept(sessions, turnRecordsBySession, options.gitRunner ?? defaultGitRunner)
+      : undefined
   }
-  const diffKept =
-    options.checkDiffKept === false
-      ? undefined
-      : computeDiffKept(sessions, turnRecordsBySession, options.gitRunner ?? defaultGitRunner)
 
   // Discover MCP servers that appear with explicit `mcp__server__tool` / `mcp:server:tool` prefixes
   // so unprefixed harness forms (e.g. `browse_execute` vs `mcp__browse__execute`) collapse onto the same server.
@@ -659,8 +675,18 @@ export function computeStats(store: StatsSource, options: StatsOptions = {}): St
   }
 
   // Projects & activity & token efficiency.
-  const projects = computeProjects(turns)
-  const activity = computeActivity(turns, lost, options.since, now)
+  const projects = needOverview ? computeProjects(turns) : []
+  const activity = needOverview
+    ? computeActivity(turns, lost, options.since, now)
+    : {
+        activeDays: 0,
+        totalDays: 0,
+        currentStreakDays: 0,
+        longestStreakDays: 0,
+        byWeekday: Array.from({ length: 7 }, () => 0),
+        byHour: Array.from({ length: 24 }, () => 0),
+        recentDays: [],
+      }
   // Scope cache metrics to (session, harness) streams that actually reported cache tokens so non-reporting
   // harnesses/endpoints (e.g. ACP-only sessions or Kiro, even when sharing a model ID with brain subagents)
   // do not dilute the hit rate, while cold turns inside cache-reporting sessions still count.
@@ -876,7 +902,7 @@ export function computeStats(store: StatsSource, options: StatsOptions = {}): St
     },
     insights: [],
   }
-  return { ...stats, insights: insights(stats, denied) }
+  return needInsights ? { ...stats, insights: insights(stats, denied) } : stats
 }
 
 /** The turns of one transcript: a prompt and the assistant messages after it. */

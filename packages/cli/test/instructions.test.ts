@@ -82,11 +82,52 @@ describe("mi instructions CLI", () => {
     expect(existsSync(path.join(env.home, ".codex", "AGENTS.md"))).toBe(false)
   })
 
-  test("returns exit code 2 on unknown command or bad flags and 1 when source is missing", () => {
+  test("returns exit code 2 on unknown command, invalid options/arguments, and 1 when source is missing", () => {
     const env = makeEnv(["codex"])
     expect(env.run(["bogus"]).code).toBe(2)
     expect(env.run(["adopt"]).code).toBe(2)
+    expect(env.run(["adopt", "nonexistent-harness"]).code).toBe(2)
+    expect(env.run(["adopt", path.join(env.home, "missing-agents.md")]).code).toBe(2)
+    expect(env.run(["sync", "--harness", "bogus"]).code).toBe(2)
+    expect(env.run(["unlink", "--harness", "bogus"]).code).toBe(2)
+    expect(env.run(["status", "--harness", "bogus"]).code).toBe(2)
+    expect(env.run(["sync", "--harness", ""]).code).toBe(2)
     expect(env.run(["sync"]).code).toBe(1)
     expect(env.run(["--help"]).code).toBe(0)
+  })
+
+  test("displays resolved MI_HOME/config path instead of hardcoded ~/.config/mi when MI_HOME points outside HOME", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "mi-cli-instructions-mihome-"))
+    temps.push(root)
+    const home = path.join(root, "home")
+    const miHome = path.join(root, "isolated-mi")
+    mkdirSync(home, { recursive: true })
+    mkdirSync(miHome, { recursive: true })
+
+    const runWithMiHome = (argv: string[]) => {
+      const out: string[] = []
+      const err: string[] = []
+      const code = runInstructions(argv, {
+        home,
+        env: { HOME: home, MI_HOME: miHome },
+        which: () => null,
+        stdout: (line) => out.push(line),
+        stderr: (line) => err.push(line),
+      })
+      return { code, stdout: out.join("\n"), stderr: err.join("\n") }
+    }
+
+    const expectedConfigDir = path.join(miHome, "config")
+    const status = runWithMiHome(["status"])
+    expect(status.code).toBe(0)
+    expect(status.stdout).toContain(`Source: ${path.join(expectedConfigDir, "AGENTS.md")} (missing)`)
+    expect(status.stdout).toContain(`optional ${expectedConfigDir}/AGENTS.<harness>.md`)
+    expect(status.stdout).toContain(`Create ${path.join(expectedConfigDir, "AGENTS.md")}`)
+    expect(status.stdout).not.toContain("~/.config/mi")
+
+    const help = runWithMiHome(["--help"])
+    expect(help.code).toBe(0)
+    expect(help.stdout).toContain(`${expectedConfigDir}/AGENTS.md`)
+    expect(help.stdout).not.toContain("~/.config/mi")
   })
 })

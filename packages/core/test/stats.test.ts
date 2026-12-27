@@ -505,6 +505,44 @@ describe("computed from transcripts", () => {
     expect(skipped.quality.diffKept).toBeUndefined()
     expect(gitCalls).toBe(before)
 
+    // Single non-quality sections (overview, tools, agents) skip git diff-kept checks and per-session turns queries.
+    for (const section of ["overview", "tools", "agents"] as const) {
+      let sectionGitCalls = 0
+      let turnsCalls = 0
+      const trackedStore = {
+        sessions: () => store.sessions(),
+        messages: (id: string) => store.messages(id),
+        events: (since?: number) => store.events(since),
+        turns: (id: string) => {
+          turnsCalls++
+          return store.turns(id)
+        },
+      }
+      const sectionStats = computeStats(trackedStore, {
+        section,
+        gitRunner: (cwd, args) => {
+          sectionGitCalls++
+          return gitRunner(cwd, args)
+        },
+      })
+      expect(sectionGitCalls).toBe(0)
+      expect(turnsCalls).toBe(0)
+      expect(sectionStats.quality.diffKept).toBeUndefined()
+      expect(sectionStats.turns).toBeGreaterThan(0)
+    }
+
+    // Quality section still runs git diff-kept checks by default.
+    let qualityGitCalls = 0
+    const qualityStats = computeStats(store, {
+      section: "quality",
+      gitRunner: (cwd, args) => {
+        qualityGitCalls++
+        return gitRunner(cwd, args)
+      },
+    })
+    expect(qualityGitCalls).toBeGreaterThan(0)
+    expect(qualityStats.quality.diffKept).toBeDefined()
+
     // Non-git repo gracefully returns undefined.
     const nonGit = computeStats(store, { checkDiffKept: true, gitRunner: () => undefined })
     expect(nonGit.quality.diffKept).toBeUndefined()

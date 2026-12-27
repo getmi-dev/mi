@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { TrustStore } from "../src/trust"
@@ -68,5 +68,76 @@ describe("TrustStore", () => {
 
     // Revoking returns to untrusted.
     expect(store.revoke(project).state).toBe("untrusted")
+  })
+
+  test("tracks valid symlinks, modified symlink targets, dangling symlinks, and cyclic directory symlinks", () => {
+    const toolsDir = path.join(project, ".mi", "tools")
+    const pluginsDir = path.join(project, ".mi", "plugins")
+    const externalDir = path.join(root, "external")
+    mkdirSync(toolsDir, { recursive: true })
+    mkdirSync(pluginsDir, { recursive: true })
+    mkdirSync(externalDir, { recursive: true })
+
+    const targetA = path.join(externalDir, "a.ts")
+    const targetB = path.join(externalDir, "b.ts")
+    writeFileSync(targetA, "export default { name: 'a' }\n")
+    writeFileSync(targetB, "export default { name: 'a' }\n") // identical content, different target path
+
+    // 1. Dangling symlink alone is detected (not silently skipped as `none`).
+    const danglingLink = path.join(toolsDir, "broken.ts")
+    symlinkSync(path.join(externalDir, "missing-1.ts"), danglingLink)
+
+    const store = new TrustStore(dataDir)
+    const danglingInitial = store.status(project)
+    expect(danglingInitial.state).toBe("untrusted")
+    expect(danglingInitial.files).toEqual([".mi/tools/broken.ts"])
+    expect(store.approve(project).state).toBe("trusted")
+
+    // Repointing dangling symlink to a different nonexistent path triggers `changed`.
+    unlinkSync(danglingLink)
+    symlinkSync(path.join(externalDir, "missing-2.ts"), danglingLink)
+    const danglingRepointed = store.status(project)
+    expect(danglingRepointed.state).toBe("changed")
+    expect(danglingRepointed.changes).toEqual([{ path: ".mi/tools/broken.ts", reason: "modified" }])
+    expect(store.approve(project).state).toBe("trusted")
+
+    // 2. Valid symlink: adding, editing target content, repointing target, and breaking into dangling all trigger `changed`.
+    const validLink = path.join(toolsDir, "linked.ts")
+    symlinkSync(targetA, validLink)
+    expect(store.status(project).state).toBe("changed")
+    expect(store.approve(project).state).toBe("trusted")
+
+    // Editing target file content invalidates trust.
+    writeFileSync(targetA, "export default { name: 'a', v: 2 }\n")
+    expect(store.status(project)).toMatchObject({
+      state: "changed",
+      changes: [{ path: ".mi/tools/linked.ts", reason: "modified" }],
+    })
+    expect(store.approve(project).state).toBe("trusted")
+
+    // Repointing to another file (even with same content) invalidates trust.
+    writeFileSync(targetB, "export default { name: 'a', v: 2 }\n")
+    unlinkSync(validLink)
+    symlinkSync(targetB, validLink)
+    expect(store.status(project)).toMatchObject({
+      state: "changed",
+      changes: [{ path: ".mi/tools/linked.ts", reason: "modified" }],
+    })
+    expect(store.approve(project).state).toBe("trusted")
+
+    // Breaking a previously valid symlink (deleting targetB -> dangling) invalidates trust.
+    unlinkSync(targetB)
+    expect(store.status(project)).toMatchObject({
+      state: "changed",
+      changes: [{ path: ".mi/tools/linked.ts", reason: "modified" }],
+    })
+    expect(store.approve(project).state).toBe("trusted")
+
+    // 3. Cyclic directory symlink does not loop infinitely.
+    const loopLink = path.join(pluginsDir, "loop")
+    symlinkSync(pluginsDir, loopLink)
+    const withCycle = store.status(project)
+    expect(withCycle.state).toBe("changed")
+    expect(withCycle.files).toContain(".mi/plugins/loop")
   })
 })

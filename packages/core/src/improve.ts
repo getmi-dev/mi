@@ -9,6 +9,7 @@ import os from "node:os"
 import path from "node:path"
 import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client"
 import { parseAgent } from "./agents"
+import { miDirs, resolveConfigFile } from "./dirs"
 import { run } from "./git"
 import { matches, parseRules, persistRules, type Rule } from "./permissions"
 import {
@@ -659,6 +660,31 @@ function isRelatedRecoveryCommand(failedCmd: string, candidateCmd: string): bool
   return failedBase.length > 0 && failedBase === candidateBase
 }
 
+const SEARCH_NO_MATCH_COMMANDS = new Set(["rg", "grep", "egrep", "fgrep"])
+
+function extractExitCode(message: string, metadata?: Record<string, unknown>): number | undefined {
+  if (metadata) {
+    const raw = metadata.exitCode ?? metadata.exit_code
+    if (typeof raw === "number" && Number.isInteger(raw)) return raw
+  }
+  const match = /\b(?:exit(?:ed)?(?:\s+with)?(?:\s+non-zero)?(?:\s+(?:status|exit))?(?:\s+code)?|exit\s+status|exit_code)\s*[:=]?\s*(\d+)\b/i.exec(
+    message,
+  )
+  return match?.[1] ? Number(match[1]) : undefined
+}
+
+function isBenignSearchNoMatch(command: string, prefix: string, errorMessage: string, metadata?: Record<string, unknown>): boolean {
+  let targetPrefix = prefix
+  if (!SEARCH_NO_MATCH_COMMANDS.has(targetPrefix)) {
+    const stages = command.split(/&&|\|\||[;|]/).map((part) => part.trim()).filter(Boolean)
+    const lastStage = stages.at(-1)
+    if (!lastStage) return false
+    targetPrefix = sanitizeCommandPrefix(lastStage)
+  }
+  if (!SEARCH_NO_MATCH_COMMANDS.has(targetPrefix)) return false
+  return extractExitCode(errorMessage, metadata) === 1
+}
+
 function collectFailedCommands(turns: ReadonlyArray<MinedTurn>): FailedCommandSummary[] {
   const failures = new Map<string, FailedCommandSummary & { count: number; sampleError?: string }>()
 
@@ -670,6 +696,10 @@ function collectFailedCommands(turns: ReadonlyArray<MinedTurn>): FailedCommandSu
       if (typeof input.command !== "string") continue
       const normalized = normalizeCommand(input.command)
       const prefix = sanitizeCommandPrefix(normalized)
+      const metadata = "metadata" in tool.state && tool.state.metadata && typeof tool.state.metadata === "object"
+        ? (tool.state.metadata as Record<string, unknown>)
+        : undefined
+      if (isBenignSearchNoMatch(normalized, prefix, tool.state.error.message ?? "", metadata)) continue
       const key = prefix !== "other" && prefix !== "script" ? prefix : normalized
       if (!key) continue
 
@@ -979,13 +1009,23 @@ function mineSteeringProposals(samples: ReadonlyArray<SteeringSample>, scope: Im
 
   const id = "agents-md-steering-patterns"
   const excerpts = corrections.slice(0, 4).map((sample) => `"${clipOneLine(sample.prompt, 100)}" (${sample.sessionId})`)
+  const uniqueBullets: string[] = []
+  const seenBullets = new Set<string>()
+  for (const sample of corrections) {
+    const bullet = clipOneLine(sample.prompt, 140)
+    const key = bullet.toLowerCase()
+    if (seenBullets.has(key)) continue
+    seenBullets.add(key)
+    uniqueBullets.push(`- ${bullet}`)
+    if (uniqueBullets.length >= 5) break
+  }
   const lines = [
     `<!-- mi-improve:${id} -->`,
     "## Recurring user steering & constraints",
     "",
     "Users repeatedly stepped in to steer or correct agent turns across recent sessions. Keep these observed corrections in mind:",
     "",
-    ...corrections.slice(0, 5).map((sample) => `- ${clipOneLine(sample.prompt, 140)}`),
+    ...uniqueBullets,
   ]
 
   return [
@@ -2340,8 +2380,12 @@ function ruleCovers(existing: Rule, proposed: Rule): boolean {
 
 function loadExistingPermissionRules(baseDir?: string, homeDir = os.homedir()): Rule[] {
   const rules: Rule[] = []
+  const envForDirs =
+    homeDir !== os.homedir() && !process.env.MI_HOME && process.env.XDG_CONFIG_HOME === path.join(os.homedir(), ".config")
+      ? { ...process.env, XDG_CONFIG_HOME: undefined }
+      : process.env
   const files = [
-    path.join(homeDir, ".config/mi/config.json"),
+    resolveConfigFile(miDirs(envForDirs, homeDir).config),
     ...(baseDir ? [path.join(baseDir, ".mi/permissions.json"), path.join(baseDir, ".mi/permissions.local.json")] : []),
   ]
   for (const file of files) {

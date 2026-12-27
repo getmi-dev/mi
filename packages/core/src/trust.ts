@@ -2,7 +2,7 @@
 // User-level ~/.config/mi/{plugins,tools} are implicitly trusted; repository-local code is untrusted
 // until the user explicitly approves its exact file content hashes. Any modification invalidates trust.
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 export interface TrustEntry {
@@ -38,15 +38,23 @@ export function canonicalProject(directory: string): string {
   }
 }
 
-/** Collects deterministic SHA-256 hashes for every file under `<project>/.mi/plugins` and `<project>/.mi/tools`. */
+/** Collects deterministic SHA-256 hashes for every file and symlink under `<project>/.mi/plugins` and `<project>/.mi/tools`. */
 export function fingerprintProjectCode(projectDir: string): Record<string, string> {
   const root = canonicalProject(projectDir)
   const files: Record<string, string> = {}
   const roots = [path.join(root, ".mi", "tools"), path.join(root, ".mi", "plugins")]
+  const visitedDirs = new Set<string>()
   let count = 0
 
   const walk = (dir: string) => {
     if (count >= MAX_HASH_FILES || !existsSync(dir)) return
+    let realDir = dir
+    try {
+      realDir = realpathSync(dir)
+    } catch {}
+    if (visitedDirs.has(realDir)) return
+    visitedDirs.add(realDir)
+
     let entries
     try {
       entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))
@@ -57,17 +65,54 @@ export function fingerprintProjectCode(projectDir: string): Record<string, strin
       if (count >= MAX_HASH_FILES) break
       if (SKIP_DIRS.has(entry.name)) continue
       const full = path.join(dir, entry.name)
-      let stats
+      let lstats
       try {
-        stats = statSync(full)
+        lstats = lstatSync(full)
       } catch {
         continue
       }
-      if (stats.isDirectory()) {
+      if (lstats.isSymbolicLink()) {
+        count++
+        const rel = path.relative(root, full).replaceAll("\\", "/")
+        let linkTarget: string
+        try {
+          linkTarget = readlinkSync(full)
+        } catch {
+          files[rel] = "symlink:unreadable"
+          continue
+        }
+        let targetStats
+        try {
+          targetStats = statSync(full)
+        } catch {
+          const digest = createHash("sha256").update(linkTarget).digest("hex")
+          files[rel] = `symlink:dangling:${digest}`
+          continue
+        }
+        if (targetStats.isDirectory()) {
+          const digest = createHash("sha256").update(linkTarget).digest("hex")
+          files[rel] = `symlink:dir:${digest}`
+          walk(full)
+          continue
+        }
+        if (targetStats.isFile()) {
+          try {
+            const digest = createHash("sha256").update(linkTarget).update("\0").update(readFileSync(full)).digest("hex")
+            files[rel] = `symlink:file:${digest}`
+          } catch {
+            files[rel] = `symlink:unreadable:${createHash("sha256").update(linkTarget).digest("hex")}`
+          }
+          continue
+        }
+        const digest = createHash("sha256").update(linkTarget).digest("hex")
+        files[rel] = `symlink:other:${digest}`
+        continue
+      }
+      if (lstats.isDirectory()) {
         walk(full)
         continue
       }
-      if (!stats.isFile()) continue
+      if (!lstats.isFile()) continue
       count++
       const rel = path.relative(root, full).replaceAll("\\", "/")
       try {

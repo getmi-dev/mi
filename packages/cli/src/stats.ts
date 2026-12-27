@@ -66,7 +66,8 @@ export function runStats(argv: string[]): number {
   const stats = readStats(miDirs().data, {
     ...(since !== undefined ? { since } : {}),
     ...(args.directory ? { directory: args.directory } : {}),
-    checkDiffKept: args.diffKept,
+    section: args.section,
+    ...(!args.diffKept ? { checkDiffKept: false } : {}),
   })
   const rendered =
     args.format === "json"
