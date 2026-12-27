@@ -9,7 +9,7 @@ import { useData } from "../context/data"
 import { Keymap } from "../context/keymap"
 import { useLocation } from "../context/location"
 import { FormPrompt } from "./session/form"
-import { Slot } from "../plugin/render"
+import { HomeFooter } from "../component/home-footer"
 import { useTerminalDimensions } from "@opentui/solid"
 import { useStyle } from "../style/context"
 import { useTheme } from "../context/theme"
@@ -134,7 +134,7 @@ export function Home() {
         </Show>
       </box>
       <box width="100%" flexShrink={0}>
-        <Slot path="home.footer" />
+        <HomeFooter />
       </box>
       <Show when={forms()[0]?.id} keyed>
         {(_) => {

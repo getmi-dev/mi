@@ -266,38 +266,6 @@ describe("CLI argument parsing and validation", () => {
     expect(existsSync(path.join(root, "data", "ui.sock"))).toBe(false)
   })
 
-  test("mi trust validates flags, extra args, and nonexistent directories with exit code 2", () => {
-    const root = tempDir("mi-trust-cli-")
-    const env = isolatedSubprocessEnv(root)
-    const run = (...args: string[]) =>
-      Bun.spawnSync([process.execPath, cliEntry, "trust", ...args], { stdout: "pipe", stderr: "pipe", env })
-
-    const help = run("--help")
-    expect(help.exitCode).toBe(0)
-    expect(help.stdout.toString()).toContain("-h, --help")
-    expect(run("-h").exitCode).toBe(0)
-
-    const bogusFlag = run("--bogus")
-    expect(bogusFlag.exitCode).toBe(2)
-    expect(bogusFlag.stderr.toString()).toContain("mi trust:")
-
-    const extraList = run("list", "extra")
-    expect(extraList.exitCode).toBe(2)
-    expect(extraList.stderr.toString()).toContain("unexpected argument")
-
-    const dir = tempDir("mi-trust-dir-")
-    const extraStatus = run("status", dir, "extra")
-    expect(extraStatus.exitCode).toBe(2)
-    expect(extraStatus.stderr.toString()).toContain("unexpected argument")
-
-    const missing = path.join(root, "does-not-exist")
-    for (const cmd of ["status", "approve", "revoke"] as const) {
-      const res = run(cmd, missing)
-      expect(res.exitCode).toBe(2)
-      expect(res.stderr.toString()).toContain("directory does not exist")
-    }
-  })
-
   test("non-TTY interactive launch fails fast cleanly without emitting ANSI or creating host.launching", () => {
     const root = tempDir("mi-nontty-")
     const project = tempDir("mi-nontty-proj-")

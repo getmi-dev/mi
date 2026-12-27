@@ -104,9 +104,3 @@ Editing is Emacs-style: <kbd>ctrl+a</kbd>/<kbd>ctrl+e</kbd> line start/end, <kbd
 | `permission.prompt.fullscreen` | `ctrl+f` |
 
 In a permission prompt: <kbd>←</kbd>/<kbd>→</kbd> (or <kbd>h</kbd>/<kbd>l</kbd>) choose, <kbd>enter</kbd> confirms, <kbd>esc</kbd> rejects.
-
-## Panes
-
-| Action | Default | Does |
-|---|---|---|
-| `pane.focus.left` / `right` | `<leader>left` / `<leader>right` | Move focus between transcript and right plugin pane |

@@ -119,7 +119,6 @@ test.each([
         }),
         update: async () => ({}),
       },
-      packages: { prepare: async () => ({ directory: "" }) },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       args: { sessionID: "ses_test" },
       log: () => {},

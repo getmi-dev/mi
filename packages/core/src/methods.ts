@@ -79,17 +79,6 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
   "native.import": (input: { harness: string; id: string; directory: string; project?: string; mode: Mode; title?: string }) =>
     core.importNative(input),
 
-  // ── Plugins, Custom Tools & Project Trust ────────────────────────────────────────────────
-  "plugin.list": (input: { project?: string }) => core.pluginInventory(input.project),
-  "plugin.trust.status": (input: { project: string }) => core.pluginTrustStatus(input.project),
-  "plugin.trust.approve": (input: { project: string }) => core.pluginTrustApprove(input.project),
-  "plugin.trust.revoke": (input: { project: string }) => core.pluginTrustRevoke(input.project),
-  "plugin.reload": (input: { project?: string }) => core.pluginReload(input.project),
-  "plugin.rpc": (input: { pluginId: string; method: string; input?: Record<string, unknown>; directory: string; sessionId?: string }) =>
-    core.pluginRpc(input.pluginId, input.method, input.input ?? {}, input.directory, input.sessionId),
-  "plugin.ui.pending": (input: { session?: string }) => core.pendingPluginUiRequests(input.session),
-  "plugin.ui.reply": (input: { id: string; result?: unknown }) => ({ ok: core.replyPluginUi(input.id, input.result) }),
-
   // ── Global AGENTS.md Instructions Sync ───────────────────────────────────────────────────
   "instructions.status": () => core.instructionsStatus(),
   "instructions.sync": (input: { harnesses?: ReadonlyArray<string>; force?: boolean; backup?: boolean; dryRun?: boolean }) =>

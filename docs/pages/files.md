@@ -29,13 +29,10 @@ Mi uses XDG directories, each with a `mi/` subfolder:
 | `config/style.toml` | [Styling](styling.md), created on first run |
 | `config/presets/*.toml` | [Custom presets](styling.md#custom-presets) |
 | `config/themes/*.toml`, `*.json` | [Custom themes](themes.md#custom-themes) |
-| `config/plugins/*/` | User [plugins](plugins.md) — implicitly trusted |
-| `config/tools/*.{ts,js,mjs}` | User drop-in [custom tools](plugins.md#quick-start-drop-in-custom-tool) — implicitly trusted |
 | `config/agents/*.md` | User [agent presets](agents.md#writing-overriding-and-disabling-presets) (main sessions & subagents) |
 | `<project>/.mi/permissions.json` | Shared project [permission rules](permissions.md) |
 | `<project>/.mi/permissions.local.json` | Personal project [permission overrides](permissions.md) (gitignored) |
 | `<project>/.mi/agents/*.md` | Project [agent presets](agents.md#writing-overriding-and-disabling-presets) (main sessions & subagents) |
-| `<project>/.mi/plugins/*/`, `.mi/tools/*` | Project [plugins & tools](plugins.md) (require SHA-256 trust via `/plugins` or `mi trust approve`) |
 
 ## Data & logs
 

@@ -165,7 +165,6 @@ Managed automatically by Mi (never needed directly in normal use):
 | `data/attachments/` | Prompt attachments |
 | `data/harnesses.json` | Cached harness availability and model check |
 | `data/instructions/` | Generated per-harness global instruction files (when `AGENTS.<harness>.md` exists) and sync state (`state.json`) |
-| `data/trust.json` | SHA-256 repository trust records (`0600`) |
 | `state/ui.log` | Shared UI daemon (`mi ui`) log (rotates at 5 MB) |
 | `state/prompt-history.jsonl` | Prompt history (`state/prompt-media/` holds persisted media) |
 | `state/model.json`, `frecency.jsonl` | Recent/favorite models and `@` file frecency |
@@ -182,7 +181,7 @@ Managed automatically by Mi (never needed directly in normal use):
 | `MI_UI_SOCK` | Override the shared UI daemon Unix socket path |
 | `MI_RUNTIME` | Override the `mi-runtime` binary path invoked by the native `mi` thin client |
 | `MI_GRAMMARS` | Override the syntax grammar directory |
-| `MI_DISABLE_FILEWATCHER=1` | Disable watching config, style, and plugin files |
+| `MI_DISABLE_FILEWATCHER=1` | Disable watching config and style files |
 | `MI_OMARCHY_THEME_DIR` | Override Omarchy theme directory |
 | `CLAUDE_CONFIG_DIR` | Override Claude Code config dir (`~/.claude`) |
 | `debug.turnTokens` (`config.json`) | `true` or `"verbose"` — show per-turn token usage diagnostics in the transcript |

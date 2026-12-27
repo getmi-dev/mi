@@ -79,7 +79,7 @@ import { findSlash } from "../../util/slash-commands"
 import { styledCommands, useSlashCatalog, useSlashConflicts } from "./slash"
 import { useInteractivity } from "../../context/interactivity"
 import { abbreviateHome } from "../../runtime"
-import { Slot } from "../../plugin/render"
+import { ConnectedPromptFooter } from "./footer"
 import type { SessionInbox } from "@opencode/schema/session-inbox"
 import {
   deduplicatePromptImages,
@@ -1883,60 +1883,60 @@ export function Prompt(props: PromptProps) {
           />
         </box>
         <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
-          <Slot path="prompt.footer" input={footerInput()}>
-            <Slot path="prompt.footer.status" input={footerInput()}>
-              <box
-                flexGrow={1}
-                flexShrink={1}
-                minWidth={0}
-                onSizeChange={function (this: BoxRenderable) {
-                  const width = this.width
-                  queueMicrotask(() => setLocationWidth(width))
-                }}
-              >
-                <Switch>
-                  <Match when={status() === "running"}>
-                    <box flexDirection="row" gap={1} flexGrow={1} justifyContent="flex-start">
-                      <box marginLeft={1}>
-                        <Show when={config.animations ?? true} fallback={<text fg={theme.text.muted}>[⋯]</text>}>
-                          <spinner color={spinnerDef().color} frames={spinnerDef().frames} interval={40} />
-                        </Show>
-                      </box>
-                      <PromptInterruptStatus
-                        armed={store.interrupt > 0}
-                        animations={animationsEnabled()}
-                        text={theme.text.base}
-                        subdued={theme.text.muted}
-                        warning={theme.text.feedback.warning.base}
-                        flash={theme.decrease(theme.text.feedback.warning.base, 2)}
-                      />
-                    </box>
-                  </Match>
-                  <Match when={true}>
-                    <Show when={style.prompt.status.includes("location") && locationLabelDisplay()} fallback={<text />}>
-                      {(location) => (
-                        <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0}>
-                          <text
-                            id="prompt.footer.location"
-                            fg={locationActions.hovered() ? theme.text.base : theme.text.muted}
-                            wrapMode="none"
-                            truncate
-                            flexShrink={1}
-                            onMouseOver={locationActions.onMouseOver}
-                            onMouseOut={locationActions.onMouseOut}
-                            onMouseUp={locationActions.onMouseUp}
-                          >
-                            {location()}
-                          </text>
-                        </box>
-                      )}
+          <box
+            flexGrow={1}
+            flexShrink={1}
+            minWidth={0}
+            onSizeChange={function (this: BoxRenderable) {
+              const width = this.width
+              queueMicrotask(() => setLocationWidth(width))
+            }}
+          >
+            <Switch>
+              <Match when={status() === "running"}>
+                <box flexDirection="row" gap={1} flexGrow={1} justifyContent="flex-start">
+                  <box marginLeft={1}>
+                    <Show when={config.animations ?? true} fallback={<text fg={theme.text.muted}>[⋯]</text>}>
+                      <spinner color={spinnerDef().color} frames={spinnerDef().frames} interval={40} />
                     </Show>
-                  </Match>
-                </Switch>
-              </box>
-            </Slot>
-            <Slot path="prompt.footer.file" input={footerInput()} />
-          </Slot>
+                  </box>
+                  <PromptInterruptStatus
+                    armed={store.interrupt > 0}
+                    animations={animationsEnabled()}
+                    text={theme.text.base}
+                    subdued={theme.text.muted}
+                    warning={theme.text.feedback.warning.base}
+                    flash={theme.decrease(theme.text.feedback.warning.base, 2)}
+                  />
+                </box>
+              </Match>
+              <Match when={true}>
+                <Show when={style.prompt.status.includes("location") && locationLabelDisplay()} fallback={<text />}>
+                  {(location) => (
+                    <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0}>
+                      <text
+                        id="prompt.footer.location"
+                        fg={locationActions.hovered() ? theme.text.base : theme.text.muted}
+                        wrapMode="none"
+                        truncate
+                        flexShrink={1}
+                        onMouseOver={locationActions.onMouseOver}
+                        onMouseOut={locationActions.onMouseOut}
+                        onMouseUp={locationActions.onMouseUp}
+                      >
+                        {location()}
+                      </text>
+                    </box>
+                  )}
+                </Show>
+              </Match>
+            </Switch>
+          </box>
+          <ConnectedPromptFooter
+            sessionID={footerInput().sessionID}
+            mode={footerInput().mode}
+            showDetails={footerInput().showDetails}
+          />
         </box>
       </box>
       <Autocomplete

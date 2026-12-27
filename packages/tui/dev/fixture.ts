@@ -350,7 +350,6 @@ const exit = await Effect.runPromiseExit(
         return next
       },
     },
-    packages: { prepare: async () => ({ directory: "" }) },
     style: true,
     args: { sessionID: process.env.MI_FIXTURE_HOME ? undefined : main.id },
     log: (level, message, tags) => {

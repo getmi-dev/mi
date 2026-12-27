@@ -65,7 +65,6 @@ test("clicking a backfilled thought group toggles it", async () => {
         get: async () => ({ animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } }),
         update: async () => ({}),
       },
-      packages: { prepare: async () => ({ directory: "" }) },
       args: { sessionID: session.id },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       log: () => {},

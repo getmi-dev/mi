@@ -2,7 +2,7 @@
 title: Styling
 section: Configure
 order: 2
-description: style.toml reference — harness presets with real screenshots, layout controls, borders, splash, spacing, icons, prompt, messages and UI plugins.
+description: style.toml reference — harness presets with real screenshots, layout controls, borders, splash, spacing, icons, prompt, and messages.
 ---
 
 # Styling
@@ -233,12 +233,3 @@ style = "block"             # block | underline | line | default
 blinking = true             # no effect when style = "default"
 ```
 
-## Customizing the CLI interface with plugins
-
-Beyond `style.toml`, you can extend or replace parts of Mi's TUI with local plugins — similar to Pi's extensions and custom status lines.
-
-- Drop plugins into `~/.config/mi/plugins/<name>/` (global, implicitly trusted) or `<project>/.mi/plugins/<name>/` (project-local, requires hash-pinned approval via `/plugins` or `mi trust approve`). Local plugins are auto-discovered without needing an entry in `config.json`.
-- Disable any built-in UI piece under [`plugins`](configuration.md#plugins) in `~/.config/mi/config.json` by setting its ID to `false` (for example `{ "mi.home.footer": false, "mi.notifications": false }`).
-- Mount your own widgets into Mi's UI slots: `home.footer`, `home.footer.status`, `prompt.footer`, `prompt.footer.status`, `prompt.footer.file`, `session.composer.top`, `session.panel`, and `app`.
-
-See [Plugins & custom tools](plugins.md) to write host and TUI plugins, [Configuration](configuration.md#plugins) for built-in plugin IDs and options, and [Commands](commands.md#renaming-commands) to rename or hide slash commands.

@@ -69,7 +69,7 @@ Every harness's native tools (Claude `Bash`/`Read`/`Edit`, Codex shell/patches, 
 | `subagent` | Harness-native subagent type (Mi's own `subagent` tool runs without asking; its child session checks its own tool calls and `git.worktree` when `worktree` is set) |
 | `git.worktree` | `subagent` with `worktree: true`: the new branch |
 | `sudo` | Mi's `sudo` tool: the command (see [Sudo](#sudo)) |
-| `<server>_<tool>` | MCP tools (e.g. `github_create_issue`) and [plugin/custom tools](plugins.md) (`mi_<tool>`), resource `*` |
+| `<server>_<tool>` | MCP tools (e.g. `github_create_issue`), resource `*` |
 | Other tools | Their lowercase name (e.g. `todowrite`), resource `*` |
 
 ## Modes

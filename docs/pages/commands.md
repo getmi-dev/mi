@@ -50,7 +50,6 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 |---|---|---|
 | `/themes` | `/theme` | Pick a theme (writes `style.toml`) |
 | `/settings` | `/config` | Interactive settings dialog (writes `config.json`) |
-| `/plugins` | `/trust` | View loaded [plugins & custom tools](plugins.md) and manage hash-pinned project trust |
 | `/instructions` | | Inspect and sync global `AGENTS.md` (and sidecars) across installed harnesses (like [`mi instructions`](cli.md#mi-instructions)) |
 | `/help` | | Quick reference of shortcuts, prompt prefixes, and docs |
 | `/reload` | | Restart this window on the same session |
@@ -61,7 +60,7 @@ Additional actions (`app.debug_info`, `session.copy`, `session.verbosity.cycle`)
 
 ## Harness commands
 
-The active harness's slash commands and skills appear alongside Mi's in `/` autocomplete with color-coded source labels (`mi`, `plugin`, active harness, `mcp`, and skill origins) and go to the harness unchanged:
+The active harness's slash commands and skills appear alongside Mi's in `/` autocomplete with color-coded source labels (`mi`, active harness, `mcp`, and skill origins) and go to the harness unchanged:
 
 - Harness commands that duplicate Mi's own control-plane actions (`/compact`, `/model`, `/effort`, `/clear`…) are hidden so Mi stays in sync.
 - `/plan` and `/status` are fallbacks—hidden whenever the harness provides its own command of that name.

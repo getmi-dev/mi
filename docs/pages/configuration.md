@@ -47,7 +47,7 @@ See [Permissions](permissions.md#rules) for full rule patterns and recipes.
 | `sandbox` | `"auto"` \| `"workspace-write"` \| `"read-only"` \| `"off"` \| `object` | `"auto"` | OS-level sandbox for harnesses that support one (Claude Code, Codex). See [Permissions](permissions.md#sandbox). |
 | `permissions` | `object` | | Permission rules mapping actions to `allow`, `ask`, `deny`, or pattern maps. User `deny` rules always win. See [Permissions](permissions.md). |
 | `subagents` | `boolean` \| `object` | `true` | Configure Mi's `subagent` delegation tool and preset disables: `false` disables only the `subagent` tool (presets stay available for main sessions via `/agents` and `--agent`, and other Mi tools stay enabled), or map preset names to `true` / `false` (e.g. `{ "worker": false }`) to disable a preset everywhere. See [Agents & Subagents](agents.md). |
-| `builtinTools` | `boolean` \| `object` | `true` | Configure Mi's built-in MCP tools (`subagent`, `switch_harness`, `session_read`, `sudo`): `false` disables all built-in tools and omits the `mi` MCP server entirely when no plugin tools are active, or pass a map (e.g. `{ "sudo": false, "session_read": false }`) to toggle individual tools. Contextually irrelevant tools (`switch_harness` with only one usable harness, `sudo` on Windows) are omitted automatically. See [MCP servers](mcp.md). |
+| `builtinTools` | `boolean` \| `object` | `true` | Configure Mi's built-in MCP tools (`subagent`, `switch_harness`, `session_read`, `sudo`): `false` disables all built-in tools and omits the `mi` MCP server entirely, or pass a map (e.g. `{ "sudo": false, "session_read": false }`) to toggle individual tools. Contextually irrelevant tools (`switch_harness` with only one usable harness, `sudo` on Windows) are omitted automatically. See [MCP servers](mcp.md). |
 | `mcp` | `object` | | MCP servers shared across harnesses. See [MCP servers](mcp.md). |
 | `harnesses` | `object` | | Custom ACP harnesses added alongside built-in ones. See below and [Harnesses](harnesses.md#custom-acp-harnesses). |
 | `instructions` | `object` | | Settings for [`mi instructions`](cli.md#mi-instructions): optional `"source"` sets the source `AGENTS.md` path (defaults to `~/.config/mi/AGENTS.md` if present, else `~/.agents/AGENTS.md`); harness IDs accept `true`, `false`, or a custom target path. |
@@ -139,12 +139,3 @@ See [Git & worktrees](git-worktrees.md#worktrees) for `/worktrees` and cleanup s
 | `worktrees.cleanup` | `merged` \| `never` \| days | `merged` | Auto-remove Mi worktrees once merged into the default branch, never, or after N inactive days |
 | `worktrees.keepDirty` | `boolean` | `true` | Never auto-remove worktrees with uncommitted or unpushed changes |
 
-## Plugins
-
-| Key | Type | Effect |
-|---|---|---|
-| `plugins` | `object` | Map of plugin ID (or local path) to `false` (disable), `true` (enable), or an options object passed to **both** `host.ts` (`api.options`) and `tui.tsx` (`ctx.options`). Local plugins and tools auto-load from `~/.config/mi/plugins/`, `~/.config/mi/tools/`, `.mi/plugins/`, and `.mi/tools/`. See [Plugins & custom tools](plugins.md). |
-
-Built-in plugin IDs (set any to `false` to disable):
-
-- **Footers:** `mi.home.footer`, `mi.prompt.footer`

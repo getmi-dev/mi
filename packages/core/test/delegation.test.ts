@@ -124,7 +124,7 @@ describe("Mi's MCP server", () => {
     }
   })
 
-  test("builtinTools: false omits the Mi MCP server completely, keeps plugin tools when present, and blocks spoofed auto-allows", async () => {
+  test("builtinTools: false omits the Mi MCP server completely and blocks spoofed auto-allows", async () => {
     expect(parseBuiltinToolsConfig(undefined)).toEqual({ subagent: true, switch_harness: true, session_read: true, sudo: true })
     expect(parseBuiltinToolsConfig(false)).toEqual({ subagent: false, switch_harness: false, session_read: false, sudo: false })
     expect(parseBuiltinToolsConfig({ sudo: false, worktree: false }, false)).toEqual({ subagent: false, switch_harness: true, session_read: true, sudo: false })
@@ -142,21 +142,6 @@ describe("Mi's MCP server", () => {
     await waitUntil(() => core.view(id).permissions.length > 0)
     core.session(id).reply(core.view(id).permissions[0]!.id, { decision: "reject" })
     expect((await answer).allow).toBe(false)
-
-    // With a user custom tool installed, the Mi server still mounts for that custom tool only (zero built-in tools).
-    const toolsDir = path.join(root, "tools")
-    mkdirSync(toolsDir, { recursive: true })
-    writeFileSync(
-      path.join(toolsDir, "ping.ts"),
-      `export default { name: "custom_ping", description: "Ping", inputSchema: { type: "object", properties: {} }, execute() { return "pong" } }\n`,
-    )
-    const { id: withPlugin } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
-    await core.prompt(withPlugin, { id: "msg_plugin", text: "go", files: [], delivery: "steer" })
-    const mi = fake.last.input.mcpServers?.find((server) => server.name === "mi") as Extract<McpServer, { type: "remote" }>
-    expect(mi).toBeDefined()
-    const token = mi.url.split("/").at(-1)!
-    const listed = (await rpc(token, "tools/list")).result.tools.map((tool: { name: string }) => tool.name)
-    expect(listed).toEqual(["custom_ping"])
   })
 
   test("builtinTools object toggles individual tools, blocks spoofed disabled tools, and omits session_read handoff hint when disabled", async () => {
@@ -196,21 +181,11 @@ describe("Mi's MCP server", () => {
     expect(handoffPrompt).not.toContain("session_read")
   })
 
-  test("subagents with plugin tools enabled still receive zero built-in Mi tools (including sudo)", async () => {
-    const toolsDir = path.join(root, "tools")
-    mkdirSync(toolsDir, { recursive: true })
-    writeFileSync(
-      path.join(toolsDir, "sub_helper.ts"),
-      `export default { name: "sub_helper", description: "Helper", allowInSubagents: true, inputSchema: { type: "object", properties: {} }, execute() { return "ok" } }\n`,
-    )
+  test("subagents receive no Mi MCP server and zero built-in Mi tools", async () => {
     const { token } = await started()
     const pending = callTool(token, "subagent", { harness: "other", prompt: "do work" })
     await waitUntil(() => Boolean(other.sessions.at(-1)?.prompts.length))
-    const childMi = other.last.input.mcpServers?.find((server) => server.name === "mi") as Extract<McpServer, { type: "remote" }>
-    expect(childMi).toBeDefined()
-    const childToken = childMi.url.split("/").at(-1)!
-    const childTools = (await rpc(childToken, "tools/list")).result.tools.map((tool: { name: string }) => tool.name)
-    expect(childTools).toEqual(["sub_helper"])
+    expect(other.last.input.mcpServers?.some((server) => server.name === "mi")).toBe(false)
     other.last.host.emit({ type: "text.done", id: "t", text: "done" })
     other.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
     await pending

@@ -37,9 +37,6 @@ if (process.argv[2] === "host") {
   validateDaemonArgs("ui", "Run the shared background UI daemon (normally started automatically).", process.argv.slice(3))
   const { runUiDaemon } = await import("./ui-daemon")
   await runUiDaemon()
-} else if (process.argv[2] === "trust") {
-  const { runTrust } = await import("./trust")
-  process.exit(runTrust(process.argv.slice(3)))
 } else if (process.argv[2] === "instructions") {
   const { runInstructions } = await import("./instructions")
   process.exit(runInstructions(process.argv.slice(3)))

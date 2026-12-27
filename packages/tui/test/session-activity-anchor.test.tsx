@@ -122,7 +122,6 @@ async function withSession(run: (setup: Setup) => Promise<void>, history = messa
         get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "low" } }),
         update: async () => ({}),
       },
-      packages: { prepare: async () => ({ directory: "" }) },
       args: { sessionID: session.id },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       log: () => {},

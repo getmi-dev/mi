@@ -74,7 +74,6 @@ test("a call the user stopped shows its output once, clipped like a finished cal
         get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "high" } }),
         update: async () => ({}),
       },
-      packages: { prepare: async () => ({ directory: "" }) },
       args: { sessionID: session.id },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       log: () => {},

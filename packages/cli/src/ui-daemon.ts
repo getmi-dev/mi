@@ -735,7 +735,6 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
                   local: true,
                 },
                 config: sharedConfig,
-                packages: { prepare: async () => ({ directory: "" }) },
                 style: true,
                 args: {
                   sessionID: values.session,

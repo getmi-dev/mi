@@ -16,6 +16,7 @@ import { onMount } from "solid-js"
 import { DialogProvider, useDialog } from "../../src/ui/dialog"
 import { ToastProvider } from "../../src/ui/toast"
 import { createAppFixture } from "../fixture/app"
+import { takeDraft } from "../../src/component/prompt/draft-stash"
 import { emptyThemeSource, tmpdir } from "../fixture/fixture"
 import { TestTuiContexts } from "../fixture/tui-environment"
 import { createTuiResolvedConfig } from "../fixture/tui-runtime"
@@ -521,6 +522,7 @@ describe("StyleProvider", () => {
   })
 
   test("Home renders the default tagline and static prompt placeholder", async () => {
+    takeDraft(undefined)
     await using setup = await createAppFixture({ width: 80, height: 30 })
     await setup.ready
     const frame = await setup.waitForFrame((value) => value.includes("every harness | one interface"))
@@ -530,6 +532,7 @@ describe("StyleProvider", () => {
   })
 
   test("Home honors custom prompt placeholder overrides", async () => {
+    takeDraft(undefined)
     await using temporary = await tmpdir()
     const paths = setup(temporary.path)
     mkdirSync(path.dirname(paths.file), { recursive: true })
@@ -561,7 +564,6 @@ describe("StyleProvider", () => {
             return next
           },
         },
-        packages: { prepare: async () => ({ directory: "" }) },
         terminalHandoff: async () => ({ renderer: rendererSetup.renderer, mode: "dark", complete: ready.resolve }),
         args: {},
         style: true,

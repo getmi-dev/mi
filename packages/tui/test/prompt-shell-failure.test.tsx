@@ -52,7 +52,6 @@ test("a failed shell command in an existing session toasts and restores the comp
       app: { name: "test", version: "test", channel: "test" },
       server: { endpoint: { url: server.url.toString() } },
       config: { get: async () => ({ animations: false }), update: async () => ({}) },
-      packages: { prepare: async () => ({ directory: "" }) },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       args: { sessionID },
       log: () => {},

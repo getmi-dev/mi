@@ -1,6 +1,5 @@
 import { createEffect, createMemo, on, untrack } from "solid-js"
 import { createStore } from "solid-js/store"
-import type { Plugin } from "@opencode/plugin/tui"
 import type { ComposerTab } from "./context"
 
 const order = ["subagents", "shell", "scripts", "terminals"]
@@ -11,7 +10,15 @@ const rank = (id: string) => {
 }
 
 // Running subagents in a session's family, for the picker tabs and the prompt footer.
-export function busyCounts(input: { data: Plugin.Context["data"]; sessionID: string }) {
+export function busyCounts(input: {
+  data: {
+    readonly session: {
+      family(sessionID: string): string[]
+      status(sessionID: string): "idle" | "running"
+    }
+  }
+  sessionID: string
+}) {
   return {
     subagents: input.data.session
       .family(input.sessionID)

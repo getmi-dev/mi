@@ -17,14 +17,7 @@ export type SessionRoute = {
   prompt?: PromptInfo
 }
 
-export type PluginRoute = {
-  type: "plugin"
-  id: string
-  name: string
-  data?: Record<string, unknown>
-}
-
-export type Route = HomeRoute | SessionRoute | PluginRoute
+export type Route = HomeRoute | SessionRoute
 
 export const { use: useRoute, provider: RouteProvider, context: RouteContext } = createSimpleContext({
   name: "Route",
@@ -50,20 +43,6 @@ function initialRoute(value: unknown): Route | undefined {
   if (value.type === "home") return { type: "home" }
   if (value.type === "session" && "sessionID" in value && typeof value.sessionID === "string") {
     return { type: "session", sessionID: value.sessionID }
-  }
-  if (
-    value.type === "plugin" &&
-    "id" in value &&
-    typeof value.id === "string" &&
-    "name" in value &&
-    typeof value.name === "string"
-  ) {
-    const data =
-      "data" in value && typeof value.data === "object" && value.data !== null && !Array.isArray(value.data)
-        ? (value.data as Record<string, unknown>)
-        : undefined
-    if (data) return { type: "plugin", id: value.id, name: value.name, data }
-    return { type: "plugin", id: value.id, name: value.name }
   }
 }
 

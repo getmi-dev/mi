@@ -76,7 +76,6 @@ test("an expanded background shell keeps its 1 MiB tail on a whole character", a
         get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "high" } }),
         update: async () => ({}),
       },
-      packages: { prepare: async () => ({ directory: "" }) },
       args: { sessionID: session.id },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       log: () => {},

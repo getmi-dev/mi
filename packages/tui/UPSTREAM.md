@@ -7,7 +7,7 @@
 - Commit: `b8c9dafa77fadf69307244ac8c0f887a4558b43b`
 
 The TUI stays an OpenCode client. It talks to the Mi bridge through OpenCode's HTTP API and event stream, using
-the published `@opencode/{client,plugin,schema,theme,util}@2.5.1` packages. Keep the diff small; every change below is
+the published `@opencode/{client,schema,theme,util}@2.5.1` packages. Keep the diff small; every change below is
 marked `Mi:` in a comment where it is not a plain deletion.
 
 ## Removed
@@ -25,8 +25,7 @@ marked `Mi:` in a comment where it is not a plain deletion.
   `opencode.update`, the `updater` input, the home update banner), the v1 migration overlay.
 - MCP management: `dialog-mcp.tsx`, `feature-plugins/sidebar/mcp.tsx`, `context/client-mcp.tsx` and its experiment,
   the `mcp.list` command, the MCP failure toasts.
-- Plugin manager dialog: `feature-plugins/system/plugins.tsx` (`plugins.list`). TUI plugin loading stays.
-- LaTeX and Mermaid Markdown plugins (`@opencode/latex`, `@opencode/merman`, which are not on npm).
+- Plugin runtime, slots, `PanelHost`, and `@opencode/plugin`: removed entirely. The surviving built-in UI pieces (`HomeFooter`, `PromptFooter`, `Sidebar*`, `notifications`) are plain SolidJS components/hooks wired directly.
 - Features Mi's core host has no counterpart for (the bridge does not serve them):
   - `/btw` (`feature-plugins/prompt/btw.tsx`), the goal pill and dialog (`feature-plugins/prompt/goal.tsx`,
     `/api/rpc/opencode.goal`), and upstream's stats plugin (`feature-plugins/system/stats.tsx`, `stats-data.ts`).
@@ -47,8 +46,7 @@ marked `Mi:` in a comment where it is not a plain deletion.
   - Integrations in the model picker: `component/dialog-model-free.tsx`, `openAfterSignIn`, the "connect
     integration" action and the integration filter of `DialogModel`.
   - OpenCode references (`/api/reference`) in `@` autocomplete.
-  - The MCP and failed-plugin entries of the home footer; plugin failure toasts show the error instead of offering
-    the plugin manager.
+  - The MCP and failed-plugin entries of the home footer.
 - Legacy v1 config (`src/config/v1/`, the `./config/v1` and `./config/v1/keybind` exports), unused keybind definitions
   in `src/config/keybind.ts` for removed commands, and unread config schema fields (`attention.soundPack`,
   `debug.devtools`, `debug.timing`).
@@ -131,7 +129,7 @@ the `opencode` theme names; `OPENCODE_*` environment variables.
   - `component/dialog-theme-list.tsx` (previews don't persist), `component/logo.tsx` (rewritten: icon, block wordmark, art
     file, gradients), `routes/home.tsx` (show, tagline, align), `component/prompt/index.tsx`
     (border, padding, focus color, placeholder, footer items, status), `component/prompt/metadata.tsx` (ordered
-    items and separator), `feature-plugins/prompt/footer.tsx` (usage and hints items), `ui/dialog.tsx` (frame,
+    items and separator), `component/prompt/footer.tsx` (usage and hints items), `ui/dialog.tsx` (frame,
     padding), `ui/toast.tsx` (frame), `routes/session/sidebar.tsx` and `component/session-frame.tsx` (width, frame),
     `routes/session/index.tsx` (transcript padding, message spacing, user message style, tool block and diff
     borders, tool icons and color, tool output default, reasoning default, assistant label, timestamps),

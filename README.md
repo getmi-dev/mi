@@ -94,7 +94,7 @@ mi
 2. Type a prompt and press <kbd>Enter</kbd>. Toggle between **build** and **plan** mode with <kbd>Shift+Tab</kbd>.
 3. Roll back turns and files with `/undo`, or switch permission modes with `/mode`.
 
-Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi trust`, `mi instructions`, and `mi skills` — see [CLI](docs/pages/cli.md).
+Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi instructions` and `mi skills` — see [CLI](docs/pages/cli.md).
 
 ## Harnesses
 
@@ -108,7 +108,7 @@ Mi supports **5 built-in harnesses** (Claude Code, Codex, Antigravity, Copilot, 
 - **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code and Codex.
 - **Git worktrees built in:** Create, switch, move sessions across, and auto-clean tracked Git worktrees with `/worktrees` or in plain words—and run isolated subagents in their own worktrees (`@worker`).
 - **Shared MCP servers:** Configure an MCP server once under `mcp` in `config.json` to share it across harnesses.
-- **Shared skills, instructions & hash-pinned plugins:** Sync shared skills (`~/.agents/skills`) and global `AGENTS.md` across harnesses via `/skills` / `mi skills` and `/instructions` / `mi instructions`; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
+- **Shared skills & instructions:** Sync shared skills (`~/.agents/skills`) and global `AGENTS.md` across harnesses via `/skills` / `mi skills` and `/instructions` / `mi instructions`.
 
 ## Make it yours
 
@@ -140,7 +140,7 @@ See all six layouts and every border, splash, icon, and prompt option in [Stylin
 
 ## Privacy & security
 
-Nothing is collected about you. The only network traffic is each harness talking directly to its own vendor or configured provider, grammars and UI assets are bundled at build time (zero runtime downloads or auto-updates), and Mi automatically applies harness telemetry opt-outs alongside local guardrails (loopback-only IPC, scoped `sudo`, and hash-pinned `mi trust`). See [Privacy & security](docs/pages/privacy.md) for the full compliance sheet and opt-out table.
+Nothing is collected about you. The only network traffic is each harness talking directly to its own vendor or configured provider, grammars and UI assets are bundled at build time (zero runtime downloads or auto-updates), and Mi automatically applies harness telemetry opt-outs alongside local guardrails (loopback-only IPC and scoped `sudo`). See [Privacy & security](docs/pages/privacy.md) for the full compliance sheet and opt-out table.
 
 ## Documentation
 
@@ -151,7 +151,7 @@ Full guides and reference live at **[getmi.dev](https://getmi.dev)** (and in [`d
 | Install & workflows | [Getting started](docs/pages/getting-started.md) · [Examples](docs/pages/examples.md) · [Harnesses](docs/pages/harnesses.md) |
 | Workspace & UI | [Interface & inspector](docs/pages/interface.md) · [Diffs & media](docs/pages/diffs-media.md) |
 | Workflows | [Sessions](docs/pages/sessions.md) · [Agents & Subagents](docs/pages/agents.md) · [Git & worktrees](docs/pages/git-worktrees.md) |
-| Safety & extensions | [Permissions](docs/pages/permissions.md) · [MCP](docs/pages/mcp.md) · [Plugins](docs/pages/plugins.md) |
+| Safety & extensions | [Permissions](docs/pages/permissions.md) · [MCP](docs/pages/mcp.md) |
 | Customization | [Configuration](docs/pages/configuration.md) · [Styling](docs/pages/styling.md) · [Themes](docs/pages/themes.md) |
 | Reference | [CLI](docs/pages/cli.md) · [Commands](docs/pages/commands.md) · [Keybindings](docs/pages/keybindings.md) · [Files & env](docs/pages/files.md) |
 | Project | [Privacy & security](docs/pages/privacy.md) · [Development](docs/pages/development.md) |

@@ -60,7 +60,6 @@ export async function createAppFixture(
           return next
         },
       },
-      packages: { prepare: async () => ({ directory: "" }) },
       environment: input.environment ?? {},
       style,
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
