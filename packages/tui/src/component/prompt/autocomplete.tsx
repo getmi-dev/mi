@@ -556,36 +556,13 @@ export function Autocomplete(props: {
       return [...nonFileOptions, ...fileOptions]
     }
 
-    const fuzziedNonFiles = fuzzysort
-      .go(stripFileLineRange(searchValue), nonFileOptions, {
-        keys: [
-          (obj) => stripFileLineRange((obj.value ?? obj.display).trimEnd()),
-          // Match description for slash commands only; for "@" it surfaced unrelated items.
-          ...(store.visible === "command" ? ["description" as const] : []),
-          (obj) => obj.aliases?.join(" ") ?? "",
-        ],
-        threshold: store.visible === "reference" ? 0.5 : 0,
-        limit: 10,
-        scoreFn: (objResults) => {
-          const displayResult = objResults[0]
-          let score = objResults.score
-          const prefix = store.visible === "reference" ? "@" : store.visible === "command" ? "/" : ""
-          if (
-            (displayResult && displayResult.target.startsWith(prefix + searchValue)) ||
-            matchedAlias(objResults.obj, searchValue)
-          ) {
-            score *= 2
-          }
-          const frecencyScore = objResults.obj.path ? frecency.getFrecency(objResults.obj.path) : 0
-          return score * (1 + frecencyScore)
-        },
-      })
-      .map((arr) => {
-        const alias = matchedAlias(arr.obj, searchValue)
-        return alias ? { ...arr.obj, display: `/${alias}`.padEnd(arr.obj.display.length) } : arr.obj
-      })
-
-    return [...fuzziedNonFiles, ...fileOptions].slice(0, 10)
+    return rankAutocompleteOptions({
+      mode: store.visible === "reference" ? "reference" : "command",
+      search: searchValue,
+      nonFileOptions,
+      fileOptions,
+      getFrecency: (filePath) => frecency.getFrecency(filePath),
+    })
   })
 
   createEffect(() => {
@@ -627,15 +604,25 @@ export function Autocomplete(props: {
 
   function select() {
     const selected = options()[store.selected]
-    if (!selected) return
+    if (!selected) {
+      // Nothing selectable (e.g. "No matching ..." popup): close without erasing the token and let Enter submit.
+      setDismissedValue(props.input().plainText)
+      hide()
+      return false
+    }
     if (store.visible !== "directory") {
       hide(true)
       selected.onSelect?.()
       return
     }
+    const before = props.input().plainText
     selected.onSelect?.()
-    setDismissedValue(props.input().plainText)
+    const after = props.input().plainText
+    setDismissedValue(after)
     hide(true)
+    // If the directory argument was already complete (e.g. `/cd ..` or right after `Tab` completion),
+    // let Enter execute immediately rather than requiring a second Enter press.
+    if (after === before) return false
   }
 
   function triggerDestructive() {
@@ -715,7 +702,7 @@ export function Autocomplete(props: {
         title: "Select autocomplete item",
         group: "Autocomplete",
         run() {
-          select()
+          return select()
         },
       },
       {
@@ -724,7 +711,8 @@ export function Autocomplete(props: {
         group: "Autocomplete",
         run() {
           const selected = options()[store.selected]
-          if (selected?.isDirectory) {
+          if (!selected) return
+          if (selected.isDirectory) {
             expandDirectory()
             return
           }
@@ -1032,6 +1020,113 @@ function AutocompleteRail(props: { color?: RGBA; children: JSX.Element }) {
 // Slash commands list one row per command. When the search names an alias rather than the command,
 // the row shows that alias so typing /quit lists /quit, not /exit.
 function matchedAlias(option: AutocompleteOption, search: string) {
-  if (!option.aliases || option.display.startsWith(`/${search}`)) return
-  return option.aliases.find((alias) => alias === search) ?? option.aliases.find((alias) => alias.startsWith(search))
+  const lower = search.toLowerCase()
+  if (!option.aliases || option.display.trimEnd().toLowerCase().startsWith(`/${lower}`)) return
+  return (
+    option.aliases.find((alias) => alias.toLowerCase() === lower) ??
+    option.aliases.find((alias) => alias.toLowerCase().startsWith(lower))
+  )
+}
+
+function fileMatchTier(option: AutocompleteOption, queryLower: string): 0 | 1 | 2 {
+  const raw = stripFileLineRange((option.path ?? option.value ?? option.display).trimEnd())
+    .replaceAll("\\", "/")
+    .replace(/\/+$/, "")
+    .toLowerCase()
+  const base = path.posix.basename(raw)
+  const dot = base.lastIndexOf(".")
+  const stem = dot > 0 ? base.slice(0, dot) : base
+  if (raw === queryLower || base === queryLower || stem === queryLower) return 0
+  if (base.startsWith(queryLower) || raw.startsWith(queryLower)) return 1
+  return 2
+}
+
+function nonFileMatchTier(option: AutocompleteOption, prefix: string, queryLower: string): 0 | 1 | 2 {
+  const target = stripFileLineRange((option.value ?? option.display).trimEnd()).toLowerCase()
+  if (target === prefix + queryLower) return 0
+  if (target.startsWith(prefix + queryLower)) return 1
+  return 2
+}
+
+export function rankAutocompleteOptions(input: {
+  mode: "reference" | "command"
+  search: string
+  nonFileOptions: AutocompleteOption[]
+  fileOptions: AutocompleteOption[]
+  getFrecency?: (filePath: string) => number
+  limit?: number
+}): AutocompleteOption[] {
+  const limit = input.limit ?? 10
+  if (!input.search) return [...input.nonFileOptions, ...input.fileOptions]
+
+  const cleanQuery = stripFileLineRange(input.search)
+  const queryLower = cleanQuery.toLowerCase()
+  const prefix = input.mode === "reference" ? "@" : "/"
+
+  const fuzziedNonFiles = fuzzysort
+    .go(cleanQuery, input.nonFileOptions, {
+      keys: [
+        (obj) => stripFileLineRange((obj.value ?? obj.display).trimEnd()),
+        // Match description for slash commands only; for "@" it surfaced unrelated items.
+        ...(input.mode === "command" ? ["description" as const] : []),
+        (obj) => obj.aliases?.join(" ") ?? "",
+      ],
+      threshold: input.mode === "reference" ? 0.5 : 0,
+      limit,
+      scoreFn: (objResults) => {
+        const displayResult = objResults[0]
+        const targetLower = displayResult?.target.toLowerCase() ?? ""
+        const exactTarget = targetLower === prefix + queryLower
+        const exactAlias =
+          input.mode === "command" && (objResults.obj.aliases?.some((a) => a.toLowerCase() === queryLower) ?? false)
+        const prefixTarget = targetLower.startsWith(prefix + queryLower)
+        const alias = input.mode === "command" ? matchedAlias(objResults.obj, cleanQuery) : undefined
+        let score = objResults.score
+        if (exactTarget || exactAlias) {
+          score = 10 + score
+        } else if (prefixTarget || alias) {
+          score = 2 + score
+        }
+        const frecencyScore = objResults.obj.path && input.getFrecency ? input.getFrecency(objResults.obj.path) : 0
+        return score * (1 + frecencyScore)
+      },
+    })
+    .map((arr) => {
+      const alias = input.mode === "command" ? matchedAlias(arr.obj, cleanQuery) : undefined
+      return alias ? { ...arr.obj, display: `/${alias}`.padEnd(arr.obj.display.length) } : arr.obj
+    })
+
+  if (input.mode === "command" || input.fileOptions.length === 0) {
+    return [...fuzziedNonFiles, ...input.fileOptions].slice(0, limit)
+  }
+
+  // Merge @ references by match quality tier while preserving fuzzysort order within non-files and fff order within files.
+  const exactNonFiles: AutocompleteOption[] = []
+  const prefixNonFiles: AutocompleteOption[] = []
+  const looseNonFiles: AutocompleteOption[] = []
+  for (const option of fuzziedNonFiles) {
+    const tier = nonFileMatchTier(option, prefix, queryLower)
+    if (tier === 0) exactNonFiles.push(option)
+    else if (tier === 1) prefixNonFiles.push(option)
+    else looseNonFiles.push(option)
+  }
+
+  const exactFiles: AutocompleteOption[] = []
+  const prefixFiles: AutocompleteOption[] = []
+  const looseFiles: AutocompleteOption[] = []
+  for (const option of input.fileOptions) {
+    const tier = fileMatchTier(option, queryLower)
+    if (tier === 0) exactFiles.push(option)
+    else if (tier === 1) prefixFiles.push(option)
+    else looseFiles.push(option)
+  }
+
+  return [
+    ...exactNonFiles,
+    ...exactFiles,
+    ...prefixNonFiles,
+    ...prefixFiles,
+    ...looseFiles,
+    ...looseNonFiles,
+  ].slice(0, limit)
 }

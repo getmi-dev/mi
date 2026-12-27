@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test"
+import path from "node:path"
 import { TextBufferRenderable, type Renderable } from "@opentui/core"
+import { takeDraft } from "../src/component/prompt/draft-stash"
 import { createAppFixture } from "./fixture/app"
 import { directory, json } from "./fixture/tui-client"
 
@@ -143,4 +145,115 @@ test("slash autocomplete shows distinct colored source labels for Mi, harness, s
 
   const colors = new Set([miColor, harnessColor, sharedColor, projectColor, harnessSkillColor, mcpColor])
   expect(colors.size).toBe(6)
+})
+
+test("autocomplete does not swallow Enter on No matching popups (@worker.) or complete /cd .. directory", async () => {
+  takeDraft(session.id)
+  const submitted: string[] = []
+  let cdLocation: string | undefined
+  const parentDir = path.dirname(directory)
+  const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
+  const activeSession = {
+    ...session,
+    agent: "build",
+    model: { providerID: "demo", id: "model" },
+  }
+
+  await using setup = await createAppFixture({
+    width: 100,
+    height: 30,
+    config: { animations: false, tabs: { mode: "off" } },
+    args: { sessionID: activeSession.id },
+    fetch: async (url, request) => {
+      if (url.pathname === "/api/session") return json({ data: [activeSession], cursor: {} })
+      if (url.pathname === `/api/session/${activeSession.id}`) return json({ data: activeSession })
+      if (url.pathname === `/api/session/${activeSession.id}/message`) return json({ data: [], cursor: {} })
+      if (url.pathname === `/api/session/${activeSession.id}/inbox`) return json({ data: [] })
+      if (url.pathname === `/api/session/${activeSession.id}/prompt`) {
+        const body = (await request.json()) as { id: string; text: string; delivery?: string }
+        submitted.push(body.text)
+        return json({
+          data: {
+            id: body.id,
+            sessionID: activeSession.id,
+            type: "user",
+            delivery: body.delivery ?? "steer",
+            time: { created: Date.now() },
+            payload: { text: body.text },
+          },
+        })
+      }
+      if (url.pathname === "/api/agent")
+        return json({ location, data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }] })
+      if (url.pathname === "/api/provider") return json({ location, data: [{ id: "demo", name: "Demo" }] })
+      if (url.pathname === "/api/model")
+        return json({ location, data: [{ id: "model", providerID: "demo", name: "Demo Model", variants: [] }] })
+      if (url.pathname === "/api/fs/find") return json({ location, data: [] })
+      if (url.pathname === "/api/fs/list") {
+        return json({
+          location,
+          data: [{ path: "../sibling/", type: "directory" }],
+        })
+      }
+      if (url.pathname === `/api/session/${activeSession.id}/move` && request.method === "POST") {
+        const body = (await request.json()) as { directory?: string }
+        if (body.directory) cdLocation = path.resolve(directory, body.directory)
+        return json({ data: { ...activeSession, location: { directory: cdLocation ?? directory } } })
+      }
+      if (url.pathname === "/api/location") {
+        const reqDir = url.searchParams.get("location[directory]")
+        return json({
+          directory: reqDir ?? directory,
+          project: { id: "proj_test", directory: reqDir ?? directory, canonical: reqDir ?? directory },
+        })
+      }
+    },
+  })
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("Demo Model"))
+
+  // 1. `@worker.` shows "No matching files, agents, or references" and submits on a single Enter.
+  await setup.mockInput.typeText("@worker.")
+  await setup.waitForFrame((frame) => frame.includes("No matching files"))
+  setup.mockInput.pressEnter()
+  await setup.waitFor(() => submitted.includes("@worker."))
+  expect(submitted).toEqual(["@worker."])
+
+  // 2. `/cd ..` + Enter executes `/cd` immediately without requiring Escape or a second Enter.
+  cdLocation = undefined
+  await setup.mockInput.typeText("/cd ..")
+  await setup.waitForFrame((frame) => frame.includes("/cd .."))
+  await Bun.sleep(50)
+  setup.mockInput.pressEnter()
+  await setup.waitFor(() => cdLocation !== undefined)
+  expect(path.resolve(cdLocation!)).toBe(path.resolve(parentDir))
+
+  // 3. `/cd ..` + Tab (completes `../`) + Enter executes `/cd ../` immediately too.
+  cdLocation = undefined
+  await setup.mockInput.typeText("/cd ..")
+  await setup.waitForFrame((frame) => frame.includes("/cd .."))
+  await Bun.sleep(50)
+  setup.mockInput.pressTab()
+  await setup.waitForFrame((frame) => frame.includes("/cd ../"))
+  await Bun.sleep(50)
+  setup.mockInput.pressEnter()
+  await setup.waitFor(() => cdLocation !== undefined)
+  expect(path.resolve(cdLocation!)).toBe(path.resolve(parentDir))
+})
+
+test.each(["exit", "quit", ":q"])("plain exit word %j clears draft before exiting", async (word) => {
+  takeDraft(undefined)
+  await using setup = await createAppFixture({
+    width: 100,
+    height: 30,
+    config: { animations: false, tabs: { mode: "off" } },
+  })
+  await setup.ready
+  await setup.waitForFrame((frame) => frame.includes("commands"))
+
+  await setup.mockInput.typeText(word)
+  await setup.waitForFrame((frame) => frame.includes(word))
+  setup.mockInput.pressEnter()
+  await setup.waitFor(() => setup.renderer.isDestroyed)
+  expect(takeDraft(undefined)).toBeUndefined()
 })
