@@ -749,45 +749,6 @@ describe("catalog, harness, native and media", () => {
     }
   })
 
-  test("mi.host sudo.pending and sudo.reply route pending sudo prompts and validate input", async () => {
-    core.sudoEndpoint = "http://127.0.0.1:1/sudo/askpass"
-    core.askpassCommand = [process.execPath, "askpass"]
-    const created = await call("POST", "/api/session", { model: { providerID: "fake", id: "m1" } })
-    const sessionId = created.body.data.id as string
-    await call("POST", `/api/session/${sessionId}/prompt`, { id: "msg_sudo_1", text: "go" })
-    const sudoUrl = fake.last.input.env?.MI_SUDO_URL ?? ""
-    const sudoToken = sudoUrl.split("/").pop()!
-    expect(sudoToken).toBeTruthy()
-
-    const askPromise = core.serveSudoAskpass(
-      new Request(sudoUrl, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ command: "sudo id", prompt: "[sudo] password: ", cwd: project }),
-      }),
-      sudoToken,
-    )!
-    await waitUntil(() => forwarded.includes("mi.sudo.requested"))
-
-    expect(forwarded).toContain("mi.sudo.requested")
-    const pending = await call("POST", "/api/rpc/mi.host/sudo.pending", { input: {} })
-    expect(pending.status).toBe(200)
-    expect(pending.body.output).toHaveLength(1)
-    const reqId = pending.body.output[0].id as string
-
-    expect((await call("POST", "/api/rpc/mi.host/sudo.reply", { input: {} })).status).toBe(400)
-    const replied = await call("POST", "/api/rpc/mi.host/sudo.reply", {
-      input: { id: reqId, reply: { action: "approve", password: "bridge-test-password" } },
-    })
-    expect(replied.status).toBe(200)
-    expect(replied.body.output).toEqual({ ok: true })
-
-    const askRes = await askPromise
-    expect(askRes.status).toBe(200)
-    expect(await askRes.json()).toEqual({ password: "bridge-test-password" })
-    expect(forwarded).toContain("mi.sudo.resolved")
-  })
-
   test("BridgeSharedCache shares Files and harness.list across windows and invalidates on catalog events", async () => {
     const shared = new BridgeSharedCache()
     let harnessCalls = 0

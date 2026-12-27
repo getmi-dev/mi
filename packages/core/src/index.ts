@@ -17,14 +17,7 @@ export {
   type TrustChange,
   type TrustEntry,
 } from "./trust"
-export {
-  parseSudoPromptMode,
-  type SudoExecInput,
-  type SudoPromptMode,
-  type SudoReply,
-  type SudoRequestPayload,
-  type SudoSource,
-} from "./sudo"
+export type { SudoExecInput } from "./sudo"
 export {
   BUILTIN_INSTRUCTION_HARNESSES,
   InstructionsArgumentError,

@@ -65,18 +65,7 @@ import { parseMcp, type McpServer } from "./mcp"
 import { modeOf, parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
 import { parsePeriod } from "./improve"
 import { PluginManager, type MiToolContext, type PluginInventory, type PluginUiRequest } from "./plugins"
-import {
-  buildSudoEnv,
-  ensureSudoShim,
-  execSudo,
-  parseSudoPromptMode,
-  removeAskpassScript,
-  stripSudoPrefix,
-  sudoCommandResources,
-  writeAskpassScript,
-  type SudoReply,
-  type SudoRequestPayload,
-} from "./sudo"
+import { execSudo } from "./sudo"
 import { LiveSession, type PromptInput } from "./session"
 import { Store, type SessionRecord } from "./store"
 import { TrustStore, type ProjectTrustStatus } from "./trust"
@@ -148,26 +137,9 @@ export class Core {
   private statuses: Record<string, HarnessStatus>
   /** Where the host serves Mi's MCP server (`/mcp/<token>`); unset, harnesses don't get it. */
   mcpEndpoint: string | undefined
-  /** Where the host serves Mi's SUDO_ASKPASS endpoint (`/sudo/askpass/<token>`). */
-  sudoEndpoint: string | undefined
-  /** Command prefix invoked by generated SUDO_ASKPASS wrapper scripts (`[mi, "askpass"]` or `[bun, askpass.ts]`). */
-  askpassCommand: ReadonlyArray<string> | undefined
-  /** Lazily created directory holding Mi's `sudo` PATH shim (`null` = not yet resolved). */
-  private sudoShimDir: string | undefined | null = null
   /** Each session's token for Mi's MCP server, and back. */
   private readonly mcpTokens = new Map<string, string>()
   private readonly mcpSessions = new Map<string, string>()
-  /** Each session's token and wrapper script for transparent SUDO_ASKPASS. */
-  private readonly sudoTokens = new Map<string, string>()
-  private readonly sudoSessions = new Map<string, string>()
-  private readonly sudoScripts = new Map<string, string>()
-  /** Recent askpass attempts per session to detect wrong-password retries from `sudo -A`. */
-  private readonly lastAskpass = new Map<string, { at: number; command?: string; attempt: number }>()
-  /** Pending built-in sudo modal requests waiting on user confirmation/password. */
-  private readonly pendingSudo = new Map<
-    string,
-    { readonly payload: SudoRequestPayload; readonly resolve: (reply: SudoReply | undefined) => void }
-  >()
   /** Pending plugin custom UI modal requests waiting on TUI plugin replies. */
   private readonly pendingPluginUis = new Map<
     string,
@@ -224,7 +196,7 @@ export class Core {
 
   /** Whether any session is running a turn: the host stays up for it. */
   get working() {
-    return [...this.live.values()].some((session) => session.busy) || this.pendingSudo.size > 0
+    return [...this.live.values()].some((session) => session.busy)
   }
 
   // ── Harnesses ────────────────────────────────────────────────────────────────────────────
@@ -377,7 +349,6 @@ export class Core {
       ...(this.options.titleDelayMs === undefined ? {} : { titleDelayMs: this.options.titleDelayMs }),
       ...(this.options.flushMs === undefined ? {} : { flushMs: this.options.flushMs }),
       mcpServers: () => this.mcpServers(record),
-      sudoEnv: (basePath) => this.sudoEnv(record, basePath),
       isSelfAuthorizedTool: async (toolName, directory) => {
         const config = await this.readConfig()
         const tools = await this.plugins.tools(directory, config, { isSubagent: Boolean(record.parent) })
@@ -425,7 +396,6 @@ export class Core {
             this.mcpTokens.delete(id)
             this.mcpSessions.delete(token)
           }
-          this.cleanupSudoSession(id)
         }
       },
       onDriverActivity: () => this.evictExcessIdleDrivers(id),
@@ -607,12 +577,6 @@ export class Core {
         pending.resolve(undefined)
       }
     }
-    for (const [reqId, pending] of [...this.pendingSudo]) {
-      if (pending.payload.sessionID === id) {
-        this.pendingSudo.delete(reqId)
-        pending.resolve(undefined)
-      }
-    }
     await session?.dispose()
     this.live.delete(id)
     const token = this.mcpTokens.get(id)
@@ -620,7 +584,6 @@ export class Core {
       this.mcpTokens.delete(id)
       this.mcpSessions.delete(token)
     }
-    this.cleanupSudoSession(id)
     this.store.deleteSession(id)
     if (!record.utility) {
       this.emit([{ type: "session.deleted", data: { sessionID: id }, location: { directory: record.directory }, project: record.project ?? record.directory }])
@@ -1003,7 +966,6 @@ export class Core {
     const id = this.mcpSessions.get(token)
     if (!id || !this.store.session(id)) return undefined
     const session = this.session(id)
-    const rootSessionId = this.rootSessionId(session.id)
     const projectDir = session.record.project ?? session.record.directory
     return (async () => {
       const config = await this.readConfig()
@@ -1050,190 +1012,21 @@ export class Core {
             }
           : {}),
         sudo: {
-          exec: async (input, signal) => {
-            const config = await this.readConfig()
-            return execSudo(
+          exec: (input, signal) =>
+            execSudo(
               input,
               {
-                sessionId: rootSessionId,
                 directory: session.record.directory,
                 harness: session.record.harness,
-                promptMode: parseSudoPromptMode(config?.sudo),
                 checkDeny: (action, resources) => session.checkDeny(action, resources),
-                promptSudo: (req, sig) => this.requestSudo(session, rootSessionId, req, sig),
               },
               signal,
-            )
-          },
+            ),
         },
         customTools,
       }
       return serveMcp(request, delegation)
     })()
-  }
-
-  // ── Built-in Sudo Prompt & Transparent SUDO_ASKPASS ─────────────────────────────────────
-
-  private sudoEnv(record: SessionRecord, basePath?: string): Record<string, string> | undefined {
-    if (record.utility || process.platform === "win32" || !this.sudoEndpoint || !this.askpassCommand?.length) return undefined
-    let token = this.sudoTokens.get(record.id)
-    if (!token) {
-      token = crypto.randomUUID()
-      this.sudoTokens.set(record.id, token)
-      this.sudoSessions.set(token, record.id)
-    }
-    const url = `${this.sudoEndpoint}/${token}`
-    let askpassPath = this.sudoScripts.get(record.id)
-    if (!askpassPath) {
-      try {
-        askpassPath = writeAskpassScript({
-          dataDir: this.options.dataDir,
-          token,
-          url,
-          askpassCommand: this.askpassCommand,
-        })
-        this.sudoScripts.set(record.id, askpassPath)
-      } catch (error) {
-        this.options.log("creating sudo askpass script failed", { error: String(error) })
-        return undefined
-      }
-    }
-    if (this.sudoShimDir === null) {
-      try {
-        this.sudoShimDir = ensureSudoShim(this.options.dataDir)
-      } catch (error) {
-        this.options.log("creating sudo shim failed", { error: String(error) })
-        this.sudoShimDir = undefined
-      }
-    }
-    return buildSudoEnv({
-      ...(this.sudoShimDir ? { shimDir: this.sudoShimDir } : {}),
-      askpassPath,
-      url,
-      ...(basePath !== undefined ? { basePath } : {}),
-    })
-  }
-
-  private cleanupSudoSession(sessionId: string) {
-    const token = this.sudoTokens.get(sessionId)
-    if (token) {
-      this.sudoTokens.delete(sessionId)
-      this.sudoSessions.delete(token)
-    }
-    const script = this.sudoScripts.get(sessionId)
-    if (script) {
-      this.sudoScripts.delete(sessionId)
-      removeAskpassScript(script)
-    }
-    this.lastAskpass.delete(sessionId)
-  }
-
-  /** Loopback HTTP handler for `POST /sudo/askpass/<token>` called by Mi's `SUDO_ASKPASS` helper. */
-  serveSudoAskpass(request: Request, token: string): Promise<Response> | undefined {
-    if (request.method !== "POST") return Promise.resolve(new Response(null, { status: 405, headers: { allow: "POST" } }))
-    const id = this.sudoSessions.get(token)
-    if (!id || !this.store.session(id)) return undefined
-    const session = this.session(id)
-    if (session.record.utility) return Promise.resolve(new Response("Forbidden", { status: 403 }))
-    const rootId = this.rootSessionId(session.id)
-
-    return (async () => {
-      let body: { prompt?: unknown; command?: unknown; cwd?: unknown } = {}
-      try {
-        body = (await request.json()) as { prompt?: unknown; command?: unknown; cwd?: unknown }
-      } catch {}
-      const promptText = typeof body.prompt === "string" && body.prompt.trim() ? body.prompt.trim() : undefined
-      const command = typeof body.command === "string" && body.command.trim() ? body.command.trim() : undefined
-      const cwd = typeof body.cwd === "string" && body.cwd.trim() ? body.cwd.trim() : session.record.directory
-
-      if (command) {
-        const bare = stripSudoPrefix(command)
-        const denied = await session.checkDeny("sudo", sudoCommandResources(bare))
-        if (denied) return Response.json({ error: denied }, { status: 403 })
-      }
-
-      const now = Date.now()
-      const prev = this.lastAskpass.get(session.id)
-      const isRetry = Boolean(prev && now - prev.at < 10_000 && prev.command === command)
-      const attempt = isRetry ? prev!.attempt + 1 : 1
-      const error = isRetry ? `Incorrect password — try again (attempt ${attempt})` : undefined
-
-      const reply = await this.requestSudo(
-        session,
-        rootId,
-        {
-          source: "askpass",
-          ...(command ? { command } : {}),
-          ...(promptText ? { reason: promptText } : {}),
-          cwd,
-          authenticated: false,
-          ...(error ? { error } : {}),
-          attempt,
-        },
-        request.signal,
-      )
-      if (!reply || reply.action !== "approve" || !reply.password) {
-        this.lastAskpass.delete(session.id)
-        return Response.json({ error: "Cancelled" }, { status: 403 })
-      }
-      this.lastAskpass.set(session.id, { at: Date.now(), command, attempt })
-      return Response.json({ password: reply.password })
-    })()
-  }
-
-  private requestSudo(
-    session: LiveSession,
-    rootSessionId: string,
-    input: Omit<SudoRequestPayload, "id" | "sessionID" | "harness">,
-    signal: AbortSignal,
-  ): Promise<SudoReply | undefined> {
-    if (signal.aborted || session.record.utility) return Promise.resolve(undefined)
-    const id = newId("sud")
-    const payload: SudoRequestPayload = {
-      id,
-      sessionID: rootSessionId,
-      harness: session.record.harness,
-      ...input,
-    }
-    const project = session.record.project ?? session.record.directory
-    const location = { directory: session.record.directory }
-    return new Promise<SudoReply | undefined>((resolve) => {
-      let settled = false
-      const done = (reply: SudoReply | undefined) => {
-        if (settled) return
-        settled = true
-        signal.removeEventListener("abort", onAbort)
-        this.pendingSudo.delete(id)
-        this.emit([{ type: "mi.sudo.resolved", data: { id, sessionID: rootSessionId }, location, project }])
-        resolve(reply)
-      }
-      const onAbort = () => done(undefined)
-      this.pendingSudo.set(id, { payload, resolve: done })
-      signal.addEventListener("abort", onAbort, { once: true })
-      this.emit([{ type: "mi.sudo.requested", data: { ...payload }, location, project }])
-    })
-  }
-
-  pendingSudoRequests(sessionId?: string, project?: string): SudoRequestPayload[] {
-    const target = sessionId ? this.rootSessionId(sessionId) : undefined
-    return [...this.pendingSudo.values()]
-      .filter((item) => {
-        if (target && item.payload.sessionID !== target) return false
-        if (project) {
-          const rec = this.live.get(item.payload.sessionID)?.record ?? this.store.session(item.payload.sessionID)
-          const itemProject = rec?.project ?? rec?.directory
-          if (itemProject && itemProject !== project) return false
-        }
-        return true
-      })
-      .map((item) => item.payload)
-  }
-
-  replySudo(id: string, reply: SudoReply): boolean {
-    const pending = this.pendingSudo.get(id)
-    if (!pending) return false
-    pending.resolve(reply)
-    return true
   }
 
   // ── Built-in Plugin UI Requests ──────────────────────────────────────────────────────────
@@ -2079,9 +1872,6 @@ export class Core {
     this.utilityObservers.clear()
     for (const pending of this.pendingPluginUis.values()) pending.resolve(undefined)
     this.pendingPluginUis.clear()
-    for (const pending of this.pendingSudo.values()) pending.resolve(undefined)
-    this.pendingSudo.clear()
-    for (const sessionId of [...this.sudoScripts.keys()]) this.cleanupSudoSession(sessionId)
     try {
       await this.plugins.close().catch((error: unknown) => this.options.log("plugin close failed", { error: String(error) }))
       await Promise.all(

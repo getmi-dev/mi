@@ -49,7 +49,7 @@ export interface WorktreeInput {
   readonly base?: string
 }
 
-/** Mi's built-in sudo runner: opens a masked sudo popup in Mi and executes outside harness sandboxes. */
+/** Mi's built-in sudo runner: prompts via the native OS authentication dialog outside harness sandboxes. */
 export interface SudoTool {
   exec(input: SudoExecInput, signal: AbortSignal): Promise<string>
 }
@@ -156,7 +156,7 @@ async function answer(message: RpcMessage, delegation: Delegation, signal: Abort
         protocolVersion: typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: {} },
         serverInfo: { name: MI_SERVER, title: "Mi", version: "0.1.0" },
-        instructions: `Mi runs this session. ${delegationInstruction}${worktreeInstruction}Whenever a command needs \`sudo\` (root privileges), use Mi's \`sudo\` tool instead of running \`sudo\` in a shell: Mi will trigger the native OS authentication prompt (or Mi's built-in sudo popup when headless) and run the command outside harness sandboxes.`,
+        instructions: `Mi runs this session. ${delegationInstruction}${worktreeInstruction}Whenever a command needs \`sudo\` (root privileges), use Mi's \`sudo\` tool instead of running \`sudo\` in a shell or asking the user to run it manually: Mi will trigger the native OS authentication prompt and run the command if approved (or abort if cancelled).`,
       })
     }
     case "ping":
@@ -417,12 +417,12 @@ const sudoTools = () => [
     name: "sudo",
     title: "Run a command with sudo",
     description:
-      "Runs a shell command with elevated privileges (`sudo`) via the native OS authentication prompt (Polkit/Omarchy on Linux, SecurityAgent on macOS) or Mi's built-in sudo popup when headless. Always use this instead of running `sudo` inside a normal shell tool: it prompts the user securely, never exposes the password to the model or logs, and works even when the harness runs inside a sandbox. Do not prefix `command` with `sudo`.",
+      "Runs a shell command with elevated privileges via the native OS authentication dialog (Polkit `pkexec` on Linux, SecurityAgent on macOS). Always use this instead of running `sudo` in a shell or asking the user to run a `sudo` command manually: the user authenticates in the OS prompt (or cancels to deny), passwords never touch Mi or logs, and it works even when the harness runs inside a sandbox. Do not prefix `command` with `sudo`.",
     inputSchema: {
       type: "object",
       properties: {
         command: { type: "string", description: "Shell command to run as root (without a leading `sudo`)" },
-        reason: { type: "string", description: "Short explanation shown to the user in the sudo popup explaining why root access is needed" },
+        reason: { type: "string", description: "Short explanation shown in the OS prompt where supported explaining why root access is needed" },
         cwd: { type: "string", description: "Working directory relative to the session directory" },
         timeout_ms: { type: "integer", minimum: 1000, maximum: 600000, description: "Command timeout in milliseconds (default 120000)" },
       },

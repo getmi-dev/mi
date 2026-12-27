@@ -295,10 +295,6 @@ export const Info = Schema.Struct({
       ]),
     ),
   ).annotate({ description: "MCP servers for every harness (read by Mi's host), added to each harness's own servers" }),
-  // Mi: privilege elevation prompt strategy for the `sudo` tool (`core/src/sudo.ts`).
-  sudo: Schema.optional(Schema.Literals(["auto", "native", "tui"])).annotate({
-    description: "Sudo prompt preference for the Mi sudo tool (default auto: native OS dialog when GUI is available, TUI fallback)",
-  }),
   // Mi: custom ACP harnesses read by the host (`core/src/drivers/custom-acp.ts`).
   harnesses: Schema.optional(
     Schema.Record(

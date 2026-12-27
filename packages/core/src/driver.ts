@@ -99,7 +99,7 @@ export interface StartInput {
   readonly resumeAt?: string
   /** Mi's own MCP servers, added to the harness's own. */
   readonly mcpServers?: ReadonlyArray<McpServer>
-  /** Extra environment variables for the harness process (e.g. Mi's transparent SUDO_ASKPASS shim). */
+  /** Extra environment variables for the harness process. */
   readonly env?: Readonly<Record<string, string>>
   /**
    * Optional subagent instructions (used when Mi spawns a subagent from a preset in `agents.ts`).

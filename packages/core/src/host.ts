@@ -34,7 +34,6 @@ export async function teardownHost(deps: {
 }
 
 function formatRpcDebugParams(method: string, params: unknown): string {
-  if (method === "sudo.reply") return "[REDACTED]"
   if (method === "session.shell" && params && typeof params === "object") {
     const { env: _, ...rest } = params as Record<string, unknown>
     return JSON.stringify(rest).slice(0, 300)
@@ -114,12 +113,6 @@ export async function runHost(options: { build: string }) {
         // A subagent's call stays open until it finishes.
         server.timeout(request, 0)
         return core.serveMcp(request, mcp[1]!) ?? new Response("Not found", { status: 404 })
-      }
-      const askpass = /^\/sudo\/askpass\/([\w-]+)$/.exec(url.pathname)
-      if (askpass) {
-        // Stays open until the user answers or cancels the TUI sudo popup.
-        server.timeout(request, 0)
-        return core.serveSudoAskpass(request, askpass[1]!) ?? new Response("Not found", { status: 404 })
       }
       if (url.searchParams.get("token") !== token) return new Response("Forbidden", { status: 403 })
       return server.upgrade(request) ? undefined : new Response("Upgrade required", { status: 426 })
@@ -209,9 +202,6 @@ export async function runHost(options: { build: string }) {
   })
 
   core.mcpEndpoint = `http://127.0.0.1:${server.port}/mcp`
-  core.sudoEndpoint = `http://127.0.0.1:${server.port}/sudo/askpass`
-  const isBuilt = import.meta.url.includes("/$bunfs/") || import.meta.url.includes("/~BUN/")
-  core.askpassCommand = isBuilt ? [process.execPath, "askpass"] : [process.execPath, path.join(import.meta.dir, "askpass.ts")]
   const runtime: HostRuntime = { protocol: PROTOCOL, build: options.build, pid: process.pid, port: server.port!, token }
   const file = runtimeFile(dirs.data)
   const temporary = `${file}.${process.pid}.tmp`

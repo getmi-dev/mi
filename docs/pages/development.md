@@ -165,7 +165,6 @@ Managed automatically by Mi (never needed directly in normal use):
 
 - `mi host` — runs the shared background host daemon.
 - `mi ui` — runs the shared UI daemon proxying native `mi` thin-client windows.
-- `mi askpass` — ephemeral loopback `SUDO_ASKPASS` helper used by Mi's `sudo` shim.
 
 ### Internal state, cache & runtime files
 
@@ -173,7 +172,6 @@ Managed automatically by Mi (never needed directly in normal use):
 |---|---|
 | `data/host.json` | Background host port and auth token (`0600`) |
 | `data/ui.json` | Shared UI daemon PID, socket path, and build metadata (`0600`) |
-| `data/sudo/` | `sudo` PATH shim and ephemeral `SUDO_ASKPASS` helpers (`0700`) |
 | `data/attachments/` | Prompt attachments |
 | `data/harnesses.json` | Cached harness availability and model check |
 | `data/instructions/` | Generated per-harness global instruction files (when `AGENTS.<harness>.md` exists) and sync state (`state.json`) |

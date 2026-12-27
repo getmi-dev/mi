@@ -1200,26 +1200,24 @@ describe("reliability and diffs", () => {
     }
   })
 
-  test("!shell uses the caller-provided window env instead of host process.env and preserves sudo PATH shim", async () => {
+  test("!shell uses the caller-provided window env instead of host process.env", async () => {
     const previousHostOnly = process.env.MI_TEST_HOST_ONLY_VAR
     process.env.MI_TEST_HOST_ONLY_VAR = "leaked-from-window-1"
-    const sudoRoot = mkdtempSync(path.join(os.tmpdir(), "mi-shell-env-"))
-    const sudoCore = new Core({
-      dataDir: sudoRoot,
-      configFile: path.join(sudoRoot, "config.json"),
+    const envRoot = mkdtempSync(path.join(os.tmpdir(), "mi-shell-env-"))
+    const envCore = new Core({
+      dataDir: envRoot,
+      configFile: path.join(envRoot, "config.json"),
       log: () => {},
       drivers: [fake, other],
       idleCloseMs: 60_000,
       flushMs: 0,
     })
-    sudoCore.sudoEndpoint = "http://127.0.0.1:1/sudo/askpass"
-    sudoCore.askpassCommand = [process.execPath, "-e", "process.exit(0)"]
     try {
-      const { id } = sudoCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
-      const session = sudoCore.session(id)
+      const { id } = envCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      const session = envCore.session(id)
       const windowPath = `/custom/venv/bin${path.delimiter}${process.env.PATH ?? "/usr/bin:/bin"}`
       await session.shell(
-        'printf "VIRTUAL_ENV=%s\\nAWS_PROFILE=%s\\nHOST_ONLY=%s\\nPATH=%s\\nHAS_ASKPASS=%s\\n" "$VIRTUAL_ENV" "$AWS_PROFILE" "${MI_TEST_HOST_ONLY_VAR:-}" "$PATH" "${SUDO_ASKPASS:+yes}"',
+        'printf "VIRTUAL_ENV=%s\\nAWS_PROFILE=%s\\nHOST_ONLY=%s\\nPATH=%s\\n" "$VIRTUAL_ENV" "$AWS_PROFILE" "${MI_TEST_HOST_ONLY_VAR:-}" "$PATH"',
         "sh_env",
         {
           PATH: windowPath,
@@ -1227,23 +1225,19 @@ describe("reliability and diffs", () => {
           AWS_PROFILE: "window2-prod",
         },
       )
-      const shellMsg = sudoCore.view(id).messages.at(-1) as unknown as { output: { output: string } }
+      const shellMsg = envCore.view(id).messages.at(-1) as unknown as { output: { output: string } }
       const out = shellMsg.output.output
       expect(out).toContain("VIRTUAL_ENV=/work/window2/.venv")
       expect(out).toContain("AWS_PROFILE=window2-prod")
       expect(out).toContain("HOST_ONLY=\n")
       expect(out).not.toContain("leaked-from-window-1")
-      if (process.platform !== "win32") {
-        expect(out).toContain("HAS_ASKPASS=yes")
-        const pathLine = out.split("\n").find((line) => line.startsWith("PATH=")) ?? ""
-        expect(pathLine).toContain("/custom/venv/bin")
-        expect(pathLine.startsWith(`PATH=${path.join(sudoRoot, "sudo", "bin")}${path.delimiter}/custom/venv/bin`)).toBe(true)
-      }
+      const pathLine = out.split("\n").find((line) => line.startsWith("PATH=")) ?? ""
+      expect(pathLine).toBe(`PATH=${windowPath}`)
     } finally {
       if (previousHostOnly === undefined) delete process.env.MI_TEST_HOST_ONLY_VAR
       else process.env.MI_TEST_HOST_ONLY_VAR = previousHostOnly
-      await sudoCore.close()
-      rmSync(sudoRoot, { recursive: true, force: true })
+      await envCore.close()
+      rmSync(envRoot, { recursive: true, force: true })
     }
   })
 

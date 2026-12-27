@@ -2,7 +2,6 @@
 import type { Core, CreateInput } from "./core"
 import { applyImproveProposal, type ImproveProposal, type ImproveReport, type ImproveScope } from "./improve"
 import type { Mode } from "./permissions"
-import type { SudoReply } from "./sudo"
 import type { PromptInput } from "./session"
 
 export const methods = (core: Core, host: { stop(why: string): void; pid: number; build: string; clients(): number }) => ({
@@ -120,10 +119,6 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
   "native.list": (input: { directory?: string; limit?: number }) => core.nativeSessions(input),
   "native.import": (input: { harness: string; id: string; directory: string; project?: string; mode: Mode; title?: string }) =>
     core.importNative(input),
-
-  // ── Built-in Sudo Prompt ─────────────────────────────────────────────────────────────────
-  "sudo.pending": (input: { session?: string; project?: string }) => core.pendingSudoRequests(input.session, input.project),
-  "sudo.reply": (input: { id: string; reply: SudoReply }) => ({ ok: core.replySudo(input.id, input.reply) }),
 
   // ── Plugins, Custom Tools & Project Trust ────────────────────────────────────────────────
   "plugin.list": (input: { project?: string }) => core.pluginInventory(input.project),

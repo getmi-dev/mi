@@ -37,9 +37,6 @@ if (process.argv[2] === "host") {
   validateDaemonArgs("ui", "Run the shared background UI daemon (normally started automatically).", process.argv.slice(3))
   const { runUiDaemon } = await import("./ui-daemon")
   await runUiDaemon()
-} else if (process.argv[2] === "askpass") {
-  const { runAskpass } = await import("@mi-code/core/askpass")
-  process.exit(await runAskpass(process.argv.slice(3)))
 } else if (process.argv[2] === "improve") {
   const { runImprove } = await import("./improve")
   process.exit(await runImprove(process.argv.slice(3)))

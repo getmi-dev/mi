@@ -68,8 +68,6 @@ export interface SessionDeps {
   readonly flushMs?: number
   /** Checks whether a Mi MCP tool name (from a plugin/custom tool) handles its own authorization via `ctx.authorize`. */
   isSelfAuthorizedTool?(toolName: string, directory: string): Promise<boolean> | boolean
-  /** Extra environment variables for harness processes and `!` shell commands (transparent SUDO_ASKPASS). */
-  sudoEnv?(basePath?: string): Record<string, string> | undefined
   /** Lifecycle notifications for host plugins. */
   onTurnStarted?(input: { sessionId: string; directory: string; harness: string; prompt: string }): void
   onTurnCompleted?(input: { sessionId: string; directory: string; harness: string; outcome: string }): void
@@ -624,9 +622,7 @@ export class LiveSession {
     let exit: number | undefined
     let proc: ChildProcess | undefined
     try {
-      const baseEnv: NodeJS.ProcessEnv = env ? { ...env } : { ...process.env }
-      const sudoEnv = this.deps.sudoEnv?.(env ? (env.PATH ?? "") : undefined)
-      const spawnEnv = sudoEnv ? { ...baseEnv, ...sudoEnv } : baseEnv
+      const spawnEnv: NodeJS.ProcessEnv = env ? { ...env } : { ...process.env }
       proc = spawn(spawnEnv.SHELL || process.env.SHELL || "sh", ["-c", command], {
         cwd: this.record.directory,
         env: spawnEnv,
@@ -905,7 +901,6 @@ export class LiveSession {
     })
     const webSearchDenied = evaluate(policy, "websearch", "*").effect === "deny"
     const host = this.host(record.harness)
-    const sudoEnv = this.deps.sudoEnv?.()
     const session = driver.start(
       {
         directory: record.directory,
@@ -919,7 +914,6 @@ export class LiveSession {
         ...(native?.cost !== undefined ? { resumeCost: native.cost } : {}),
         ...(native?.rewindTo ? { resumeAt: native.rewindTo } : {}),
         mcpServers,
-        ...(sudoEnv ? { env: sudoEnv } : {}),
         ...(customAgent ? { customAgent } : {}),
       },
       host,
