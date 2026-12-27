@@ -422,7 +422,7 @@ describe("scripts", () => {
       stderr: "pipe",
     })
     expect(smokeHelp.exitCode).toBe(0)
-    expect(smokeHelp.stdout.toString()).toContain("opencode, pi")
+    expect(smokeHelp.stdout.toString()).toContain("claude, codex, antigravity, copilot, opencode")
 
     const smokeBad = Bun.spawnSync([process.execPath, path.join(repoRoot, "packages/core/scripts/harness-smoke.ts"), "nonexistent"], {
       stdout: "pipe",

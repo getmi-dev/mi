@@ -56,7 +56,7 @@ All rule files are read for every request, so edits apply at once. Invalid entri
 
 ## Actions and resources
 
-Every harness's native tools (Claude `Bash`/`Read`/`Edit`, Codex shell/patches, Pi `bash`/`read`/`edit`, ACP tools, etc.) map to one unified set of actions for both transcript rendering and permission rules:
+Every harness's native tools (Claude `Bash`/`Read`/`Edit`, Codex shell/patches, OpenCode tools, ACP tools, etc.) map to one unified set of actions for both transcript rendering and permission rules:
 
 | Action | Resource & examples |
 |---|---|
@@ -84,7 +84,7 @@ The mode decides what happens to actions no rule matches. Rules always win. Set 
 
 ## Sandbox
 
-For harnesses with an OS-level sandbox (**Claude Code**, **Codex**, **Muse Code**), `sandbox` in `config.json` controls the second fence independently of your permission mode:
+For harnesses with an OS-level sandbox (**Claude Code**, **Codex**), `sandbox` in `config.json` controls the second fence independently of your permission mode:
 
 ```json
 {
@@ -103,7 +103,7 @@ Or use a shorthand string: `"sandbox": "auto" | "workspace-write" | "read-only" 
 |---|---|
 | `auto` *(default)* | `workspace-write` (no network) in `ask` and `accept-edits`; `off` in `full-access` (the default mode) |
 | `workspace-write` | Keep the OS sandbox on even in `full-access` mode — ideal for auto-approving in-workspace commands safely; also hides and blocks `sudo` |
-| `read-only` | Read-only sandbox: enables read-only OS sandboxes on Codex, Muse, and Claude Code (`denyWrite`), enforces Mi's `edit`/mutation deny floor (even in `full-access`), and hides and blocks `worktree` and `sudo` |
+| `read-only` | Read-only sandbox: enables read-only OS sandboxes on Codex and Claude Code (`denyWrite`), enforces Mi's `edit`/mutation deny floor (even in `full-access`), and hides and blocks `worktree` and `sudo` |
 | `off` | Disable the harness sandbox |
 
 - `network` (`boolean`): allow network access inside the sandbox (defaults to `false` when sandboxed).
@@ -120,7 +120,7 @@ When an agent needs root privileges in an unsandboxed session (`sandbox` resolve
 
 ## What each effect does
 
-- **deny** declines the call with the matching rule (e.g. `Blocked by Mi permission rule shell "rm *"`). Claude Code, Pi, OpenCode, and Muse Code receive that reason text directly; Codex and ACP harnesses see a decline while Mi shows the rule on the tool call.
+- **deny** declines the call with the matching rule (e.g. `Blocked by Mi permission rule shell "rm *"`). Claude Code and OpenCode receive that reason text directly; Codex and ACP harnesses see a decline while Mi shows the rule on the tool call.
 - **allow** approves once.
 - **ask** shows Mi's permission prompt with four approval scopes:
   - **Allow once** — approves this single call.

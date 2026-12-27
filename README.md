@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Every harness | one interface.</strong><br />
-  An open-source terminal UI for 10+ coding agent harnesses (Claude Code, Codex, Antigravity, Copilot, OpenCode, Pi, and more) plus custom ACP agents.
+  An open-source terminal UI for 5 built-in coding agent harnesses (Claude Code, Codex, Antigravity, Copilot, OpenCode) plus custom ACP agents.
 </p>
 
 <p align="center">
@@ -98,14 +98,14 @@ Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi t
 
 ## Harnesses
 
-Mi supports **10 built-in harnesses** plus **any custom ACP CLI**. Sign in with each harness's own CLI—Mi never reads or stores vendor credentials. Run `/harnesses` inside Mi to check status, and see [Harnesses](docs/pages/harnesses.md#supported-harnesses) for the full list, sign-in commands, capabilities, sandbox support, and custom ACP setup.
+Mi supports **5 built-in harnesses** (Claude Code, Codex, Antigravity, Copilot, OpenCode) plus **any custom ACP CLI**. Sign in with each harness's own CLI—Mi never reads or stores vendor credentials. Run `/harnesses` inside Mi to check status, and see [Harnesses](docs/pages/harnesses.md#supported-harnesses) for the full list, sign-in commands, capabilities, sandbox support, and custom ACP setup.
 
 ## Features
 
 - **Persistent sessions & file-restoring undo:** Turns keep running in a local background host if you close the terminal. `/undo` restores modified files via per-turn snapshots without touching your other edits, and `/sessions` imports existing harness sessions.
 - **Inline diffs & rich media:** Syntax-highlighted inline edit diffs in the transcript (split or unified), plus inline image thumbnails and a fullscreen terminal image viewer.
 - **Agents, subagents & handoff:** Use built-in presets (`reviewer`, `scout`, `worker`) or Markdown presets in `~/.config/mi/agents/` and `.mi/agents/` with optional harness, model, effort, worktree, and permission settings — start them as interactive main sessions (`/agents`, `mi --agent <name>`) or delegate them as isolated subagents (`@name`).
-- **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code, Codex, and Muse Code.
+- **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code and Codex.
 - **Git worktrees built in:** Create, switch, move sessions across, and auto-clean tracked Git worktrees with `/worktrees` or in plain words—and run isolated subagents in their own worktrees (`@worker`).
 - **Shared MCP servers:** Configure an MCP server once under `mcp` in `config.json` to share it across harnesses.
 - **Built-in skills & hash-pinned plugins:** Sync shared skills and built-in workflows (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`) across harnesses via `/skills` and `mi skills` to handle Git/PR flows, 1Password secrets, and workflow audits; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.

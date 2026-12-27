@@ -44,7 +44,7 @@ describe("instructions config parsing & rendering", () => {
   test("parses booleans and custom paths while counting invalid entries", () => {
     const parsed = parseInstructionsConfig({
       claude: true,
-      pi: false,
+      copilot: false,
       kimi: "~/.kimi/AGENTS.md",
       badEmpty: "   ",
       badType: 42,
@@ -52,7 +52,7 @@ describe("instructions config parsing & rendering", () => {
     })
     expect(parsed.entries).toEqual({
       claude: true,
-      pi: false,
+      copilot: false,
       kimi: "~/.kimi/AGENTS.md",
     })
     expect(parsed.invalid).toBe(3)
@@ -133,7 +133,7 @@ describe("direct symlink vs generated sidecar sync", () => {
   })
 
   test("respects harness env var overrides and custom ACP paths", () => {
-    const { root, home, configDir, base } = setupSandbox(["claude", "codex", "copilot", "opencode", "pi", "kiro-cli", "fx", "muse", "agy"])
+    const { root, home, configDir, base } = setupSandbox(["claude", "codex", "copilot", "opencode", "agy"])
     writeFileSync(path.join(configDir, "AGENTS.md"), "# Shared\n")
     const customEnv: NodeJS.ProcessEnv = {
       HOME: home,
@@ -141,14 +141,12 @@ describe("direct symlink vs generated sidecar sync", () => {
       CODEX_HOME: path.join(root, "custom-codex"),
       COPILOT_HOME: path.join(root, "custom-copilot"),
       XDG_CONFIG_HOME: path.join(root, "xdg-config"),
-      PI_CODING_AGENT_DIR: path.join(root, "custom-pi"),
-      FX_HOME: path.join(root, "custom-fx"),
     }
 
     const report = inspectInstructions({
       ...base,
       env: customEnv,
-      config: { kimi: "~/.kimi/AGENTS.md", fx: false },
+      config: { kimi: "~/.kimi/AGENTS.md", copilot: false },
       customHarnessNames: { kimi: "Kimi Code" },
     })
 
@@ -157,12 +155,9 @@ describe("direct symlink vs generated sidecar sync", () => {
     expect(byId.get("codex")?.targetPath).toBe(path.join(root, "custom-codex", "AGENTS.md"))
     expect(byId.get("antigravity")?.targetPath).toBe(path.join(home, ".gemini", "config", "AGENTS.md"))
     expect(byId.get("copilot")?.targetPath).toBe(path.join(root, "custom-copilot", "copilot-instructions.md"))
+    expect(byId.get("copilot")?.enabled).toBe(false)
+    expect(byId.get("copilot")?.state).toBe("disabled")
     expect(byId.get("opencode")?.targetPath).toBe(path.join(root, "xdg-config", "opencode", "AGENTS.md"))
-    expect(byId.get("pi")?.targetPath).toBe(path.join(root, "custom-pi", "AGENTS.md"))
-    expect(byId.get("kiro")?.targetPath).toBe(path.join(home, ".kiro", "steering", "AGENTS.md"))
-    expect(byId.get("muse")?.targetPath).toBe(path.join(root, "xdg-config", "muse", "AGENTS.md"))
-    expect(byId.get("fx")?.enabled).toBe(false)
-    expect(byId.get("fx")?.state).toBe("disabled")
     expect(byId.get("kimi")?.targetPath).toBe(path.join(home, ".kimi", "AGENTS.md"))
     expect(byId.get("kimi")?.name).toBe("Kimi Code")
     expect(byId.get("kimi")?.enabled).toBe(true)
@@ -171,7 +166,7 @@ describe("direct symlink vs generated sidecar sync", () => {
 
 describe("drift detection & safety", () => {
   test("never clobbers unmanaged files or foreign symlinks without --backup or --force", () => {
-    const { home, configDir, base } = setupSandbox(["claude", "pi"])
+    const { home, configDir, base } = setupSandbox(["claude", "opencode"])
     writeFileSync(path.join(configDir, "AGENTS.md"), "# Mi Shared\n")
 
     // Foreign symlink for Claude (e.g., ~/.agents/AGENTS.md)
@@ -182,14 +177,14 @@ describe("drift detection & safety", () => {
     const claudeTarget = path.join(home, ".claude", "CLAUDE.md")
     symlinkSync(externalAgents, claudeTarget)
 
-    // Unmanaged regular file for Pi
-    mkdirSync(path.join(home, ".pi", "agent"), { recursive: true })
-    const piTarget = path.join(home, ".pi", "agent", "AGENTS.md")
-    writeFileSync(piTarget, "# Handcrafted Pi rules\n")
+    // Unmanaged regular file for OpenCode
+    mkdirSync(path.join(home, ".config", "opencode"), { recursive: true })
+    const opencodeTarget = path.join(home, ".config", "opencode", "AGENTS.md")
+    writeFileSync(opencodeTarget, "# Handcrafted OpenCode rules\n")
 
     const status = inspectInstructions(base)
     expect(status.targets.find((t) => t.id === "claude")?.state).toBe("foreign-symlink")
-    expect(status.targets.find((t) => t.id === "pi")?.state).toBe("unmanaged")
+    expect(status.targets.find((t) => t.id === "opencode")?.state).toBe("unmanaged")
     // Unmanaged/foreign targets do NOT trigger managedBrokenOrDrifted startup warning.
     expect(status.managedBrokenOrDrifted).toHaveLength(0)
 
@@ -197,20 +192,20 @@ describe("drift detection & safety", () => {
     const safeSync = syncInstructions(base)
     expect(safeSync.actions.map((a) => [a.id, a.action])).toEqual([
       ["claude", "skipped"],
-      ["pi", "skipped"],
+      ["opencode", "skipped"],
     ])
-    expect(readFileSync(piTarget, "utf8")).toBe("# Handcrafted Pi rules\n")
+    expect(readFileSync(opencodeTarget, "utf8")).toBe("# Handcrafted OpenCode rules\n")
     expect(readlinkSync(claudeTarget)).toBe(externalAgents)
 
     // Sync with --backup moves existing targets to .bak and links cleanly.
     const backupSync = syncInstructions({ ...base, backup: true })
     expect(backupSync.actions.map((a) => [a.id, a.action])).toEqual([
       ["claude", "updated"],
-      ["pi", "updated"],
+      ["opencode", "updated"],
     ])
-    expect(readFileSync(`${piTarget}.bak`, "utf8")).toBe("# Handcrafted Pi rules\n")
+    expect(readFileSync(`${opencodeTarget}.bak`, "utf8")).toBe("# Handcrafted OpenCode rules\n")
     expect(lstatSync(`${claudeTarget}.bak`).isSymbolicLink()).toBe(true)
-    expect(readlinkSync(piTarget)).toBe(path.join(configDir, "AGENTS.md"))
+    expect(readlinkSync(opencodeTarget)).toBe(path.join(configDir, "AGENTS.md"))
   })
 
   test("detects direct edits to generated files as drifted and refuses silent auto-overwrite", () => {

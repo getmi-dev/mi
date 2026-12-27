@@ -6,7 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import type { SessionMessageAssistant } from "@opencode/client"
 import { Core, type HostEvent } from "../src/core"
-import { FxDriver } from "../src/drivers/fx"
+import { CustomAcpDriver } from "../src/drivers/custom-acp"
 import { parsePatch } from "../src/patch"
 import { makeAcpRuntime, ScriptedAcpAgent } from "./driver-testkit"
 import { FakeDriver, settle } from "./fake-driver"
@@ -978,13 +978,13 @@ describe("reliability and diffs", () => {
     expect(eventsOrder).toEqual(["configure:start:build", "configure:done:build", "prompt:msg_2"])
   })
 
-  test("plan mode on fx (no native plan mode) enforces read-only permissions even in full-access", async () => {
-    const fxAcp = makeAcpRuntime(
+  test("plan mode on an ACP harness without native plan mode enforces read-only permissions even in full-access", async () => {
+    const customAcp = makeAcpRuntime(
       () =>
         new ScriptedAcpAgent({
-          name: "fx",
-          version: "0.0.21",
-          sessionId: "fx-plan",
+          name: "custom",
+          version: "1.0.0",
+          sessionId: "acp-plan",
           sessionState: () => ({
             configOptions: [
               {
@@ -1016,16 +1016,31 @@ describe("reliability and diffs", () => {
             ],
           }),
         }),
-      "/bin/fx",
+      "/bin/custom-acp",
     )
-    const fxDriver = new FxDriver(fxAcp.runtime)
-    const fxCore = new Core({ dataDir: root, configFile: path.join(root, "fx-config.json"), log: () => {}, drivers: [fxDriver], flushMs: 0 })
-    writeFileSync(path.join(root, "fx-config.json"), JSON.stringify({ permissions: { read: { "*.env": "deny" } } }))
+    const customDriver = new CustomAcpDriver(
+      {
+        id: "custom",
+        name: "Custom ACP",
+        binary: "custom-acp",
+        args: ["acp"],
+        env: {},
+        signIn: "Sign in to custom-acp",
+        buildMode: "ask",
+        reopen: "load",
+        steers: false,
+        alwaysSetModel: false,
+        httpMcpOnly: false,
+      },
+      customAcp.runtime,
+    )
+    const acpCore = new Core({ dataDir: root, configFile: path.join(root, "acp-config.json"), log: () => {}, drivers: [customDriver], flushMs: 0 })
+    writeFileSync(path.join(root, "acp-config.json"), JSON.stringify({ permissions: { read: { "*.env": "deny" } } }))
     try {
-      const { id } = fxCore.create({ directory: project, harness: "fx", model: "default", agent: "plan", mode: "full-access" })
-      await fxCore.prompt(id, { id: "m1", text: "plan only", files: [], delivery: "steer" })
+      const { id } = acpCore.create({ directory: project, harness: "custom", model: "default", agent: "plan", mode: "full-access" })
+      await acpCore.prompt(id, { id: "m1", text: "plan only", files: [], delivery: "steer" })
       await settle()
-      const agent = fxAcp.lastAgent()
+      const agent = customAcp.lastAgent()
 
       const askTool = (toolCallId: string, kind: "edit" | "execute" | "read", rawInput: Record<string, unknown>) =>
         agent.ask({
@@ -1044,8 +1059,8 @@ describe("reliability and diffs", () => {
       expect(await askTool("t5", "execute", { command: "cat .env" })).toEqual({ outcome: { outcome: "selected", optionId: "reject" } })
 
       // Host mutating actions are also denied in plan mode.
-      await expect(fxCore.session(id).authorize("git.worktree", ["feat/x"])).rejects.toThrow("Blocked by Mi permission rule")
-      await expect(fxCore.session(id).authorize("sudo", ["id"])).rejects.toThrow("Blocked by Mi permission rule")
+      await expect(acpCore.session(id).authorize("git.worktree", ["feat/x"])).rejects.toThrow("Blocked by Mi permission rule")
+      await expect(acpCore.session(id).authorize("sudo", ["id"])).rejects.toThrow("Blocked by Mi permission rule")
 
       // Read-only file/git inspection remains allowed.
       expect(await askTool("t6", "read", { path: "src/app.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })
@@ -1055,13 +1070,13 @@ describe("reliability and diffs", () => {
       // Switching back to build restores full-access edits and shell commands.
       agent.finish()
       await settle()
-      await fxCore.setAgent(id, "build")
-      await fxCore.prompt(id, { id: "m2", text: "build now", files: [], delivery: "steer" })
+      await acpCore.setAgent(id, "build")
+      await acpCore.prompt(id, { id: "m2", text: "build now", files: [], delivery: "steer" })
       await settle()
       expect(await askTool("t9", "edit", { path: "src/app.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })
       expect(await askTool("t10", "execute", { command: "touch foo.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })
     } finally {
-      await fxCore.close()
+      await acpCore.close()
     }
   })
 

@@ -1,5 +1,5 @@
 // Shared line-framed stdio subprocess and JSON-RPC 2.0 client over stdio.
-// Used by Codex (`codex app-server`), Muse (`muse serve`), and Pi (`pi --mode rpc`, via LineProcess).
+// Used by Codex (`codex app-server`).
 import type { Subprocess } from "bun"
 
 const STDERR_KEPT = 4_000
@@ -161,7 +161,7 @@ export class StdioRpcError extends Error {
 
 export interface StdioRpcOptions {
   readonly label?: string
-  /** When true, stamps `"jsonrpc": "2.0"` on outbound messages (required by strict JSON-RPC 2.0 peers like Muse MSP). */
+  /** When true, stamps `"jsonrpc": "2.0"` on outbound messages (required by strict JSON-RPC 2.0 peers). */
   readonly jsonrpcVersion?: boolean
   readonly command: ReadonlyArray<string>
   readonly cwd: string

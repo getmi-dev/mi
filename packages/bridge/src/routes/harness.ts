@@ -16,11 +16,6 @@ const SIGN_IN: Record<string, string> = {
   antigravity: "Run `agy` and sign in with Google.",
   copilot: "Run `copilot login`.",
   opencode: "Run `opencode auth login` to connect a provider.",
-  pi: "Run `pi auth login` or set a provider API key.",
-  cursor: "Run `cursor-agent login` (or set CURSOR_API_KEY).",
-  muse: "Run `muse login`.",
-  kiro: "Run `kiro-cli login` (or set KIRO_API_KEY).",
-  fx: "Run `fx login`.",
 }
 
 const inflightByContext = new WeakMap<Context, Map<string, Promise<void>>>()

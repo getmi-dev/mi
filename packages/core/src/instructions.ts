@@ -197,36 +197,6 @@ export const BUILTIN_INSTRUCTION_HARNESSES: ReadonlyArray<BuiltinInstructionHarn
       path.join(expandEnvDir(env.XDG_CONFIG_HOME, home) ?? path.join(home, ".config"), "opencode", "AGENTS.md"),
     detectDirs: (env, home) => [path.join(expandEnvDir(env.XDG_CONFIG_HOME, home) ?? path.join(home, ".config"), "opencode")],
   },
-  {
-    id: "pi",
-    name: "Pi",
-    binaries: ["pi"],
-    resolvePath: (env, home) =>
-      path.join(expandEnvDir(env.PI_CODING_AGENT_DIR, home) ?? path.join(home, ".pi", "agent"), "AGENTS.md"),
-    detectDirs: (env, home) => [expandEnvDir(env.PI_CODING_AGENT_DIR, home) ?? path.join(home, ".pi", "agent")],
-  },
-  {
-    id: "kiro",
-    name: "Kiro",
-    binaries: ["kiro-cli"],
-    resolvePath: (_env, home) => path.join(home, ".kiro", "steering", "AGENTS.md"),
-    detectDirs: (_env, home) => [path.join(home, ".kiro")],
-  },
-  {
-    id: "fx",
-    name: "fx",
-    binaries: ["fx"],
-    resolvePath: (env, home) => path.join(expandEnvDir(env.FX_HOME, home) ?? path.join(home, ".fx"), "AGENTS.md"),
-    detectDirs: (env, home) => [expandEnvDir(env.FX_HOME, home) ?? path.join(home, ".fx")],
-  },
-  {
-    id: "muse",
-    name: "Muse Code",
-    binaries: ["muse"],
-    resolvePath: (env, home) =>
-      path.join(expandEnvDir(env.XDG_CONFIG_HOME, home) ?? path.join(home, ".config"), "muse", "AGENTS.md"),
-    detectDirs: (env, home) => [path.join(expandEnvDir(env.XDG_CONFIG_HOME, home) ?? path.join(home, ".config"), "muse")],
-  },
 ]
 
 const BUILTIN_BY_ID = new Map(BUILTIN_INSTRUCTION_HARNESSES.map((item) => [item.id, item]))

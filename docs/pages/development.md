@@ -28,7 +28,7 @@ bun run --cwd packages/tui dev:fixture   # the TUI against fake data
 Live smoke tests (they use your harness sign-ins):
 
 ```sh
-bun packages/core/scripts/harness-smoke.ts list                 # check all 10 built-in harnesses
+bun packages/core/scripts/harness-smoke.ts list                 # check all 5 built-in harnesses
 bun packages/core/scripts/harness-smoke.ts all                  # run one turn on every ready harness
 bun packages/core/scripts/harness-smoke.ts <harness>            # run one turn on a single harness (e.g. claude, codex)
 bun packages/core/scripts/host-smoke.ts                         # host, session, turn, diff and undo under a temporary MI_HOME
@@ -117,18 +117,13 @@ bun packages/core/scripts/codex-protocol.ts                     # regenerate Cod
         </div>
       </div>
       <div class="arch-card">
-        <div class="arch-card-head"><strong>drivers</strong><span class="dim">10 built-in + custom ACP</span></div>
+        <div class="arch-card-head"><strong>drivers</strong><span class="dim">5 built-in + custom ACP</span></div>
         <div class="arch-chips">
           <span class="arch-chip">Claude</span>
           <span class="arch-chip">Codex</span>
           <span class="arch-chip">Antigravity</span>
           <span class="arch-chip">Copilot</span>
-          <span class="arch-chip">Cursor</span>
-          <span class="arch-chip">Fx</span>
-          <span class="arch-chip">Kiro</span>
-          <span class="arch-chip">Muse</span>
           <span class="arch-chip">OpenCode</span>
-          <span class="arch-chip">Pi</span>
           <span class="arch-chip more">+ custom ACP</span>
         </div>
       </div>
@@ -150,11 +145,6 @@ Each driver in `packages/core/src/drivers/` enforces single-use permission gatin
 | `antigravity.ts` | `agy acp` (ACP); default ask mode (`allow_once` / `reject_once`) | `session/resume` reopen; `session/fork`; mid-turn steering |
 | `copilot.ts` | `copilot --acp` (ACP); `agent` mode (never `autopilot`) | HTTP-only `mcpServers`; queued prompts |
 | `opencode.ts` | Private `opencode serve` (v2 HTTP/SSE) + ephemeral `OPENCODE_PASSWORD` | `*: ask` session rules (`once`/`reject`); inline `OPENCODE_CONFIG_CONTENT`; `session.revert`, `session.fork` |
-| `pi.ts` | `pi --mode rpc` (NDJSON stdio) + built-in `-e` bridge extension | `--tools read,grep,find,ls` in plan mode; `--append-system-prompt` presets; `steer`, `pi --fork` |
-| `cursor.ts` | `cursor-agent acp` / `agent acp` (ACP); `agent` mode (`NO_OPEN_BROWSER=1`) | `session/load` reopen; never passes `--force` / `--yolo` |
-| `muse.ts` | `muse serve` (MSP JSON-RPC); `:ask-me` + `promptUnmatched` + `approval/decide` (`scope: "once"`) | Read-only probe (`--disable-shell --disable-write --no-session-log`); `developerPrompt`; `sessionMcp`; `turn/steer`, `session/fork` |
-| `kiro.ts` | `kiro-cli acp --agent-engine=v3 --auth-method=cli`; `autopilot` off | Probes via `whoami` & `chat --list-models`; `_session/steer` (text-only), `_kiro/session/compact` |
-| `fx.ts` | `fx acp`; forces `mode: "ask"` on every session | Probes via `fx status` & `fx models --json`; `<backend>:<model>` IDs |
 | `custom-acp.ts` | Any ACP command from `config.json` (`harnesses.<id>`) | Configurable `buildMode`, `reopen`, `steers`, `alwaysSetModel`, `httpMcpOnly`, `authMethodId` |
 
 ## Internals

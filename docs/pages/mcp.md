@@ -39,7 +39,7 @@ Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy 
 ## How it applies
 
 - Every harness session receives these servers alongside its own when it starts—Mi never modifies a harness's config files.
-- **Harness limits:** Some harnesses restrict shared MCP servers or load vendor connectors alongside Mi's (for example Copilot accepts HTTP servers only, Pi uses its own MCP config, and Claude Code loads claude.ai connectors); see [Harnesses](harnesses.md#supported-harnesses).
+- **Harness limits:** Some harnesses restrict shared MCP servers or load vendor connectors alongside Mi's (for example Copilot accepts HTTP servers only, and Claude Code loads claude.ai connectors); see [Harnesses](harnesses.md#supported-harnesses).
 - Changes apply to harness sessions started afterwards (a new session, after 5 idle minutes, or `/restart`).
 - Use names that differ from your harnesses' own servers, and avoid `mi` (reserved for Mi's built-in tools).
 - To opt out of Mi's built-in MCP tools (`subagent`, `switch_harness`, `session_read`, `worktree`, `sudo`), set `"builtinTools": false` in `~/.config/mi/config.json` (which omits the `mi` server entirely when no custom plugin tools are active), or toggle individual tools with `"builtinTools": { "sudo": false }`.

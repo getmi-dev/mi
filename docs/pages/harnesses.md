@@ -18,11 +18,6 @@ A harness is a vendor's own coding agent. Mi drives each harness's official loca
 | **Antigravity** | `agy` | `agy` (Google sign-in) | No | Yes | Handoff / native (full) | Local + HTTP |
 | **Copilot** | `copilot` | `copilot login` | No | Queued | Handoff / handoff | HTTP only |
 | **OpenCode** | `opencode` | `opencode auth login` (or free/local) | No | Yes | Native / native | Local + HTTP |
-| **Pi** | `pi` | `pi auth login` or provider API key | No | Yes | Handoff / native (full) | User config only |
-| **Cursor** | `cursor-agent` / `agent` | `cursor-agent login` or `CURSOR_API_KEY` | No | Queued | Handoff / handoff | Local + HTTP |
-| **Muse Code** | `muse` | `muse login` | Yes | Yes | Handoff / native | Local + HTTP |
-| **Kiro** | `kiro-cli` | `kiro-cli login` or `KIRO_API_KEY` | No | Yes (text) | Handoff / handoff | Local + HTTP |
-| **fx** | `fx` | `fx login` | No | Queued | Handoff / handoff | Local + HTTP |
 | **Custom ACP** | Any ACP CLI | That CLI's own sign-in | No | Optional (`steers`) | Handoff / handoff | Local + HTTP (or HTTP only) |
 
 - **Undo / fork:** "Native" rewinds or forks the vendor session directly. "Handoff" starts a fresh vendor session with the kept transcript handed over cleanly (file restoration via `/undo` works identically on every harness).
@@ -74,39 +69,36 @@ Only user-facing differences and caveats are listed below. For protocol and driv
 - Uses your connected OpenCode providers, models (`<provider>/<model>`), reasoning variants, slash commands, skills, and usage limits without modifying your OpenCode config.
 - Supports mid-turn steering, native subagents, `/compact`, native undo, partial forks, and importing existing OpenCode sessions.
 
-### Pi
-
-- Uses your Pi providers (`<provider>/<id>`), thinking levels, extensions, slash commands, and skills without modifying Pi's config.
-- **Built-in bridge extension (`-e`):** Mi automatically loads a tiny built-in Pi extension so every Pi tool call routes through Mi's permission rules (with deny reasons) and Mi's built-in, plugin, and custom tools work in Pi.
-- **User MCP servers:** Configure user MCP servers directly in `~/.pi/agent/mcp.json` or `.pi/mcp.json` (`pi mcp add`); `mcp` entries in Mi's `config.json` aren't forwarded to Pi.
-- Supports mid-turn steering, `/compact`, session import, and whole-session forks.
-
-### Cursor
-
-- Keeps your Cursor rules, skills, and MCP servers, with Mi's shared MCP servers added on top.
-- Prompts sent while Cursor works queue for the next turn. Sign in with `cursor-agent login` (or `agent login`) or set `CURSOR_API_KEY`.
-
-### Muse Code
-
-- Keeps your Muse settings and supports Mi's [`sandbox`](permissions.md#sandbox) setting, mid-turn steering, native subagents, `/compact`, usage limits, session import, and partial forks.
-
-### Kiro
-
-- Sign in with `kiro-cli login` (free tier with Builder ID, GitHub, or Google) or set `KIRO_API_KEY`.
-- Supports text-only mid-turn steering (prompts with attachments queue), native subagents, context usage, and `/compact`.
-
-### fx
-
-- Supports all signed-in fx backends (`gateway`, `google`, `codex`, `grok`, and custom endpoints in `~/.fx/settings.json`) as `<backend>:<model>` models, plus native subagents.
-- Prompts sent while fx works queue for the next turn.
-
 ## Custom ACP harnesses
 
-Add any other CLI that speaks ACP (such as Kimi Code, Oh My Pi, Devin CLI, or Factory Droid) under `harnesses` in `~/.config/mi/config.json`. Saved edits apply immediately without restarting Mi:
+Add any other CLI that speaks ACP (such as Cursor, Kiro, fx, Muse, Kimi Code, Oh My Pi, Devin CLI, or Factory Droid) under `harnesses` in `~/.config/mi/config.json`. Saved edits apply immediately without restarting Mi:
 
 ```json
 {
   "harnesses": {
+    "cursor": {
+      "name": "Cursor",
+      "command": ["cursor-agent", "acp"],
+      "env": { "NO_OPEN_BROWSER": "1" },
+      "buildMode": "agent",
+      "signIn": "Run `cursor-agent login` (or set CURSOR_API_KEY)."
+    },
+    "kiro": {
+      "name": "Kiro",
+      "command": ["kiro-cli", "acp"],
+      "signIn": "Run `kiro-cli login` (or set KIRO_API_KEY)."
+    },
+    "fx": {
+      "name": "fx",
+      "command": ["fx", "acp"],
+      "buildMode": "ask",
+      "signIn": "Run `fx login`."
+    },
+    "muse": {
+      "name": "Muse",
+      "command": ["muse-acp"],
+      "signIn": "Run `muse login`."
+    },
     "kimi": {
       "name": "Kimi Code",
       "command": ["kimi", "acp"],

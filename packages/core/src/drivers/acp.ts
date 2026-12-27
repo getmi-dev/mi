@@ -486,10 +486,6 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
   protected normalize(notification: SessionNotification): SessionNotification {
     return notification
   }
-  /** Filters or rewrites an `agent_message_chunk` text fragment; return undefined to drop it. */
-  protected filterMessageChunk(text: string): string | undefined {
-    return text
-  }
   /** Handles a tool update the base shouldn't (agy's prefixed subagent calls); true when handled. */
   protected routeTool(_update: ToolUpdate): boolean {
     return false
@@ -989,8 +985,7 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
       case "agent_message_chunk":
       case "agent_thought_chunk": {
         if (update.content.type !== "text" || !update.content.text) return
-        const text = update.sessionUpdate === "agent_message_chunk" ? this.filterMessageChunk(update.content.text) : update.content.text
-        if (!text) return
+        const text = update.content.text
         this.activity()
         const kind = update.sessionUpdate === "agent_message_chunk" ? "text" : "thought"
         const part = (this.parts[kind] ??= { id: `${this.nativeId}:${++this.parts.count}`, text: "" })
@@ -1141,8 +1136,7 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
       case "agent_message_chunk":
       case "agent_thought_chunk": {
         if (update.content.type !== "text" || !update.content.text) return
-        const text = update.sessionUpdate === "agent_message_chunk" ? this.filterMessageChunk(update.content.text) : update.content.text
-        if (!text) return
+        const text = update.content.text
         wake()
         const kind = update.sessionUpdate === "agent_message_chunk" ? "text" : "thought"
         const part = (child.parts[kind] ??= { id: `${child.id}:${++child.parts.count}`, text: "" })
