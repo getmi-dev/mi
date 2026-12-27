@@ -117,8 +117,8 @@ export class Files {
   }
 
   /**
-   * Lists a directory. Relative paths are resolved strictly inside `root` (rejecting traversal and escaping symlinks).
-   * Explicit absolute paths are allowed so `/move` directory completion can browse parent/home directories.
+   * Lists a directory. Relative paths are resolved strictly inside `root` (rejecting traversal and escaping symlinks);
+   * explicit absolute paths are resolved as given.
    */
   async list(relative = ""): Promise<FileEntry[]> {
     if (relative.includes("\0")) throw badRequest("Invalid directory path")

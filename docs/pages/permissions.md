@@ -67,7 +67,7 @@ Every harness's native tools (Claude `Bash`/`Read`/`Edit`, Codex shell/patches, 
 | `webfetch`, `websearch` | The URL or query (on Codex, `"websearch": "deny"` disables native web search; see [Harnesses](harnesses.md#codex)) |
 | `skill` | The skill name (e.g. `"skill": { "deploy-prod": "ask" }`) |
 | `subagent` | Harness-native subagent type (Mi's own `subagent` tool runs without asking; its child session checks its own tool calls and `git.worktree` when `worktree` is set) |
-| `git.worktree` | Mi's `worktree` tool and `subagent` with `worktree`: the new branch |
+| `git.worktree` | `subagent` with `worktree: true`: the new branch |
 | `sudo` | Mi's `sudo` tool: the command (see [Sudo](#sudo)) |
 | `<server>_<tool>` | MCP tools (e.g. `github_create_issue`) and [plugin/custom tools](plugins.md) (`mi_<tool>`), resource `*` |
 | Other tools | Their lowercase name (e.g. `todowrite`), resource `*` |
@@ -103,7 +103,7 @@ Or use a shorthand string: `"sandbox": "auto" | "workspace-write" | "read-only" 
 |---|---|
 | `auto` *(default)* | `workspace-write` (no network) in `ask` and `accept-edits`; `off` in `full-access` (the default mode) |
 | `workspace-write` | Keep the OS sandbox on even in `full-access` mode — ideal for auto-approving in-workspace commands safely; also hides and blocks `sudo` |
-| `read-only` | Read-only sandbox: enables read-only OS sandboxes on Codex and Claude Code (`denyWrite`), enforces Mi's `edit`/mutation deny floor (even in `full-access`), and hides and blocks `worktree` and `sudo` |
+| `read-only` | Read-only sandbox: enables read-only OS sandboxes on Codex and Claude Code (`denyWrite`), enforces Mi's `edit`/mutation deny floor (even in `full-access`), and hides and blocks `sudo` |
 | `off` | Disable the harness sandbox |
 
 - `network` (`boolean`): allow network access inside the sandbox (defaults to `false` when sandboxed).

@@ -62,7 +62,7 @@ describe("Mi's MCP server", () => {
     expect(mi).toMatchObject({ type: "remote", url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:1\/mcp\/[\w-]+$/), toolTimeout: 21600 })
   })
 
-  test("`subagents: false` hides only `subagent` while keeping switch_harness, session_read, worktree (in git repos), and sudo; unknown tokens get nothing", async () => {
+  test("`subagents: false` hides only `subagent` while keeping switch_harness, session_read, and sudo; unknown tokens get nothing", async () => {
     initGit(project)
     writeFileSync(path.join(root, "config.json"), JSON.stringify({ subagents: false }))
     const { token } = await started()
@@ -73,7 +73,7 @@ describe("Mi's MCP server", () => {
     expect(names).not.toContain("subagent")
     expect(names).toContain("switch_harness")
     expect(names).toContain("session_read")
-    expect(names).toContain("worktree")
+    expect(names).not.toContain("worktree")
     expect(names).not.toContain("commit")
     expect(names).not.toContain("pull_request")
     expect(names).not.toContain("secrets_request")
@@ -81,17 +81,12 @@ describe("Mi's MCP server", () => {
     // When subagent is hidden, switch_harness still includes the target harness catalog.
     expect(tools.find((tool: { name: string }) => tool.name === "switch_harness").description).toContain("- other (Other): models m1; default m1")
     expect((await callTool(token, "subagent", { harness: "other", prompt: "x" })).result).toMatchObject({ isError: true })
+    expect((await callTool(token, "worktree", { branch: "feat/x" })).result).toMatchObject({ isError: true })
     expect((await callTool(token, "session_read", { list: true })).result.isError).toBeUndefined()
     expect(core.serveMcp(new Request("http://127.0.0.1:1/mcp/nope", { method: "POST", body: "{}" }), "nope")).toBeUndefined()
   })
 
-  test("initialize omits server instructions; tools/list describes harnesses without duplicating catalog and gates worktree on git repos", async () => {
-    // Outside a git repo, worktree is omitted automatically.
-    const nonGit = await started()
-    const nonGitTools = (await rpc(nonGit.token, "tools/list")).result.tools
-    expect(nonGitTools.map((tool: { name: string }) => tool.name)).toEqual(["subagent", "switch_harness", "session_read", "sudo"])
-
-    // Inside a git repo, worktree is exposed.
+  test("initialize omits server instructions; tools/list describes harnesses without duplicating catalog and omits removed worktree tool", async () => {
     initGit(project)
     const { token } = await started()
     const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18" })
@@ -102,7 +97,6 @@ describe("Mi's MCP server", () => {
       "subagent",
       "switch_harness",
       "session_read",
-      "worktree",
       "sudo",
     ])
     expect(tools[0].inputSchema.properties.harness.enum).toEqual(["fake", "other"])
@@ -110,7 +104,7 @@ describe("Mi's MCP server", () => {
     expect(tools[0].description).toContain("- other (Other): models m1; default m1")
     expect(tools[1].description).not.toContain("- fake (Fake)")
     expect(tools[1].description).toContain("see `subagent` for models")
-    expect(tools[4].description).not.toContain("Always use this instead")
+    expect(tools[3].description).not.toContain("Always use this instead")
   })
 
   test("omits switch_harness automatically when only one usable harness exists", async () => {
@@ -131,10 +125,10 @@ describe("Mi's MCP server", () => {
   })
 
   test("builtinTools: false omits the Mi MCP server completely, keeps plugin tools when present, and blocks spoofed auto-allows", async () => {
-    expect(parseBuiltinToolsConfig(undefined)).toEqual({ subagent: true, switch_harness: true, session_read: true, worktree: true, sudo: true })
-    expect(parseBuiltinToolsConfig(false)).toEqual({ subagent: false, switch_harness: false, session_read: false, worktree: false, sudo: false })
-    expect(parseBuiltinToolsConfig({ sudo: false }, false)).toEqual({ subagent: false, switch_harness: true, session_read: true, worktree: true, sudo: false })
-    expect(parseBuiltinToolsConfig({ subagent: true }, false)).toEqual({ subagent: true, switch_harness: true, session_read: true, worktree: true, sudo: true })
+    expect(parseBuiltinToolsConfig(undefined)).toEqual({ subagent: true, switch_harness: true, session_read: true, sudo: true })
+    expect(parseBuiltinToolsConfig(false)).toEqual({ subagent: false, switch_harness: false, session_read: false, sudo: false })
+    expect(parseBuiltinToolsConfig({ sudo: false, worktree: false }, false)).toEqual({ subagent: false, switch_harness: true, session_read: true, sudo: false })
+    expect(parseBuiltinToolsConfig({ subagent: true }, false)).toEqual({ subagent: true, switch_harness: true, session_read: true, sudo: true })
 
     initGit(project)
     writeFileSync(path.join(root, "config.json"), JSON.stringify({ builtinTools: false }))
@@ -428,59 +422,12 @@ describe("session_read", () => {
   })
 })
 
-describe("worktree tool & isolated subagents", () => {
+describe("isolated subagents with worktrees", () => {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: project, encoding: "utf8", stdio: "pipe" }).trim()
   function repo() {
     initGit(project)
     writeFileSync(path.join(project, "a.ts"), "one\n")
   }
-
-  test("worktree creates a tracked worktree where the settings say, with the prefix, and moves the session after the turn", async () => {
-    repo()
-    git("add", "-A")
-    git("commit", "-q", "-m", "init")
-    const trees = path.join(root, "trees")
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ worktrees: { location: trees, branchPrefix: "dev/" } }))
-    const { id, token } = await started()
-    const reply = await callTool(token, "worktree", { branch: "fix/auth", base: "main" })
-    const directory = path.join(trees, "fix-auth")
-    expect(reply.result.isError).toBeUndefined()
-    expect(reply.result.content[0].text).toContain(`Created worktree ${directory} on branch dev/fix/auth`)
-    expect(other.sessions).toHaveLength(0)
-    expect(core.store.worktrees()).toMatchObject([{ directory, repo: expect.any(String), branch: "dev/fix/auth" }])
-    expect(execFileSync("git", ["branch", "--show-current"], { cwd: directory, encoding: "utf8" }).trim()).toBe("dev/fix/auth")
-
-    // The session stays put until its turn ends.
-    expect(core.view(id).info.location.directory).toBe(project)
-    fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-    await waitUntil(() => core.view(id).info.location.directory === directory)
-    expect(core.session(id).record).toMatchObject({ directory, project })
-  })
-
-  test("worktree validates branch and base and checks git.worktree permission", async () => {
-    repo()
-    git("add", "-A")
-    git("commit", "-q", "-m", "init")
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ permissions: { "git.worktree": { "mi/*": "deny" } } }))
-    const { id, token } = await started()
-    expect((await callTool(token, "worktree", { branch: "feat/x", base: "nope" })).result).toMatchObject({
-      isError: true,
-      content: [{ text: "Unknown base nope" }],
-    })
-    expect((await callTool(token, "worktree", { branch: "bad..name" })).result).toMatchObject({
-      isError: true,
-      content: [{ text: "Invalid git branch name: bad..name" }],
-    })
-    expect((await callTool(token, "worktree", { branch: "feat/x" })).result).toMatchObject({
-      isError: true,
-      content: [{ text: 'Blocked by Mi permission rule git.worktree "mi/*"' }],
-    })
-    expect(core.store.worktrees()).toEqual([])
-    expect(git("worktree", "list").split("\n")).toHaveLength(1)
-    fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-    await settle()
-    expect(core.session(id).record.directory).toBe(project)
-  })
 
   /** The `index`th session on `other`, once its first prompt has arrived. */
   async function otherPrompted(index: number) {
@@ -566,7 +513,7 @@ describe("worktree tool & isolated subagents", () => {
     expect(text).toContain("?? .env")
   })
 
-  test("read-only sandbox hides worktree and sudo in tools/list and blocks worktree mutations even in full-access", async () => {
+  test("read-only sandbox hides sudo in tools/list and blocks subagent worktree mutations even in full-access", async () => {
     repo()
     git("add", "-A")
     git("commit", "-q", "-m", "init")
@@ -580,10 +527,6 @@ describe("worktree tool & isolated subagents", () => {
     expect(names).not.toContain("worktree")
     expect(names).not.toContain("sudo")
 
-    expect((await callTool(token, "worktree", { branch: "feat/ro" })).result).toMatchObject({
-      isError: true,
-      content: [{ text: 'Blocked by Mi permission rule git.worktree "*"' }],
-    })
     expect((await callTool(token, "subagent", { harness: "other", prompt: "edit", worktree: true })).result).toMatchObject({
       isError: true,
       content: [{ text: 'Blocked by Mi permission rule git.worktree "*"' }],

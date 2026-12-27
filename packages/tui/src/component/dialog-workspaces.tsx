@@ -1,51 +1,63 @@
 import { useTerminalDimensions } from "@opentui/solid"
 import { TextAttributes } from "@opentui/core"
-import { createEffect, createMemo, createResource, createSignal, onCleanup, onMount, Show } from "solid-js"
+import { createMemo, createResource, createSignal, onCleanup, onMount, Show } from "solid-js"
 import path from "path"
-import { DialogSelect, dialogSelectContentWidth, type DialogSelectOption } from "../ui/dialog-select"
-import { DIALOG_LIST_INSET, dialogWidth, useDialog } from "../ui/dialog"
+import { DialogSelect, type DialogSelectOption } from "../ui/dialog-select"
+import { DIALOG_LIST_INSET, useDialog } from "../ui/dialog"
 import { useClient } from "../context/client"
 import { Keymap } from "../context/keymap"
 import { useTheme } from "../context/theme"
-import { useData } from "../context/data"
 import { abbreviateHome } from "../runtime"
 import { useTuiPaths } from "../context/runtime"
-import { Locale } from "../util/locale"
 import { errorMessage } from "../util/error"
 import { isRecord } from "../util/record"
 import { useToast } from "../ui/toast"
 import { Spinner } from "./spinner"
 import { DialogWorkspaceFileChanges } from "./dialog-workspace-file-changes"
-import type { WorktreeListOutput } from "@opencode/client"
-import { useRoute } from "../context/route"
-import { DialogWorktreeName } from "./dialog-worktree-name"
 import { DialogConfirm } from "../ui/dialog-confirm"
 
-export type WorkspaceSelection =
-  | { type: "directory"; directory: string; subdirectory: boolean }
-  | { type: "new"; name: string }
-type ProjectDirectory = WorktreeListOutput[number]
-/** The "Clean up" row: removes what `worktrees.cleanup` would (merged branches when it is "never"). */
-type CleanupRow = { type: "cleanup" }
-type Row = WorkspaceSelection | CleanupRow | undefined
+/** What the host returns for each linked worktree (`mi.worktree` `list`). */
+export type WorktreeItem = {
+  directory: string
+  repo: string
+  branch?: string
+  managed: boolean
+  dirty: boolean
+  unpushed: boolean
+  merged: boolean
+  busy: boolean
+  created?: number
+}
 
 /** What the host's worktree cleanup removes, keeps, and did (`mi.worktree` `cleanup`). */
-type Cleanup = {
+export type WorktreeCleanup = {
   remove: Array<{ directory: string; branch: string; reason: "merged" | "inactive"; deleteBranch: boolean }>
   kept: Array<{ directory: string; reason: "dirty" | "unpushed" | "busy" }>
   removed: string[]
   failed: Array<{ directory: string; error: string }>
 }
 
+type WorktreeRow = { type: "worktree"; item: WorktreeItem }
+/** The "Clean up" row: removes what `worktrees.cleanup` would (merged branches when it is "never"). */
+type CleanupRow = { type: "cleanup" }
+type Row = WorktreeRow | CleanupRow
+
 type DialogWorkspacesProps = {
   projectID: string
-  location?: { directory: string }
-  current?: WorkspaceSelection
-  onSelect: (selection: WorkspaceSelection) => void
-  onCurrentChange?: (selection: WorkspaceSelection) => void
-  initialDirectories?: ReadonlyArray<ProjectDirectory>
+  initialWorktrees?: ReadonlyArray<WorktreeItem>
   fixture?: boolean
   initialRemoving?: string
+}
+
+function statusLabel(item: WorktreeItem): string {
+  const flags: string[] = []
+  if (item.busy) flags.push("active")
+  if (item.dirty) flags.push("dirty")
+  if (item.unpushed) flags.push("unpushed")
+  if (item.merged) flags.push("merged")
+  if (flags.length === 0) flags.push("clean")
+  if (!item.managed) flags.push("manual")
+  return flags.join(" · ")
 }
 
 export function DialogWorkspaces(props: DialogWorkspacesProps) {
@@ -53,26 +65,23 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
   const client = useClient()
   const dimensions = useTerminalDimensions()
   const theme = useTheme().surface("dialog")
-  const sessionData = useData()
-  const route = useRoute()
   const toast = useToast()
   const paths = useTuiPaths()
   const shortcuts = Keymap.useShortcuts()
-  const location = createMemo(() => sessionData.location.info(props.location))
   const [working, setWorking] = createSignal(Boolean(props.initialRemoving))
   const [toDelete, setToDelete] = createSignal<string>()
   const [removing, setRemoving] = createSignal(props.initialRemoving)
-  const [replacementCurrent, setReplacementCurrent] = createSignal<string>()
   const [loadError, setLoadError] = createSignal<unknown>()
-  const [cleanup, setCleanup] = createSignal<Cleanup>()
+  const [cleanup, setCleanup] = createSignal<WorktreeCleanup>()
   onMount(() => dialog.setSize("xlarge"))
 
   function runCleanup(input: { apply: boolean; manual?: boolean }) {
     return client.api.rpc
       .call({ rpcID: "mi.worktree", method: "cleanup", input: input as never })
-      .then((response) => response.output as Cleanup)
+      .then((response) => response.output as WorktreeCleanup)
   }
-  function reportCleanup(result: Cleanup) {
+
+  function reportCleanup(result: WorktreeCleanup) {
     if (result.removed.length)
       toast.show({
         variant: "success",
@@ -81,20 +90,35 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
     for (const failure of result.failed)
       toast.show({ variant: "error", title: "Failed to remove worktree", message: failure.error })
   }
-  // Opening the dialog cleans up as `worktrees.cleanup` says, then offers what a manual cleanup would remove.
+
+  function refreshCleanupPreview() {
+    return runCleanup({ apply: false, manual: true })
+      .then(setCleanup)
+      .catch(() => undefined)
+  }
+
+  // Opening the dialog runs safe auto-cleanup per `worktrees.cleanup`, then previews what bulk cleanup can remove.
   onMount(() => {
     if (props.fixture || props.initialRemoving) return
     void runCleanup({ apply: true })
-      .then(reportCleanup)
-      .then(() => runCleanup({ apply: false, manual: true }))
-      .then(setCleanup)
+      .then((result) => {
+        reportCleanup(result)
+        if (result.removed.length) void refetch()
+      })
+      .then(() => refreshCleanupPreview())
       .catch(() => undefined)
   })
 
   function confirmCleanup() {
     const plan = cleanup()
     if (!plan?.remove.length) return
-    const reason = { merged: "merged", inactive: "unused", dirty: "uncommitted changes", unpushed: "unpushed commits", busy: "session working" }
+    const reason = {
+      merged: "merged",
+      inactive: "unused",
+      dirty: "uncommitted changes",
+      unpushed: "unpushed commits",
+      busy: "session working",
+    }
     const lines = [
       ...plan.remove.map(
         (item) =>
@@ -122,72 +146,40 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
 
   function reopen(initialRemoving?: string) {
     dialog.replace(() => (
-      <DialogWorkspaces {...props} initialDirectories={directoryData()} initialRemoving={initialRemoving} />
+      <DialogWorkspaces {...props} initialWorktrees={worktreeData()} initialRemoving={initialRemoving} />
     ))
   }
 
-  // A failed current-checkout lookup only affects which row is highlighted, so
-  // swallow it and let the directory list render without a current marker.
-  // Once the current project is known, a mismatch is a guaranteed miss.
-  const [loadedProject] = createResource(
-    () => (location()?.project.id === props.projectID ? undefined : props.projectID),
-    (projectID) =>
-      client.api.location
-        .get({ location: { directory: location()?.directory || paths.cwd } })
-        .then((result) => (result.project.id === projectID ? result.project.directory : undefined))
-        .catch(() => undefined),
-  )
-  const currentCheckout = createMemo(() => {
-    if (location()?.project.id === props.projectID) return location()?.project.directory
-    return loadedProject()
-  })
-
-  const [directories, { refetch }] = createResource(
+  const [worktrees, { refetch }] = createResource(
     () => (props.fixture || props.initialRemoving ? undefined : props.projectID),
-    async (projectID, info): Promise<ReadonlyArray<ProjectDirectory> | undefined> => {
+    async (_projectID, info): Promise<ReadonlyArray<WorktreeItem> | undefined> => {
       try {
-        const directories = await client.api.worktree.list({ projectID })
+        const response = await client.api.rpc.call({ rpcID: "mi.worktree", method: "list", input: {} as never })
         setLoadError(undefined)
-        return directories
+        return (response.output as WorktreeItem[]) ?? []
       } catch (error) {
         setLoadError(error)
-        // An initial load with no data surfaces the inline error view below. A
-        // failed refresh intentionally stays quiet and keeps the already-shown
-        // list interactive; reopening the dialog retries the load.
         return info.value
       }
     },
   )
-  let refreshed = false
-  createEffect(() => {
-    if (props.fixture || props.initialRemoving || directories.latest === undefined || refreshed) return
-    refreshed = true
-    void refresh().catch(() => undefined)
-  })
+
   onCleanup(
     client.event.on("worktree.updated", (event) => {
-      if (event.data.projectID === props.projectID) void refetch()
+      if (event.data.projectID === props.projectID) {
+        void refetch()
+        void refreshCleanupPreview()
+      }
     }),
   )
-  function refresh() {
-    return client.api.worktree.refresh({ projectID: props.projectID })
-  }
-  const directoryData = createMemo(() => directories.latest ?? props.initialDirectories)
-  // Show the locked error view only when we have nothing to display. A refresh
-  // that fails after the list rendered keeps the list and its actions.
-  const showError = createMemo(() => Boolean(loadError()) && !directoryData())
 
-  const currentDirectory = createMemo(
-    () => replacementCurrent() ?? (props.current?.type === "directory" ? props.current.directory : currentCheckout()),
-  )
-  const currentRoot = createMemo<ProjectDirectory | undefined>(() => {
-    if (showError()) return
-    const directory = currentDirectory()
-    if (!directory) return
-    return directoryData()
-      ?.filter((root) => contains(root.directory, directory))
-      .toSorted((a, b) => b.directory.length - a.directory.length)[0]
-  })
+  async function refresh() {
+    await client.api.worktree.refresh({ projectID: props.projectID })
+    await Promise.all([refetch(), refreshCleanupPreview()])
+  }
+
+  const worktreeData = createMemo(() => worktrees.latest ?? props.initialWorktrees)
+  const showError = createMemo(() => Boolean(loadError()) && !worktreeData())
 
   const cleanupOptions = createMemo<DialogSelectOption<Row>[]>(() => {
     const count = cleanup()?.remove.length ?? 0
@@ -204,120 +196,53 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
 
   const options = createMemo<DialogSelectOption<Row>[]>(() => {
     if (showError()) return []
-    const data = directoryData()
-    const current = currentRoot()?.directory
-    if (directories.loading && !data && !current) return []
-    const roots = [...(data ?? [])]
-    roots.sort((a, b) => {
-      if (a.directory === current) return -1
-      if (b.directory === current) return 1
-      if (Boolean(a.strategy) !== Boolean(b.strategy)) return a.strategy ? 1 : -1
-      if (!a.strategy && !b.strategy) return a.directory.length - b.directory.length
-      return 0
-    })
-    if (roots.length === 0) return []
+    const items = worktreeData()
+    if (!items?.length) return []
 
-    const subdirectories = sessionData.session
-      .list()
-      .filter(
-        (session) => session.projectID === props.projectID && session.subpath && ![".", "/"].includes(session.subpath),
-      )
-      .map((session) => session.location.directory)
-      .filter((directory) => currentRoot() || directory !== currentDirectory())
-      .filter((directory) => !roots.some((root) => root.directory === directory))
-      .filter((directory, index, directories) => directories.indexOf(directory) === index)
-      .map((location) => ({
-        location,
-        root: roots
-          .filter((root) => contains(root.directory, location))
-          .toSorted((a, b) => b.directory.length - a.directory.length)[0],
-      }))
-      .filter((item): item is { location: string; root: ProjectDirectory } => item.root !== undefined)
-
-    const list = [...roots.map((root) => ({ location: root.directory, root })), ...subdirectories].toSorted((a, b) => {
-      const root = roots.indexOf(a.root) - roots.indexOf(b.root)
-      if (root !== 0) return root
-      if (a.location === a.root.directory) return -1
-      if (b.location === b.root.directory) return 1
-      return a.location.localeCompare(b.location)
-    })
-    const titleWidth = Math.max(1, dialogSelectContentWidth(Math.min(dialogWidth("xlarge"), dimensions().width - 2)))
-
-    return list.map((item) => {
-      const title = abbreviateHome(item.location, paths.home)
-      const suffix =
-        item.location === item.root.directory ? undefined : path.sep + path.relative(item.root.directory, item.location)
-      const visible = Locale.truncateLeft(title, titleWidth)
-      const split = suffix ? Math.max(0, visible.length - suffix.length) : visible.length
-      const deleting = toDelete() === item.location
-      const isRemoving = removing() === item.location
+    return items.map((item) => {
+      const displayPath = abbreviateHome(item.directory, paths.home)
+      const label = item.branch ?? path.basename(item.directory)
+      const status = statusLabel(item)
+      const deleting = toDelete() === item.directory
+      const isRemoving = removing() === item.directory
+      const statusColor =
+        item.busy || item.dirty
+          ? theme.text.feedback.warning.base
+          : item.merged
+            ? theme.text.feedback.success.base
+            : theme.text.muted
       return {
-        title,
+        title: label,
         titleView: isRemoving ? (
-          <span style={{ fg: theme.text.feedback.error.base }}>Deleting {item.location}</span>
+          <span style={{ fg: theme.text.feedback.error.base }}>Deleting {displayPath}</span>
         ) : deleting ? (
           <span style={{ fg: theme.text.action.destructive.base }}>
             Press {shortcuts.get("dialog.worktrees.delete")} again to confirm
           </span>
-        ) : suffix ? (
-          <>
-            {visible.slice(0, split)}
-            <span style={{ fg: theme.text.muted }}>{visible.slice(split)}</span>
-          </>
         ) : undefined,
+        description: deleting || isRemoving ? undefined : displayPath,
+        footer: deleting || isRemoving ? undefined : status,
+        footerColor: statusColor,
         bg: deleting ? theme.background.action.destructive.base : undefined,
-        value: {
-          type: "directory",
-          directory: item.location,
-          subdirectory: item.location !== item.root.directory,
-        } as const,
-        category: item.root.directory === current ? "Current" : "Other",
-        titleWidth,
-        truncateTitle: "left" as const,
+        value: { type: "worktree", item } as const,
+        category: item.managed ? "Mi worktrees" : "Linked worktrees",
+        searchText: `${label} ${item.directory} ${status}`,
       }
     })
   })
 
-  const current = createMemo(() => {
-    if (directories.loading || loadedProject.loading) return
-    const replacement = replacementCurrent()
-    if (replacement) return { type: "directory", directory: replacement, subdirectory: false } as const
-    return props.current
-  })
-
-  async function removedCurrent(current: boolean) {
-    if (!current) return false
-    const fallback = directoryData()?.findLast((item) => item.strategy === undefined)?.directory
-    if (fallback) setReplacementCurrent(fallback)
-    if (route.data.type === "session") {
-      route.navigate({ type: "home" })
-      dialog.clear()
-      return true
-    }
-    if (fallback) {
-      props.onCurrentChange?.({ type: "directory", directory: fallback, subdirectory: false })
-      return true
-    }
-    dialog.clear()
-    return true
-  }
-
   async function remove(option: DialogSelectOption<Row>) {
-    if (!option.value || option.value.type !== "directory" || option.value.subdirectory || removing()) return
-    const data = directoryData()
-    const selected = option.value
-    const root = data?.find((item) => item.directory === selected.directory)
-    if (!root?.strategy) return
-    const deletingCurrent = selected.directory === currentRoot()?.directory
-    if (toDelete() !== selected.directory) {
-      setToDelete(selected.directory)
+    if (!option.value || option.value.type !== "worktree" || removing()) return
+    const target = option.value.item.directory
+    if (toDelete() !== target) {
+      setToDelete(target)
       return
     }
     setToDelete(undefined)
-    setRemoving(selected.directory)
+    setRemoving(target)
     setWorking(true)
     const request = {
-      directory: selected.directory,
+      directory: target,
       projectID: props.projectID,
     }
     const error = await client.api.worktree
@@ -334,7 +259,7 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
       setWorking(false)
       if (isRecord(error) && isRecord(error.data) && error.data.forceRequired === true) {
         const status = await client.api.vcs
-          .status({ location: { directory: selected.directory } })
+          .status({ location: { directory: target } })
           .catch(() => undefined)
         const choice = await DialogWorkspaceFileChanges.show(dialog, status?.data ?? [], {
           title: "Delete worktree?",
@@ -345,7 +270,7 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
           reopen()
           return
         }
-        reopen(selected.directory)
+        reopen(target)
         const forcedError = await client.api.worktree
           .remove({
             ...request,
@@ -366,7 +291,6 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
         }
         setRemoving(undefined)
         setWorking(false)
-        if (await removedCurrent(deletingCurrent)) return
         reopen()
         return
       }
@@ -377,24 +301,9 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
       })
       return
     }
-    await refetch()
+    await Promise.all([refetch(), refreshCleanupPreview()])
     setRemoving(undefined)
     setWorking(false)
-    if (await removedCurrent(deletingCurrent)) return
-  }
-
-  async function create() {
-    const name = await DialogWorktreeName.show(dialog)
-    if (name === null) return
-    props.onSelect({ type: "new", name })
-  }
-
-  async function move(option: DialogSelectOption<Row>) {
-    if (route.data.type !== "session" || option.value?.type !== "directory") return
-    const sessionID = route.data.sessionID
-    const directory = option.value.directory
-    dialog.clear()
-    await client.api.session.move({ sessionID, directory }).catch(toast.error)
   }
 
   const fullHeight = createMemo(() =>
@@ -411,7 +320,7 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
             <text fg={theme.text.base} attributes={TextAttributes.BOLD}>
               Worktrees
             </text>
-            <Show when={working() || directories.loading || loadedProject.loading}>
+            <Show when={working() || worktrees.loading}>
               <Spinner />
             </Show>
           </box>
@@ -428,13 +337,13 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
               <text fg={theme.text.muted}>{errorMessage(loadError())}</text>
               <text fg={theme.text.muted}>Close and reopen Worktrees to try again.</text>
             </box>
-          ) : directories.loading || loadedProject.loading ? (
+          ) : worktrees.loading ? (
             <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
               <text fg={theme.text.muted}>Loading worktrees…</text>
             </box>
           ) : (
             <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-              <text fg={theme.text.muted}>No worktrees available</text>
+              <text fg={theme.text.muted}>No linked worktrees</text>
             </box>
           )
         }
@@ -443,34 +352,19 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
             <text fg={theme.text.muted}>No worktrees found</text>
           </box>
         }
-        locked={showError() || directories.loading || loadedProject.loading || Boolean(removing())}
-        current={current()}
+        locked={showError() || worktrees.loading || Boolean(removing())}
         onSelect={(option) => {
-          if (option.value?.type === "cleanup") return confirmCleanup()
-          if (option.value) props.onSelect(option.value)
+          if (option.value?.type === "cleanup") confirmCleanup()
         }}
         onMove={() => setToDelete(undefined)}
         actions={
           showError() || props.fixture
             ? []
             : [
-                ...(route.data.type === "session"
-                  ? [{ command: "dialog.worktrees.move", title: "move", onTrigger: move }]
-                  : []),
-                {
-                  command: "dialog.worktrees.new",
-                  title: "new",
-                  selection: "none",
-                  onTrigger: () => void create(),
-                },
                 {
                   command: "dialog.worktrees.delete",
                   title: "delete",
-                  disabled: (option) => {
-                    const value = option?.value
-                    if (!value || value.type !== "directory" || value.subdirectory) return true
-                    return !directoryData()?.find((item) => item.directory === value.directory)?.strategy
-                  },
+                  disabled: (option) => option?.value?.type !== "worktree",
                   onTrigger: remove,
                 },
                 {
@@ -484,10 +378,4 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
       />
     </box>
   )
-}
-
-function contains(root: string, directory: string) {
-  if (root === directory) return true
-  const relative = path.relative(root, directory)
-  return relative && relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative)
 }

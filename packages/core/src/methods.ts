@@ -60,8 +60,7 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
     return core.session(session).setModel(model)
   },
   "session.delete": (input: { session: string }) => core.delete(input.session),
-  "session.move": (input: { session: string; directory: string }) => core.move(input.session, input.directory),
-  "worktree.create": (input: { project: string; name?: string; branch?: string; from?: string; directory?: string }) => core.createWorktree(input),
+  "worktree.list": (input: { project?: string }) => core.listWorktrees(input),
   "worktree.cleanup": (input: { project?: string; apply: boolean; manual?: boolean }) => core.cleanupWorktrees(input),
   "session.fork": (input: { session: string; before?: string }) => core.fork(input.session, input.before),
   "session.permission": (input: { session: string; id: string }) => core.session(input.session).pendingPermission(input.id),

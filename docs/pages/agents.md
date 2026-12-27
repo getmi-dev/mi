@@ -16,7 +16,7 @@ Every agent preset (`reviewer`, `scout`, `worker`, or your own) can run either w
 | **Interaction** | Full multi-turn conversation with you | One delegated task; returns final reply to parent (permissions & questions still surface) |
 | **Context** | Its own top-level session | Fresh isolated child session; keeps intermediate noise out of parent |
 | **Lifetime** | Fixed at session start (no mid-session switching; `Shift+Tab` still toggles `plan` ↔ `build`) | Runs for one turn; stops/deletes with parent |
-| **`worktree: true`** | Ignored (uses current directory; use `/worktree` when needed) | Creates an isolated Git worktree on a new branch |
+| **`worktree: true`** | Ignored (uses current directory) | Creates an isolated Git worktree on a new branch |
 | **Best for** | Interactive reviews, audits, or locked-down specialist sessions | Adversarial checks, noisy codebase/log scouting, parallel background work |
 
 ### How Modes, Skills, Agents, and Subagents fit together
@@ -118,4 +118,4 @@ Both Mi's `subagent` sessions and mirrored harness-native subagents appear in th
 
 ## Disabling subagents
 
-Set `"subagents": false` in `~/.config/mi/config.json` to disable Mi's `subagent` delegation tool (agent presets stay available for main sessions via `/agents` and `mi --agent <name>`; Mi's other built-in tools stay enabled; harnesses keep their own native subagents). To disable individual presets everywhere, map them to `false`: `"subagents": { "worker": false }`. To disable all of Mi's built-in MCP tools at once (or toggle `switch_harness`, `session_read`, `worktree`, or `sudo` individually), use [`builtinTools`](configuration.md#harnesses-modes-subagents).
+Set `"subagents": false` in `~/.config/mi/config.json` to disable Mi's `subagent` delegation tool (agent presets stay available for main sessions via `/agents` and `mi --agent <name>`; Mi's other built-in tools stay enabled; harnesses keep their own native subagents). To disable individual presets everywhere, map them to `false`: `"subagents": { "worker": false }`. To disable all of Mi's built-in MCP tools at once (or toggle `switch_harness`, `session_read`, or `sudo` individually), use [`builtinTools`](configuration.md#harnesses-modes-subagents).

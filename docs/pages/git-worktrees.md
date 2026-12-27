@@ -2,38 +2,32 @@
 title: Git & worktrees
 section: Use
 order: 5
-description: Worktree management, isolated subagent branches, safe auto-cleanup, and shared Git/PR skills synced across every harness.
+description: Isolated subagent worktrees, safe automatic cleanup, worktree inspection, and shared Git/PR skills synced across every harness.
 ---
 
 # Git & worktrees
 
-Mi handles Git worktree lifecycle natively (tracking, session switching, and safe auto-cleanup) while letting every harness run `git`, `gh`, or `glab` directly through normal shell commands and [shared skills](cli.md#mi-skills).
+Mi handles isolated subagent Git worktrees natively (creation, tracking, inspection, and safe auto-cleanup) while letting every harness run `git`, `gh`, or `glab` directly through normal shell commands and [shared skills](cli.md#mi-skills).
 
 ## Worktrees
 
-Git worktrees let you run parallel sessions or background agents on separate branches without colliding with your main checkout.
+Git worktrees let background subagents work on separate branches without colliding with your main checkout.
 
-### Interactive worktree manager (`/worktrees`)
+### Isolated subagent worktrees
 
-Run `/worktrees` (or `worktrees.open` in the command palette) to manage workspaces for the current repository. The list shows your main checkout, linked Git worktrees, and recently visited subdirectories:
+Run [`@worker`](agents.md#built-in-presets) or ask for a subagent *"in its own worktree"* (`subagent(..., worktree: true)`). Mi checks `git.worktree`, creates a tracked worktree under `worktrees.location` with `worktrees.branchPrefix` (default `mi/`), runs the subagent in isolation from your current commit, and returns its branch name, commits, and any remaining uncommitted files so you can review or merge cleanly. See [Agents & Subagents](agents.md#isolated-worktrees).
+
+### Inspecting & cleaning up worktrees (`/worktrees`)
+
+Run `/worktrees` (alias `/worktree`, or `worktrees.open` in the command palette) to inspect and clean up leftover linked worktrees for the current repository. Each row shows the branch, path, and live status (`active`, `dirty`, `unpushed`, `merged`, or `clean`):
 
 | Key | Action |
 |---|---|
-| <kbd>enter</kbd> | Switch to or open the selected worktree / directory |
-| <kbd>ctrl+g</kbd> | Move the current session into the selected worktree |
-| <kbd>ctrl+a</kbd> | Create a new worktree (press <kbd>tab</kbd> in the name dialog for a random slug) |
-| <kbd>ctrl+d</kbd> *(twice)* | Delete a linked worktree |
+| <kbd>enter</kbd> | Run bulk **Clean up** (when the **Clean up** row is selected) |
+| <kbd>ctrl+d</kbd> *(twice)* | Delete the selected linked worktree |
 | <kbd>ctrl+r</kbd> | Refresh the list |
 
 - **Dirty-worktree protection:** if a worktree you delete has uncommitted changes, Mi stops and opens a file-changes summary (showing modified, added, and deleted files with `+/-` line counts) before letting you confirm a force delete.
-- **Quick directory switching:** use `/cd <dir>` (supports `~`, relative paths, and autocomplete) to move a session to another directory at any time.
-
-### Agent & subagent worktrees
-
-You can also ask for worktrees in plain language:
-
-- **Move this session to a worktree:** tell the agent *"do this in a new worktree"*. It calls Mi's `worktree` tool with a branch name, which checks `git.worktree`, creates a tracked worktree under `worktrees.location` with `worktrees.branchPrefix` (default `mi/`), and moves the session into it when the turn ends.
-- **Isolated subagent worktrees:** run [`@worker`](agents.md#built-in-presets) or ask for a subagent *"in its own worktree"*. Mi runs the subagent in an isolated worktree and returns its branch name, commits, and any remaining uncommitted files so you can review or merge cleanly. See [Agents & Subagents](agents.md#isolated-worktrees).
 
 ### Safe automatic & manual cleanup
 

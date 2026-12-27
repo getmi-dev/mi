@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { createWorktree, parseWorktreeSettings, planCleanup, removeWorktree, worktreeParent, type WorktreeRecord } from "../src/worktrees"
+import { createWorktree, inspectWorktrees, parseWorktreeSettings, planCleanup, removeWorktree, worktreeParent, type WorktreeRecord } from "../src/worktrees"
 import { git, initRepo } from "./fixture"
 
 let root: string
@@ -134,5 +134,76 @@ describe("cleanup", () => {
     git(repo, "fetch", "origin")
     const plan = await planCleanup({ records: [record], policy: "merged", keepDirty: true })
     expect(plan.remove.map((item) => item.directory)).toEqual([record.directory])
+  })
+
+  test("inspectWorktrees reports managed, manual, dirty, unpushed, merged, active, and forgotten states without main checkout", async () => {
+    const merged = await make("merged")
+    commit(merged.directory, "merged.txt")
+    git(repo, "merge", "--no-ff", "-m", "merge", merged.branch)
+
+    const dirty = await make("dirty")
+    writeFileSync(path.join(dirty.directory, "wip.txt"), "wip")
+
+    const unpushed = await make("unpushed")
+    commit(unpushed.directory, "local.txt")
+
+    const active = await make("active")
+
+    const manualDir = path.join(root, "manual-wt")
+    git(repo, "worktree", "add", "-b", "manual-branch", manualDir)
+
+    const gone: WorktreeRecord = {
+      directory: path.join(root, "app-trees", "gone"),
+      repo,
+      branch: "mi/gone",
+      base: merged.base,
+      created: 1,
+    }
+
+    const result = await inspectWorktrees({
+      repo,
+      records: [merged, dirty, unpushed, active, gone],
+      busy: (directory) => directory === active.directory,
+    })
+
+    expect(result.forgotten).toEqual([gone.directory])
+    expect(result.worktrees.some((item) => item.directory === repo)).toBe(false)
+
+    const byDir = new Map(result.worktrees.map((item) => [item.directory, item]))
+    expect(byDir.get(merged.directory)).toMatchObject({
+      branch: merged.branch,
+      managed: true,
+      dirty: false,
+      unpushed: false,
+      merged: true,
+      busy: false,
+    })
+    expect(byDir.get(dirty.directory)).toMatchObject({
+      branch: dirty.branch,
+      managed: true,
+      dirty: true,
+      merged: false,
+      busy: false,
+    })
+    expect(byDir.get(unpushed.directory)).toMatchObject({
+      branch: unpushed.branch,
+      managed: true,
+      dirty: false,
+      unpushed: true,
+      merged: false,
+      busy: false,
+    })
+    expect(byDir.get(active.directory)).toMatchObject({
+      branch: active.branch,
+      managed: true,
+      busy: true,
+    })
+    expect(byDir.get(manualDir)).toMatchObject({
+      branch: "manual-branch",
+      managed: false,
+      dirty: false,
+      merged: false,
+      busy: false,
+    })
   })
 })

@@ -115,7 +115,6 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
     if (url.pathname === "/api/project") return json([])
     if (url.pathname === "/api/worktree") {
       if (request.method === "GET") return json([{ directory: worktree }])
-      if (request.method === "POST") return json({ directory: `${worktree}/created` })
       return new Response(null, { status: 204 })
     }
     if (url.pathname === "/api/worktree/refresh") return new Response(null, { status: 204 })
@@ -182,7 +181,8 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
       return json({ output: { harnesses: [] } })
     // Mi: the harnesses' own sessions (util/native-sessions.ts), listed by /sessions.
     if (url.pathname === "/api/rpc/mi.native/list") return json({ output: { sessions: [] } })
-    // Mi: worktree cleanup, run when /worktrees opens (component/dialog-workspaces.tsx).
+    // Mi: worktree inspection and cleanup, run when /worktrees opens (component/dialog-workspaces.tsx).
+    if (url.pathname === "/api/rpc/mi.worktree/list") return json({ output: [] })
     if (url.pathname === "/api/rpc/mi.worktree/cleanup")
       return json({ output: { remove: [], kept: [], removed: [], failed: [] } })
     // Mi: plugin trust status read on startup (app.tsx, plugin/context.tsx).

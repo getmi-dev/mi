@@ -1,13 +1,11 @@
-// The project on disk: file lookups, Git state, worktrees, and moving a session between them. Worktrees
-// are plain Git worktrees, where `worktrees.location` says (Mi's data directory by default); any harness works in
-// them. The host creates them and cleans up the ones it created (`mi.worktree` `cleanup`, from `/worktrees`).
+// The project on disk: file lookups, Git state, and inspecting/cleaning up linked Git worktrees. Isolated subagent
+// worktrees live where `worktrees.location` says (Mi's data directory by default); the host tracks them and cleans
+// them up (`mi.worktree` `list` and `cleanup`, from `/worktrees`).
 import { statSync } from "node:fs"
 import { stat } from "node:fs/promises"
-import os from "node:os"
 import path from "node:path"
-import { belongsToProject, projectId, sessionRoute, type Context, type Handler } from "./context"
+import { belongsToProject, projectId, type Context, type Handler } from "./context"
 import { badRequest, body, decodeSegment, HttpError, json, noContent, nonNegativeInt, notFound } from "./http"
-import { withSessionViewFallback } from "./routes/sessions"
 
 export const workspace: Handler = async (context, route) => {
   const { pathname, method, url } = route
@@ -51,6 +49,12 @@ export const workspace: Handler = async (context, route) => {
       for (const item of list) if (item.strategy) context.worktrees.add(item.directory)
       return json(list)
     }
+    case "POST /api/rpc/mi.worktree/list": {
+      const list = await context.host.call("worktree.list", { project: context.directory })
+      context.worktrees.clear()
+      for (const item of list) context.worktrees.add(item.directory)
+      return json({ output: list })
+    }
     case "POST /api/rpc/mi.worktree/cleanup": {
       const { input } = await body<{ input?: { apply?: unknown; manual?: unknown } }>(route.request)
       const result = await context.host.call("worktree.cleanup", {
@@ -60,12 +64,6 @@ export const workspace: Handler = async (context, route) => {
       })
       if (result.removed.length) emitWorktreeUpdated(context)
       return json({ output: result })
-    }
-    case "POST /api/worktree": {
-      const input = await body<{ projectID?: string; from?: string; branch?: string; name?: string; directory?: string }>(route.request)
-      const created = await createWorktree(context, input)
-      emitWorktreeUpdated(context, input.projectID)
-      return json(created)
     }
     case "DELETE /api/worktree": {
       const input = await body<{ projectID?: string; directory?: unknown; force?: unknown }>(route.request)
@@ -84,6 +82,8 @@ export const workspace: Handler = async (context, route) => {
         }
         throw new HttpError(400, "WorktreeError", message, { name: "WorktreeError", data: { message } })
       }
+      await git(context.directory, ["worktree", "prune"])
+      context.worktrees.delete(target)
       emitWorktreeUpdated(context, input.projectID)
       return noContent()
     }
@@ -112,30 +112,6 @@ export const workspace: Handler = async (context, route) => {
     return new Response(file)
   }
 
-  const session = sessionRoute(route)
-  if (session && session.method === "POST" && session.rest === "move") {
-    const input = await body<{ directory?: unknown }>(route.request)
-    if (typeof input.directory !== "string" || !input.directory.trim()) throw badRequest("directory is required")
-    const raw = input.directory.trim()
-    const expanded = raw === "~" ? os.homedir() : raw.startsWith("~/") ? path.join(os.homedir(), raw.slice(2)) : raw
-    const base = path.isAbsolute(expanded)
-      ? context.directory
-      : (
-          await withSessionViewFallback(
-            context.host,
-            "session.info",
-            session.sessionID,
-            () => context.host.call("session.info", { id: session.sessionID }),
-            (view) => view.info,
-          )
-        ).location.directory || context.directory
-    const target = existingDirectory(context, path.resolve(base, expanded))
-    await context.host.call("session.move", {
-      session: session.sessionID,
-      directory: target,
-    })
-    return noContent()
-  }
   return undefined
 }
 
@@ -303,25 +279,4 @@ async function worktrees(directory: string): Promise<Array<{ directory: string; 
   if (entries.length === 0) return [{ directory }]
   const main = entries[0]
   return entries.map((entry, index) => (index === 0 || entry === main ? { directory: entry } : { directory: entry, strategy: "git" as const }))
-}
-
-async function createWorktree(
-  context: Context,
-  input: { from?: unknown; branch?: unknown; name?: unknown; directory?: unknown },
-) {
-  if (input.from !== undefined && typeof input.from !== "string") throw badRequest("Invalid base ref")
-  if (input.branch !== undefined && typeof input.branch !== "string") throw badRequest("Invalid branch name")
-  if (input.name !== undefined && typeof input.name !== "string") throw badRequest("Invalid worktree name")
-  if (input.directory !== undefined && typeof input.directory !== "string") throw badRequest("Invalid worktree directory")
-  const directory = input.directory?.trim() ? within(context, input.directory.trim()) : undefined
-  if (directory !== undefined) assertSafeGitArg(directory, "worktree directory")
-  const created = await context.host.call("worktree.create", {
-    project: context.directory,
-    ...(input.name !== undefined ? { name: input.name } : {}),
-    ...(input.branch?.trim() ? { branch: input.branch.trim() } : {}),
-    ...(input.from?.trim() ? { from: input.from.trim() } : {}),
-    ...(directory ? { directory } : {}),
-  })
-  context.worktrees.add(created.directory)
-  return { directory: created.directory }
 }

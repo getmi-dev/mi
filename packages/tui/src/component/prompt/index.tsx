@@ -10,7 +10,6 @@ import {
   type KeyEvent,
 } from "@opentui/core"
 import { createEffect, createMemo, onMount, createSignal, onCleanup, on, Show, Switch, Match } from "solid-js"
-import path from "path"
 import { useLocal } from "../../context/local"
 import { useTheme, useThemes } from "../../context/theme"
 import { tint } from "../../theme/color"
@@ -18,7 +17,6 @@ import { createAnimatable, tween } from "../../ui/animation"
 import { EmptyBorder, SplitBorder } from "../../ui/border"
 import { useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
 import { useClipboard } from "../../context/clipboard"
-import { Spinner } from "../spinner"
 import { useClient } from "../../context/client"
 import { useRoute } from "../../context/route"
 import { usePromptRef } from "../../context/prompt"
@@ -50,7 +48,7 @@ import { Skill } from "@opencode/schema/skill"
 import { computePromptTraits } from "../../prompt/traits"
 import { expandPastedTextPlaceholders, expandTrackedPastedText } from "../../prompt/part"
 import { DialogPromptHistory } from "./history-search"
-import { type AutocompleteOption, type AutocompleteRef, Autocomplete } from "./autocomplete"
+import { type AutocompleteRef, Autocomplete } from "./autocomplete"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { Locale } from "../../util/locale"
 import { errorMessage } from "../../util/error"
@@ -60,8 +58,8 @@ import { useConnected } from "../use-connected"
 import { useToast } from "../../ui/toast"
 import { createFadeIn } from "../../util/signal"
 import { DialogSkill } from "../dialog-skill"
+import { DialogWorkspaces } from "../dialog-workspaces"
 import { useConfig } from "../../config"
-import { usePromptMove } from "./move"
 import {
   isKeptAttachment,
   promptFilesForServer,
@@ -88,8 +86,6 @@ import {
   preserveMentionlessPromptAttachments,
   promptAttachmentLabel,
 } from "../../prompt/attachment"
-import { useDirectoryRecents } from "../../prompt/directory-recents"
-import { directoryRecentValue } from "../../prompt/directory-completion"
 import { useWorkingDirectoryActions } from "../../ui/working-directory-actions"
 import { truncateFilePath } from "../../ui/file-path"
 import { PromptMetadataRow } from "./metadata"
@@ -200,7 +196,6 @@ export function Prompt(props: PromptProps) {
   const route = useRoute()
   const promptRef = usePromptRef()
   const data = useData()
-  const directoryRecents = useDirectoryRecents()
   // Mi: typed `/name` resolves against the same commands the autocomplete offers.
   const slashCommands = useSlashCatalog()
   useSlashConflicts(slashCommands)
@@ -224,63 +219,6 @@ export function Prompt(props: PromptProps) {
   const { currentSyntax: syntax } = useThemes()
   const animationsEnabled = createMemo(() => config.animations ?? true)
   const [auto, setAuto] = createSignal<AutocompleteRef>()
-  const move = usePromptMove({
-    projectID: () =>
-      (props.sessionID ? data.session.get(props.sessionID)?.projectID : undefined) ?? data.location.info()?.project.id,
-    sessionID: () => props.sessionID,
-  })
-  const [pendingDirectory, setPendingDirectory] = createSignal<string>()
-  Keymap.createLayer(() => ({
-    mode: "global",
-    enabled: !disabled(),
-    commands: [
-      {
-        id: "session.cd",
-        title: "Change working directory",
-        slash: { name: "cd", aliases: ["cwd"], arguments: true },
-        run: async (input) => {
-          if (!input?.trim()) {
-            toast.show({ message: "Directory is required", variant: "error" })
-            return
-          }
-          const sessionID = props.sessionID
-          const session = sessionID ? data.session.get(sessionID) : undefined
-          const sourceProjectID = session?.projectID ?? data.location.info()?.project.id
-          const value = input.trim()
-          const expanded =
-            value === "~" ? paths.home : value.startsWith("~/") ? path.join(paths.home, value.slice(2)) : value
-          const directory = path.resolve(
-            session?.location.directory ?? currentLocation.current?.directory ?? data.location.default().directory,
-            expanded,
-          )
-          if (!sessionID) {
-            setPendingDirectory(directory)
-            const location = await client.api.location.get({ location: { directory } }).catch((error) => {
-              toast.show({ title: "Failed to change directory", message: errorMessage(error), variant: "error" })
-              return undefined
-            })
-            if (!location) {
-              setPendingDirectory(undefined)
-              return
-            }
-            if (sourceProjectID) directoryRecents.touch(sourceProjectID, location.directory)
-            currentLocation.set(location)
-            setPendingDirectory(undefined)
-            return
-          }
-          const error = await client.api.session.move({ sessionID, directory }).then(
-            () => undefined,
-            (error) => error,
-          )
-          if (error) {
-            toast.show({ title: "Failed to change directory", message: errorMessage(error), variant: "error" })
-            return
-          }
-          if (sourceProjectID) directoryRecents.touch(sourceProjectID, directory)
-        },
-      },
-    ],
-  }))
   const [cursorVersion, setCursorVersion] = createSignal(0)
   const connected = useConnected()
 
@@ -641,13 +579,24 @@ export function Prompt(props: PromptProps) {
         },
       },
       {
-        title: "Manage workspaces",
-        desc: "Manage workspaces",
+        title: "Inspect worktrees",
+        desc: "Inspect and clean up leftover Git worktrees",
         name: "worktrees.open",
         category: "Session",
         slash: { name: "worktrees", aliases: ["worktree"] },
-        run: () => {
-          move.open()
+        run: async () => {
+          const projectID =
+            (props.sessionID ? data.session.get(props.sessionID)?.projectID : undefined) ??
+            data.location.info()?.project.id ??
+            (await client.api.location
+              .get({ location: { directory: (currentLocation.ref ?? data.location.default()).directory || paths.cwd } })
+              .then((result) => result.project.id)
+              .catch(() => undefined))
+          if (!projectID) {
+            toast.show({ message: "Unable to determine current project", variant: "error" })
+            return
+          }
+          dialog.replace(() => <DialogWorkspaces projectID={projectID} />)
         },
       },
     ].map(
@@ -1160,7 +1109,6 @@ export function Prompt(props: PromptProps) {
       setStore("prompt", "text", input.plainText)
       syncExtmarksWithPromptParts()
     }
-    if (move.creating()) return false
     if (auto()?.visible) return false
     const trimmed = store.prompt.text.trim()
     if (!trimmed && (!props.sessionID || store.mode === "shell" || delivery === "queue"))
@@ -1260,19 +1208,11 @@ export function Prompt(props: PromptProps) {
     const variant = selection.variant
     let sessionID = props.sessionID
     let session = sessionID ? data.session.get(sessionID) : undefined
-    let finishMoveProgress = false
     // New-session sends wait for creation.
     let newSession: { gate: Promise<unknown>; recover: (error: unknown) => void } | undefined
     if (sessionID == null) {
-      const directory = await move.getDirectory()
-      if (move.pending() && !directory) {
-        restoreEntry()
-        return false
-      }
-      finishMoveProgress = Boolean(move.progress())
       // The location context is where the next session is created: seeded by the home
-      // route (launch cwd, inherited session location, or picked project) and updated
-      // by /cd before a session exists.
+      // route (launch cwd, inherited session location, or picked project).
       const location = currentLocation.ref ?? data.location.default()
 
       // Optimistic create: the data layer mints the ID client-side and admits
@@ -1282,7 +1222,7 @@ export function Prompt(props: PromptProps) {
       const newSessionID = args.takeNewSessionID()
       const created = data.session.create({
         id: newSessionID,
-        location: directory ? { directory } : location,
+        location,
         agent: agent.id,
         model: {
           providerID: selection.providerID,
@@ -1362,7 +1302,6 @@ export function Prompt(props: PromptProps) {
         variant: "warning",
       })
     if (currentMode === "shell") {
-      move.startSubmit()
       const send = () => client.api.session.shell({ sessionID: target, command: inputText })
       void (newSession ? newSession.gate.then(send) : send()).catch((error) =>
         newSession ? newSession.recover(error) : fail("Failed to run shell command", error),
@@ -1387,7 +1326,6 @@ export function Prompt(props: PromptProps) {
         newSession ? newSession.recover(error) : fail("Failed to run command", error),
       )
     } else {
-      move.startSubmit()
       if (!(await attempt("Failed to prepare session", prepareAgent))) return true
       // Revert must settle before optimistic admission: its committed echo
       // splices every local row at or after the boundary, which would include
@@ -1436,7 +1374,6 @@ export function Prompt(props: PromptProps) {
         sessionID,
       })
     }
-    if (finishMoveProgress) move.finishSubmit()
     return true
   }
 
@@ -1677,8 +1614,7 @@ export function Prompt(props: PromptProps) {
     return data.session.get(props.sessionID)?.location
   })
   const locationLabel = createMemo(() => {
-    const pending = pendingDirectory()
-    const location = pending ? { directory: pending } : footerLocation()
+    const location = footerLocation()
     if (!location) return
     const directory = abbreviateHome(location.directory, paths.home)
     const branch = data.location.vcs.info(location)?.branch.current
@@ -1692,7 +1628,6 @@ export function Prompt(props: PromptProps) {
   })
   const locationActions = useWorkingDirectoryActions({
     directory: () => footerLocation()?.directory,
-    onMove: () => void move.open(),
   })
 
   const spinnerDef = createMemo(() => {
@@ -1977,23 +1912,6 @@ export function Prompt(props: PromptProps) {
                       />
                     </box>
                   </Match>
-                  <Match when={move.progress()}>
-                    {(progress) => (
-                      <box paddingLeft={3} height={1} minHeight={0} flexShrink={1}>
-                        <Spinner color={theme.hue.accent[500]}>
-                          {progress()}
-                          <span style={{ fg: theme.text.muted }}>{".".repeat(move.creatingDots())}</span>
-                        </Spinner>
-                      </box>
-                    )}
-                  </Match>
-                  <Match when={move.pendingNew()}>
-                    <box paddingLeft={3} height={1} minHeight={0} flexShrink={1}>
-                      <text fg={theme.hue.accent[500]} wrapMode="none" truncate>
-                        (new worktree)
-                      </text>
-                    </box>
-                  </Match>
                   <Match when={true}>
                     <Show when={style.prompt.status.includes("location") && locationLabelDisplay()} fallback={<text />}>
                       {(location) => (
@@ -2023,30 +1941,6 @@ export function Prompt(props: PromptProps) {
       </box>
       <Autocomplete
         sessionID={props.sessionID}
-        argumentAutocomplete={(command) => (command.id === "session.cd" ? "directory" : undefined)}
-        directoryOptions={(query): AutocompleteOption[] => {
-          if (query !== "") return []
-          const projectID =
-            (props.sessionID ? data.session.get(props.sessionID)?.projectID : undefined) ??
-            data.location.info()?.project.id
-          if (!projectID) return []
-          return directoryRecents.list(projectID).map((item) => {
-            const value = directoryRecentValue(item.directory, paths.home)
-            return {
-              display: value,
-              value,
-              description: "recent",
-              isDirectory: true,
-              path: value,
-              absolute: item.directory,
-              destructive: {
-                id: item.directory,
-                confirm: "Press ctrl+d to confirm",
-                run: () => directoryRecents.remove(projectID, item.directory),
-              },
-            }
-          })
-        }}
         ref={(r) => {
           setAuto(() => r)
         }}

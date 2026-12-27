@@ -34,7 +34,7 @@ Offload a bounded task without touching your current checkout and open a PR clea
    ```text
    @worker add pagination tests for src/api/list.ts and run the test suite
    ```
-2. Open `/worktrees` (<kbd>enter</kbd>) to switch to or inspect the worktree branch in your editor or git viewer.
+2. Open `/worktrees` to inspect the worktree branch and its dirty/merged status (or inspect the branch directly in your editor or git viewer).
 3. Ask the agent to push and open the PR via `gh` or `glab` (or invoke your own shared PR skill synced via `mi skills`). Once merged, Mi cleans up the worktree automatically.
 
 See [Git & worktrees](git-worktrees.md).
