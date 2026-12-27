@@ -211,6 +211,8 @@ export interface DriverHost {
 export interface DriverSession {
   /** The native session, once the harness named it. */
   readonly nativeId: string | undefined
+  /** True when in `plan` mode without native harness plan-mode enforcement (Mi enforces read-only rules). */
+  readonly planFallback?: boolean
   /**
    * Starts a turn, or steers the running one: the harness reads it at its next step, or runs it as the next turn
    * when the turn ended first (reported as `turn.started` with its ID). Mi keeps queued prompts itself.

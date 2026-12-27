@@ -130,7 +130,7 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
   /** `agent`: build, plan, or a custom agent's name. */
   "session.update": async (input: { session: string; title?: string; archived?: boolean; mode?: Mode; agent?: string }) => {
     const { session, archived, title, agent, ...rest } = input
-    core.session(session).update({
+    await core.session(session).update({
       ...rest,
       ...(title ? { title, named: true } : {}),
       ...(archived === undefined ? {} : { archived: archived ? Date.now() : undefined }),

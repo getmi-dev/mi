@@ -14,7 +14,9 @@ import {
   isPermissionNotFoundError,
   isUnauthorizedError,
   type CommandInfo as OpenCodeCommandInfo,
+  type CredentialEntry,
   type FormInfo,
+  type IntegrationInfo,
   type ModelInfo as OpenCodeModelInfo,
   type OpenCodeClient,
   type OpenCodeEvent,
@@ -116,29 +118,69 @@ export class OpenCodeDriver extends BaseDriver<OpenCodeRuntime> {
         pollMs: this.runtime.catalogPollMs ?? CATALOG_POLL_MS,
         timeoutMs: this.runtime.catalogTimeoutMs ?? CATALOG_SETTLE_TIMEOUT_MS,
       })
-      const [providersRes, defaultRes, commandsRes, skillsRes, limitsRes] = await Promise.all([
+      const [providersRes, integrationsRes, credentialsRes, defaultRes, commandsRes, skillsRes, limitsRes] = await Promise.all([
         withTimeout(conn.client.provider.list({ location: { directory } }), DEFAULT_PROBE_TIMEOUT_MS, "Timed out listing providers").catch(() => undefined),
+        withTimeout(conn.client.integration.list({ location: { directory } }), DEFAULT_PROBE_TIMEOUT_MS, "Timed out listing integrations").catch(() => undefined),
+        withTimeout(conn.client.credential.list(), DEFAULT_PROBE_TIMEOUT_MS, "Timed out listing credentials").catch(() => undefined),
         withTimeout(conn.client.model.default({ location: { directory } }), DEFAULT_PROBE_TIMEOUT_MS, "Timed out reading default model").catch(() => undefined),
         withTimeout(conn.client.command.list({ location: { directory } }), DEFAULT_PROBE_TIMEOUT_MS, "Timed out listing commands").catch(() => undefined),
         withTimeout(conn.client.skill.list({ location: { directory } }), DEFAULT_PROBE_TIMEOUT_MS, "Timed out listing skills").catch(() => undefined),
         withTimeout(conn.client.usage.limits({ location: { directory } }), 5_000, "Timed out reading usage limits").catch(() => undefined),
       ])
-      const models = mapModels(rawModels, providersRes?.data ?? [])
-      const defaultRef = defaultRes?.data ? `${defaultRes.data.providerID}/${defaultRes.data.id}` : undefined
-      const defaultModel = defaultRef && models.some((item) => item.id === defaultRef) ? defaultRef : models[0]?.id
+      const providers = providersRes?.data ?? []
+      const models = mapModels(rawModels, providers)
       const commands = mapCommands(commandsRes?.data ?? [], skillsRes?.data ?? [], directory)
       const limits = mapUsageLimits(limitsRes?.data ?? null)
-      const signedIn = models.length > 0
+      const now = Date.now()
+      const unhealthy = findUnhealthyProviders(providers, integrationsRes?.data ?? [], credentialsRes ?? [], now)
+      const defaultRef = defaultRes?.data ? `${defaultRes.data.providerID}/${defaultRes.data.id}` : undefined
+      const defaultRefAvailable = defaultRef && models.some((item) => item.id === defaultRef) ? defaultRef : undefined
+      const defaultProviderId = defaultRefAvailable ? parseOpenCodeModel(defaultRefAvailable)?.providerID : undefined
+      const defaultIssue = defaultProviderId ? unhealthy.get(defaultProviderId) : undefined
+      const healthyModel = models.find((item) => {
+        const providerID = parseOpenCodeModel(item.id)?.providerID
+        return !providerID || !unhealthy.has(providerID)
+      })
+      const allNonRefreshable =
+        models.length > 0 &&
+        !healthyModel &&
+        models.every((item) => {
+          const providerID = parseOpenCodeModel(item.id)?.providerID
+          const issue = providerID ? unhealthy.get(providerID) : undefined
+          return Boolean(issue && !issue.refreshable)
+        })
+      if (models.length === 0 || allNonRefreshable) {
+        return {
+          installed: true,
+          ...(info.version ? { version: info.version } : {}),
+          signedIn: false,
+          models: [],
+          ...(commands.length ? { commands } : {}),
+          ...(limits.length ? { limits } : {}),
+          problem:
+            models.length === 0
+              ? OPENCODE_SIGN_IN
+              : "OpenCode's connected provider credentials have expired or need re-authentication. Run `opencode auth login`.",
+          checkedAt: now,
+        } satisfies HarnessStatus
+      }
+      const defaultModel =
+        defaultRefAvailable && !defaultIssue ? defaultRefAvailable : (healthyModel?.id ?? defaultRefAvailable ?? models[0]?.id)
+      const warning = defaultIssue
+        ? `OpenCode's default provider (${defaultIssue.name}) ${defaultIssue.reason === "needs_auth" ? "needs re-authentication" : "has expired credentials"}${defaultIssue.message ? ` (${defaultIssue.message})` : ""}. ${healthyModel ? "Using a model from another provider, or run" : "Run"} \`opencode auth login\`.`
+        : !healthyModel
+          ? "OpenCode's active provider credentials have expired and may need re-authentication. Run `opencode auth login` if requests fail."
+          : undefined
       return {
         installed: true,
         ...(info.version ? { version: info.version } : {}),
-        signedIn,
+        signedIn: true,
         models,
         ...(defaultModel ? { defaultModel } : {}),
         ...(commands.length ? { commands } : {}),
         ...(limits.length ? { limits } : {}),
-        ...(!signedIn ? { problem: OPENCODE_SIGN_IN } : {}),
-        checkedAt: Date.now(),
+        ...(warning ? { warning } : {}),
+        checkedAt: now,
       } satisfies HarnessStatus
     })
   }
@@ -249,6 +291,11 @@ class OpenCodeSession implements DriverSession {
   private readonly pendingForms = new Map<string, AbortController>()
   private syncedModelKey: string | undefined
   private syncedAgent: Agent | undefined
+  /** True when OpenCode's `plan` agent is disabled/missing; Mi enforces read-only rules on `build`. */
+  private planDisabled = false
+  private planNoticeEmitted = false
+  private planAvailable: boolean | undefined
+  private lastPrompt: { readonly prompt: Prompt; readonly files: ReturnType<typeof promptFiles>; retriedPlanFallback?: boolean } | undefined
 
   constructor(
     private readonly input: StartInput,
@@ -260,6 +307,10 @@ class OpenCodeSession implements DriverSession {
     this.model = input.model
     this.variant = input.variant
     this.agent = input.agent
+  }
+
+  get planFallback(): boolean {
+    return this.agent === "plan" && this.planDisabled
   }
 
   async prompt(prompt: Prompt) {
@@ -277,6 +328,7 @@ class OpenCodeSession implements DriverSession {
     this.interrupting = false
     this.compacting = false
     this.lastMessageId = undefined
+    this.lastPrompt = { prompt, files }
     this.host.emit({ type: "turn.started", promptId: prompt.id })
     try {
       await this.conn.client.session.prompt({
@@ -286,6 +338,10 @@ class OpenCodeSession implements DriverSession {
         ...(files.length ? { files } : {}),
       })
     } catch (error) {
+      if (this.agent === "plan" && this.lastPrompt && !this.lastPrompt.retriedPlanFallback && isPlanAgentMissing(error)) {
+        await this.recoverDisabledPlanPrompt()
+        return
+      }
       this.finishTurn({ outcome: "failed", error: { type: "harness", message: errorMessage(error) } })
     }
   }
@@ -419,17 +475,8 @@ class OpenCodeSession implements DriverSession {
       await this.syncSessionSettings()
     } else {
       let created: SessionInfo
-      try {
-        created = await conn.client.session.create({
-          location: { directory: this.input.directory },
-          agent: this.agent,
-          ...(modelRef ? { model: modelRef } : {}),
-          permissions,
-        })
-        this.syncedAgent = this.agent
-      } catch (error) {
-        if (this.agent !== "plan" || !isAgentNotFoundError(error)) throw error
-        this.host.emit({ type: "notice", level: "warning", text: "OpenCode `plan` agent is disabled; enforcing read-only permissions on `build`." })
+      if (this.agent === "plan" && !(await this.isPlanAgentAvailable(conn))) {
+        this.emitPlanFallbackNotice()
         created = await conn.client.session.create({
           location: { directory: this.input.directory },
           agent: "build",
@@ -437,6 +484,27 @@ class OpenCodeSession implements DriverSession {
           permissions,
         })
         this.syncedAgent = "plan"
+      } else {
+        try {
+          created = await conn.client.session.create({
+            location: { directory: this.input.directory },
+            agent: this.agent,
+            ...(modelRef ? { model: modelRef } : {}),
+            permissions,
+          })
+          this.syncedAgent = this.agent
+        } catch (error) {
+          if (this.agent !== "plan" || !isAgentNotFoundError(error)) throw error
+          this.planAvailable = false
+          this.emitPlanFallbackNotice()
+          created = await conn.client.session.create({
+            location: { directory: this.input.directory },
+            agent: "build",
+            ...(modelRef ? { model: modelRef } : {}),
+            permissions,
+          })
+          this.syncedAgent = "plan"
+        }
       }
       this.nativeId = created.id
       this.syncedModelKey = modelRef ? modelRefKey(modelRef) : created.model ? modelRefKey(created.model) : undefined
@@ -482,19 +550,80 @@ class OpenCodeSession implements DriverSession {
     await client.session.revert.commit({ sessionID })
   }
 
+  private async isPlanAgentAvailable(conn: OpenCodeConnection): Promise<boolean> {
+    if (this.planAvailable !== undefined) return this.planAvailable
+    try {
+      const res = await withTimeout(
+        conn.client.agent.list({ location: { directory: this.input.directory } }),
+        2_000,
+        "Timed out listing OpenCode agents",
+      )
+      if (res.data.length > 0) {
+        this.planAvailable = res.data.some((entry) => entry.id === "plan")
+        return this.planAvailable
+      }
+    } catch {
+      // Endpoint unavailable or older server; let create/switchAgent/prompt fallback handle it.
+    }
+    return true
+  }
+
+  private emitPlanFallbackNotice() {
+    this.planDisabled = true
+    if (this.planNoticeEmitted) return
+    this.planNoticeEmitted = true
+    this.host.emit({ type: "notice", level: "warning", text: "OpenCode `plan` agent is disabled; enforcing read-only permissions on `build`." })
+  }
+
+  private async recoverDisabledPlanPrompt() {
+    const conn = this.conn
+    const sessionID = this.nativeId
+    const pending = this.lastPrompt
+    if (!conn || !sessionID || !pending || pending.retriedPlanFallback || this.closed) return
+    pending.retriedPlanFallback = true
+    this.planAvailable = false
+    this.emitPlanFallbackNotice()
+    try {
+      await conn.client.session.switchAgent({ sessionID, agent: "build" })
+      await conn.client.session.update({ sessionID, permissions: this.sessionPermissions() })
+      this.syncedAgent = "plan"
+      if (this.closed || this.conn !== conn) return
+      await conn.client.session.prompt({
+        sessionID,
+        id: pending.prompt.id,
+        text: pending.prompt.text,
+        ...(pending.files.length ? { files: pending.files } : {}),
+      })
+    } catch (error) {
+      this.finishTurn({ outcome: "failed", error: { type: "harness", message: errorMessage(error) } })
+    }
+  }
+
   private async syncSessionSettings() {
     const conn = this.conn
     const sessionID = this.nativeId
     if (!conn || !sessionID) return
     if (this.syncedAgent !== this.agent) {
-      try {
-        await conn.client.session.switchAgent({ sessionID, agent: this.agent })
-      } catch (error) {
-        if (this.agent === "plan" && isAgentNotFoundError(error)) {
-          this.host.emit({ type: "notice", level: "warning", text: "OpenCode `plan` agent is disabled; enforcing read-only permissions on `build`." })
+      if (this.agent === "plan") {
+        if (!(await this.isPlanAgentAvailable(conn))) {
+          this.emitPlanFallbackNotice()
+          await conn.client.session.switchAgent({ sessionID, agent: "build" }).catch(() => {})
         } else {
-          throw error
+          try {
+            await conn.client.session.switchAgent({ sessionID, agent: "plan" })
+          } catch (error) {
+            if (isAgentNotFoundError(error)) {
+              this.planAvailable = false
+              this.emitPlanFallbackNotice()
+              await conn.client.session.switchAgent({ sessionID, agent: "build" }).catch(() => {})
+            } else {
+              throw error
+            }
+          }
         }
+      } else {
+        this.planDisabled = false
+        await conn.client.session.switchAgent({ sessionID, agent: "build" })
       }
       await conn.client.session.update({ sessionID, permissions: this.sessionPermissions() })
       this.syncedAgent = this.agent
@@ -841,6 +970,10 @@ class OpenCodeSession implements DriverSession {
         })
         return
       case "session.execution.failed":
+        if (this.running && this.agent === "plan" && this.lastPrompt && !this.lastPrompt.retriedPlanFallback && isPlanAgentMissing(event.data.error)) {
+          void this.recoverDisabledPlanPrompt()
+          return
+        }
         this.finishTurn({
           outcome: "failed",
           error: {
@@ -872,6 +1005,7 @@ class OpenCodeSession implements DriverSession {
     this.running = false
     this.interrupting = false
     this.compacting = false
+    this.lastPrompt = undefined
     this.abortPending()
     for (const tool of this.tools.values()) {
       if (tool.started && tool.name !== "question") {
@@ -1059,11 +1193,18 @@ function mergeMcpConfig(existingRaw: string | undefined, servers: ReadonlyArray<
     }
   }
   const existingMcp = isRecord(base.mcp) ? { ...base.mcp } : {}
-  const entries = Object.fromEntries(servers.map((server) => [server.name, openCodeMcpEntry(server)]))
+  const existingServers: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(existingMcp)) {
+    if (key === "servers" || key === "timeout") continue
+    if (isRecord(value)) existingServers[key] = value
+  }
   if (isRecord(existingMcp.servers)) {
-    base.mcp = { ...existingMcp, servers: { ...existingMcp.servers, ...entries } }
-  } else {
-    base.mcp = { ...existingMcp, ...entries }
+    Object.assign(existingServers, existingMcp.servers)
+  }
+  const entries = Object.fromEntries(servers.map((server) => [server.name, openCodeMcpEntry(server)]))
+  base.mcp = {
+    ...(existingMcp.timeout !== undefined ? { timeout: existingMcp.timeout } : {}),
+    servers: { ...existingServers, ...entries },
   }
   return JSON.stringify(base)
 }
@@ -1240,6 +1381,93 @@ async function loadSettledModels(
     if (Date.now() + options.pollMs >= deadline) return latest
     await Bun.sleep(options.pollMs)
   }
+}
+
+interface ProviderAuthIssue {
+  readonly name: string
+  readonly reason: "needs_auth" | "expired"
+  readonly refreshable: boolean
+  readonly message?: string
+}
+
+function findUnhealthyProviders(
+  providers: ReadonlyArray<ProviderInfo>,
+  integrations: ReadonlyArray<IntegrationInfo>,
+  credentials: ReadonlyArray<CredentialEntry>,
+  now: number,
+): Map<string, ProviderAuthIssue> {
+  const issues = new Map<string, ProviderAuthIssue>()
+  const integrationsById = new Map<string, IntegrationInfo>()
+  for (const integration of integrations) integrationsById.set(integration.id, integration)
+  const activeCredByIntegration = new Map<string, CredentialEntry>()
+  for (const cred of credentials) {
+    if (cred.active) activeCredByIntegration.set(cred.integrationID, cred)
+  }
+
+  const check = (providerId: string, providerName: string, integrationId: string) => {
+    const integration = integrationsById.get(integrationId)
+    const connections = integration?.connections ?? []
+    if (connections.some((conn) => conn.type === "env" && !conn.status)) return
+
+    const activeCred = activeCredByIntegration.get(integrationId)
+    if (activeCred) {
+      const matchingConn = connections.find((conn) => conn.type === "credential" && conn.id === activeCred.id)
+      if (matchingConn?.status?.status === "needs_auth") {
+        issues.set(providerId, {
+          name: providerName,
+          reason: "needs_auth",
+          refreshable: false,
+          ...(matchingConn.status.message ? { message: matchingConn.status.message } : {}),
+        })
+        return
+      }
+      if (activeCred.value.type === "oauth" && activeCred.value.expires <= now) {
+        issues.set(providerId, {
+          name: providerName,
+          reason: "expired",
+          refreshable: Boolean(activeCred.value.refresh),
+        })
+        return
+      }
+      return
+    }
+
+    if (connections.length > 0 && connections.every((conn) => conn.status?.status === "needs_auth")) {
+      const msg = connections.find((conn) => conn.status?.message)?.status?.message
+      issues.set(providerId, {
+        name: providerName,
+        reason: "needs_auth",
+        refreshable: false,
+        ...(msg ? { message: msg } : {}),
+      })
+    }
+  }
+
+  const checked = new Set<string>()
+  for (const provider of providers) {
+    checked.add(provider.id)
+    check(provider.id, provider.name || provider.id, provider.integrationID ?? provider.id)
+  }
+  for (const integration of integrations) {
+    if (!checked.has(integration.id)) check(integration.id, integration.name || integration.id, integration.id)
+  }
+  for (const cred of activeCredByIntegration.values()) {
+    if (!checked.has(cred.integrationID) && !issues.has(cred.integrationID)) {
+      check(cred.integrationID, cred.label || cred.integrationID, cred.integrationID)
+    }
+  }
+  return issues
+}
+
+function isPlanAgentMissing(error: unknown): boolean {
+  if (isAgentNotFoundError(error)) return true
+  if (isRecord(error)) {
+    const type = typeof error.type === "string" ? error.type : typeof error._tag === "string" ? error._tag : ""
+    const msg = typeof error.message === "string" ? error.message : ""
+    if (type === "AgentNotFoundError") return true
+    if (/agent\s+(?:not\s+found.*plan|["`']?plan["`']?\s+not\s+found)/i.test(msg)) return true
+  }
+  return /agent\s+(?:not\s+found.*plan|["`']?plan["`']?\s+not\s+found)/i.test(errorMessage(error))
 }
 
 function mapModels(models: ReadonlyArray<OpenCodeModelInfo>, providers: ReadonlyArray<ProviderInfo>): ModelInfo[] {

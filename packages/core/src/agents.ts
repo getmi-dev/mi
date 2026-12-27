@@ -17,7 +17,7 @@
 import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
 import type { Agent } from "./driver"
-import { parseRules, type Rule } from "./permissions"
+import { parseRules, READ_ONLY_INSPECTION_SHELL_RULES, type Rule } from "./permissions"
 
 export interface CustomAgent {
   readonly name: string
@@ -45,19 +45,10 @@ export const BUILT_IN_AGENTS: ReadonlyArray<string> = ["build", "plan"]
 const READ_ONLY_REVIEW_PERMISSIONS: ReadonlyArray<Rule> = [
   { action: "edit", resource: "*", effect: "deny" },
   { action: "shell", resource: "*", effect: "deny" },
-  { action: "shell", resource: "git diff*", effect: "allow" },
-  { action: "shell", resource: "git status*", effect: "allow" },
-  { action: "shell", resource: "git log*", effect: "allow" },
-  { action: "shell", resource: "git show*", effect: "allow" },
+  ...READ_ONLY_INSPECTION_SHELL_RULES,
 ]
 
-const READ_ONLY_SCOUT_PERMISSIONS: ReadonlyArray<Rule> = [
-  ...READ_ONLY_REVIEW_PERMISSIONS,
-  { action: "shell", resource: "rg *", effect: "allow" },
-  { action: "shell", resource: "ls *", effect: "allow" },
-  { action: "shell", resource: "find *", effect: "allow" },
-  { action: "shell", resource: "wc *", effect: "allow" },
-]
+const READ_ONLY_SCOUT_PERMISSIONS: ReadonlyArray<Rule> = [...READ_ONLY_REVIEW_PERMISSIONS]
 
 /** Default subagent presets shipped with Mi; any can be overridden or disabled by the user. */
 export const DEFAULT_AGENTS: ReadonlyArray<CustomAgent> = [

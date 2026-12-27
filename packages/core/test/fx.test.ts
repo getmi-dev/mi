@@ -374,17 +374,20 @@ describe("fx driver", () => {
       { sessionId: "fx-s1", configId: "effort", value: "high" },
     ])
 
-    // Plan agent with no advertised plan mode still enforces ask (never auto).
+    // Plan agent with no advertised plan mode still enforces ask (never auto) and signals planFallback to Mi.
     const planFallback = startFx({ initial: { mode: "auto", includePlan: false }, agent: "plan" })
     await planFallback.session.prompt({ id: "m2", text: "plan", files: [] })
     await settle()
     expect(planFallback.state().mode).toBe("ask")
+    expect(planFallback.session.planFallback).toBe(true)
 
-    // Plan agent when plan IS advertised selects plan.
+    // Plan agent when plan IS advertised selects plan and does not need planFallback.
     const planSupported = startFx({ initial: { mode: "auto", includePlan: true }, agent: "plan" })
     await planSupported.session.prompt({ id: "m3", text: "plan", files: [] })
     await settle()
     expect(planSupported.state().mode).toBe("plan")
+    expect(planSupported.session.planFallback).toBe(false)
+    expect(build.session.planFallback).toBe(false)
   })
 
   test("CLI status probe tolerates a failing/throwing secondary backend and skips models when backend status exits non-zero", async () => {
@@ -591,6 +594,50 @@ describe("fx driver", () => {
 
     expect(events).toContainEqual(expect.objectContaining({ type: "subagent.started", id: "sub1", agent: "fx", prompt: "Check docs" }))
     expect(events).toContainEqual({ type: "subagent.done", id: "sub1", outcome: "succeeded", summary: "Docs look good" })
+  })
+
+  test("filters fx skill discovery warnings out of assistant text and logs them", async () => {
+    const { session, events, logs, lastAgent } = startFx()
+    await session.prompt({ id: "m1", text: "hello", files: [] })
+    await settle()
+    const agent = lastAgent()
+    await agent.update({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "skill discovery warning: failed to parse /tmp/bad/SKILL.md\n" },
+    })
+    await agent.update({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "skill discovery warning: duplicate skill name\nHello from fx." },
+    })
+    await agent.update({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: " Everything works." },
+    })
+    agent.finish()
+    await settle()
+
+    const deltas = events.filter((e) => e.type === "text.delta").map((e) => e.delta).join("")
+    const done = events.find((e) => e.type === "text.done")
+    expect(deltas).toBe("Hello from fx. Everything works.")
+    expect(done).toMatchObject({ type: "text.done", text: "Hello from fx. Everything works." })
+    expect(logs.filter((entry) => entry.message === "fx skill discovery warning")).toHaveLength(2)
+  })
+
+  test("listNative returns [] cleanly when ACP session/list fails with Authentication required", async () => {
+    const acp = makeAcpRuntime(
+      () =>
+        new ScriptedAcpAgent({
+          name: "fx",
+          version: "0.0.21",
+          onRequest: (method) => {
+            if (method === "session/list") throw new RequestError(-32000, "Authentication required")
+            return undefined
+          },
+        }),
+      "/bin/fx",
+    )
+    const driver = new FxDriver(acp.runtime)
+    expect(await driver.listNative({ directory: "/p", limit: 10 })).toEqual([])
   })
 
   test("parsers handle plain status text and legacy model JSON without efforts", () => {

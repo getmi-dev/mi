@@ -6,7 +6,9 @@ import os from "node:os"
 import path from "node:path"
 import type { SessionMessageAssistant } from "@opencode/client"
 import { Core, type HostEvent } from "../src/core"
+import { FxDriver } from "../src/drivers/fx"
 import { parsePatch } from "../src/patch"
+import { makeAcpRuntime, ScriptedAcpAgent } from "./driver-testkit"
 import { FakeDriver, settle } from "./fake-driver"
 import { waitUntil } from "./fixture"
 
@@ -386,7 +388,7 @@ describe("harnesses that can't rewind", () => {
     fake.last.host.emit({ type: "title", title: "Parser fix" })
     await settle()
     expect(core.view(id).info.title).toBe("Parser fix")
-    core.session(id).update({ title: "Mine", named: true })
+    await core.session(id).update({ title: "Mine", named: true })
     fake.last.host.emit({ type: "title", title: "Other" })
     await settle()
     expect(core.view(id).info.title).toBe("Mine")
@@ -962,6 +964,178 @@ describe("reliability and diffs", () => {
       expect(other.sessions).toHaveLength(0)
     } finally {
       await evictCore.close()
+    }
+  })
+
+  test("session.update({ agent }) awaits driver.session.configure() before resolving or starting the next prompt", async () => {
+    const { id } = create()
+    await prompt(id, "msg_1", "start in plan")
+    const driver = fake.last
+    driver.host.emit({ type: "turn.completed", outcome: "succeeded" })
+    await settle()
+
+    let releaseConfigure!: () => void
+    const configureGate = new Promise<void>((resolve) => {
+      releaseConfigure = resolve
+    })
+    const eventsOrder: string[] = []
+    driver.configure = async (input) => {
+      eventsOrder.push(`configure:start:${input.agent}`)
+      await configureGate
+      eventsOrder.push(`configure:done:${input.agent}`)
+    }
+    const origPrompt = driver.prompt.bind(driver)
+    driver.prompt = async (p) => {
+      eventsOrder.push(`prompt:${p.id}`)
+      return origPrompt(p)
+    }
+
+    let updateResolved = false
+    const updatePromise = core.session(id).update({ agent: "build" }).then(() => {
+      updateResolved = true
+    })
+    await settle(10)
+    expect(updateResolved).toBe(false)
+    expect(eventsOrder).toEqual(["configure:start:build"])
+
+    // A prompt queued concurrently must wait for configure() to finish before running.
+    const promptPromise = prompt(id, "msg_2", "build now")
+    await settle(10)
+    expect(eventsOrder).toEqual(["configure:start:build"])
+
+    releaseConfigure()
+    await Promise.all([updatePromise, promptPromise])
+    expect(updateResolved).toBe(true)
+    expect(eventsOrder).toEqual(["configure:start:build", "configure:done:build", "prompt:msg_2"])
+  })
+
+  test("plan mode on fx (no native plan mode) enforces read-only permissions even in full-access", async () => {
+    const fxAcp = makeAcpRuntime(
+      () =>
+        new ScriptedAcpAgent({
+          name: "fx",
+          version: "0.0.21",
+          sessionId: "fx-plan",
+          sessionState: () => ({
+            configOptions: [
+              {
+                id: "mode",
+                name: "Mode",
+                category: "mode",
+                type: "select",
+                currentValue: "ask",
+                options: [
+                  { value: "auto", name: "Auto" },
+                  { value: "ask", name: "Ask" },
+                ],
+              },
+            ],
+          }),
+          onSetConfigOption: () => ({
+            configOptions: [
+              {
+                id: "mode",
+                name: "Mode",
+                category: "mode",
+                type: "select",
+                currentValue: "ask",
+                options: [
+                  { value: "auto", name: "Auto" },
+                  { value: "ask", name: "Ask" },
+                ],
+              },
+            ],
+          }),
+        }),
+      "/bin/fx",
+    )
+    const fxDriver = new FxDriver(fxAcp.runtime)
+    const fxCore = new Core({ dataDir: root, configFile: path.join(root, "fx-config.json"), log: () => {}, drivers: [fxDriver], flushMs: 0 })
+    writeFileSync(path.join(root, "fx-config.json"), JSON.stringify({ permissions: { read: { "*.env": "deny" } } }))
+    try {
+      const { id } = fxCore.create({ directory: project, harness: "fx", model: "default", agent: "plan", mode: "full-access" })
+      await fxCore.prompt(id, { id: "m1", text: "plan only", files: [], delivery: "steer" })
+      await settle()
+      const agent = fxAcp.lastAgent()
+
+      const askTool = (toolCallId: string, kind: "edit" | "execute" | "read", rawInput: Record<string, unknown>) =>
+        agent.ask({
+          toolCall: { toolCallId, title: kind === "execute" ? "shell" : kind, kind, rawInput },
+          options: [
+            { optionId: "once", name: "Allow once", kind: "allow_once" },
+            { optionId: "reject", name: "Reject once", kind: "reject_once" },
+          ],
+        })
+
+      // Edits, mutating shell commands, redirections, and denied .env reads are rejected even in full-access.
+      expect(await askTool("t1", "edit", { path: "src/app.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "reject" } })
+      expect(await askTool("t2", "execute", { command: "rm -rf dist" })).toEqual({ outcome: { outcome: "selected", optionId: "reject" } })
+      expect(await askTool("t3", "execute", { command: "touch foo.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "reject" } })
+      expect(await askTool("t4", "execute", { command: "cat src/app.ts > out.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "reject" } })
+      expect(await askTool("t5", "execute", { command: "cat .env" })).toEqual({ outcome: { outcome: "selected", optionId: "reject" } })
+
+      // Host mutating git/PR actions are also denied in plan mode.
+      await expect(fxCore.session(id).authorize("git.commit", ["main"])).rejects.toThrow("Blocked by Mi permission rule")
+      await expect(fxCore.session(id).authorize("git.push", ["main"])).rejects.toThrow("Blocked by Mi permission rule")
+      await expect(fxCore.session(id).authorize("git.worktree", ["feat/x"])).rejects.toThrow("Blocked by Mi permission rule")
+      await expect(fxCore.session(id).authorize("pr.create", ["main"])).rejects.toThrow("Blocked by Mi permission rule")
+      await expect(fxCore.session(id).authorize("pr.comment", ["1"])).rejects.toThrow("Blocked by Mi permission rule")
+
+      // Read-only file/git inspection remains allowed.
+      expect(await askTool("t6", "read", { path: "src/app.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })
+      expect(await askTool("t7", "execute", { command: "git diff" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })
+      expect(await askTool("t8", "execute", { command: "cat src/app.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })
+
+      // Switching back to build restores full-access edits and shell commands.
+      agent.finish()
+      await settle()
+      await fxCore.setAgent(id, "build")
+      await fxCore.prompt(id, { id: "m2", text: "build now", files: [], delivery: "steer" })
+      await settle()
+      expect(await askTool("t9", "edit", { path: "src/app.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })
+      expect(await askTool("t10", "execute", { command: "touch foo.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })
+    } finally {
+      await fxCore.close()
+    }
+  })
+
+  test("nativeSessions skips signed-out harnesses and suppresses expected authentication error logs", async () => {
+    const logs: Array<{ message: string; extra?: unknown }> = []
+    const signedOut = new FakeDriver("signedout", "SignedOut")
+    let signedOutListed = 0
+    signedOut.status = async () => ({ installed: true, signedIn: false, models: [], checkedAt: Date.now() })
+    signedOut.listNative = async () => {
+      signedOutListed++
+      return []
+    }
+
+    const authFail = new FakeDriver("authfail", "AuthFail")
+    authFail.listNative = async () => {
+      throw new Error("Authentication required")
+    }
+
+    const realFail = new FakeDriver("realfail", "RealFail")
+    realFail.listNative = async () => {
+      throw new Error("disk I/O failure")
+    }
+
+    const listCore = new Core({
+      dataDir: root,
+      configFile: path.join(root, "config.json"),
+      log: (message, extra) => logs.push({ message, extra }),
+      drivers: [signedOut, authFail, realFail],
+      flushMs: 0,
+    })
+    try {
+      await listCore.checkHarness("signedout")
+      const listed = await listCore.nativeSessions({ directory: project })
+      expect(listed).toEqual([])
+      expect(signedOutListed).toBe(0)
+      expect(logs.filter((entry) => entry.message === "listing a harness's sessions failed")).toEqual([
+        { message: "listing a harness's sessions failed", extra: { harness: "realfail", error: "Error: disk I/O failure" } },
+      ])
+    } finally {
+      await listCore.close()
     }
   })
 })

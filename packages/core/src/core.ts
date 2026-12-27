@@ -810,8 +810,12 @@ export class Core {
     const known = new Set(this.store.sessions().flatMap((record) => record.natives.map((native) => `${native.harness}:${native.id}`)))
     const lists = await Promise.all(
       [...this.drivers.values()].map(async (driver) => {
+        const status = this.statuses[driver.id]
+        if (status && (!status.installed || status.signedIn === false)) return []
         const found = await driver.listNative?.({ ...(input.directory ? { directory: input.directory } : {}), limit }).catch((error: unknown) => {
-          this.options.log("listing a harness's sessions failed", { harness: driver.id, error: String(error) })
+          if (!isExpectedAuthError(error)) {
+            this.options.log("listing a harness's sessions failed", { harness: driver.id, error: String(error) })
+          }
           return []
         })
         return (found ?? []).map((session) => ({ ...session, harness: driver.id, harnessName: driver.name }))
@@ -891,7 +895,7 @@ export class Core {
   /** Primary workflow mode (`build` or `plan`); preserves any active `customAgent` preset. */
   async setAgent(id: string, name: string) {
     if (!BUILT_IN_AGENTS.includes(name)) throw new NotFound("AgentNotFoundError", `Primary mode must be build or plan (got "${name}"); start a new session or delegate with @${name}`)
-    this.session(id).update({ agent: name })
+    await this.session(id).update({ agent: name })
   }
 
   private async startAgent(record: SessionRecord, name: string, _harness: string): Promise<StartAgent | undefined> {
@@ -2292,6 +2296,12 @@ function pickModel(used: string | undefined, status: HarnessStatus) {
   if (exact) return exact.id
   const named = status.models.filter((model) => model.id !== "default" && used.toLowerCase().includes(model.id.toLowerCase().replace(/\[.*\]$/, "")))
   return named.sort((a, b) => b.id.length - a.id.length)[0]?.id ?? fallback
+}
+
+function isExpectedAuthError(error: unknown): boolean {
+  if ((error as { code?: number })?.code === -32000) return true
+  const msg = error instanceof Error ? error.message : String(error)
+  return /authentication required|not (?:logged|signed) in|unauthenticated|unauthorized/i.test(msg)
 }
 
 function readJson<T>(file: string): T | undefined {

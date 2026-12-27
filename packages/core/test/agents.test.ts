@@ -6,6 +6,8 @@ import os from "node:os"
 import path from "node:path"
 import { DEFAULT_AGENTS, loadAgents, parseAgent, parseSubagentsConfig } from "../src/agents"
 import { Core } from "../src/core"
+import { judge, policyFor } from "../src/permissions"
+import { subjectFor } from "../src/subject"
 import { FakeDriver } from "./fake-driver"
 import { waitUntil } from "./fixture"
 
@@ -107,6 +109,45 @@ describe("subagent preset files", () => {
       ["writer", "writes", "user"],
     ])
     expect(warnings).toEqual([expect.stringContaining("broken.md skipped")])
+  })
+
+  test("built-in @reviewer and @scout allow read-only file inspection shell commands while denying edits, mutations, and denied .env reads", () => {
+    for (const presetName of ["reviewer", "scout"] as const) {
+      const preset = DEFAULT_AGENTS.find((a) => a.name === presetName)!
+      const policy = policyFor({
+        mode: "full-access",
+        user: [{ action: "read", resource: "*.env", effect: "deny" }],
+        agent: preset.permissions,
+      })
+
+      const check = (tool: string, input: Record<string, unknown>) => judge(policy, subjectFor(tool, input, "/repo")).effect
+
+      // Read-only file & git inspection commands (needed by Codex, which reads files via bash) are allowed.
+      expect(check("bash", { command: "nl -ba src/math.ts" })).toBe("allow")
+      expect(check("bash", { command: "cat src/math.ts" })).toBe("allow")
+      expect(check("bash", { command: "head -n 20 src/math.ts" })).toBe("allow")
+      expect(check("bash", { command: "tail -n 20 src/math.ts" })).toBe("allow")
+      expect(check("bash", { command: "sed -n '1,10p' src/math.ts" })).toBe("allow")
+      expect(check("bash", { command: "rg foo src/" })).toBe("allow")
+      expect(check("bash", { command: "ls -la src" })).toBe("allow")
+      expect(check("bash", { command: "find src -name '*.ts'" })).toBe("allow")
+      expect(check("bash", { command: "wc -l src/math.ts" })).toBe("allow")
+      expect(check("bash", { command: "pwd" })).toBe("allow")
+      expect(check("bash", { command: "git diff HEAD~1" })).toBe("allow")
+      expect(check("bash", { command: "git ls-files | head -40" })).toBe("allow")
+      expect(check("bash", { command: "git status --short --branch; git diff HEAD -- src/math.ts; nl -ba src/math.ts; git ls-files | head -40" })).toBe("allow")
+      expect(check("bash", { command: "git rev-parse --show-toplevel" })).toBe("allow")
+      expect(check("bash", { command: "git grep average src/" })).toBe("allow")
+      expect(check("bash", { command: "git blame src/math.ts" })).toBe("allow")
+
+      // Edits, mutating shell commands, redirections, in-place sed, and denied .env reads remain denied.
+      expect(check("edit", { path: "src/math.ts" })).toBe("deny")
+      expect(check("bash", { command: "rm -rf dist" })).toBe("deny")
+      expect(check("bash", { command: "touch new.ts" })).toBe("deny")
+      expect(check("bash", { command: "sed -i 's/a/b/' src/math.ts" })).toBe("deny")
+      expect(check("bash", { command: "cat src/math.ts > copy.ts" })).toBe("deny")
+      expect(check("bash", { command: "cat .env" })).toBe("deny")
+    }
   })
 })
 

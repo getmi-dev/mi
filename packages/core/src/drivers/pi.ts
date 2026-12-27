@@ -48,6 +48,7 @@ const CLEAR_QUEUE_TIMEOUT_MS = 2_000
 const MAX_LIVE_OUTPUT = 64 * 1024
 const SUMMARY_CHUNK_BYTES = 64 * 1024
 const READ_ONLY_TOOLS = "read,grep,find,ls"
+const BUILD_TOOLS = "+read,+bash,+edit,+write"
 
 const PI_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const
 type PiThinkingLevel = (typeof PI_THINKING_LEVELS)[number]
@@ -729,7 +730,9 @@ class PiSession implements DriverSession {
     if (this.runtime.sessionDir) args.push("--session-dir", this.runtime.sessionDir)
     const gate = this.runtime.gateExtension === false ? undefined : (this.runtime.gateExtension ?? ensurePiGateExtension())
     if (gate) args.push("-e", gate)
-    if (this.agent === "plan") args.push("--tools", READ_ONLY_TOOLS)
+    // Explicitly pass --tools in both modes so resuming after a plan turn always restores read/bash/edit/write
+    // without dropping Mi's bridged extension tools or user extensions (+name adds to Pi's defaults).
+    args.push("--tools", this.agent === "plan" ? READ_ONLY_TOOLS : BUILD_TOOLS)
     // Only inject a system prompt when a subagent preset specifies one — never for normal build/plan.
     if (this.input.customAgent?.prompt.trim()) {
       args.push("--append-system-prompt", this.input.customAgent.prompt)

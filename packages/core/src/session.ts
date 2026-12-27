@@ -20,7 +20,18 @@ import type { Attachment, CommandInfo, Driver, DriverEvent, DriverHost, DriverSe
 import { countEntries, renderHandoff, transcriptMessages } from "./handoff"
 import { newId } from "./ids"
 import type { McpServer } from "./mcp"
-import { blockedMessage, describe, evaluate, judge, policyFor, type ResolvedSandbox, type Rule } from "./permissions"
+import {
+  blockedMessage,
+  describe,
+  evaluate,
+  judge,
+  PLAN_MUTATION_PERMISSIONS,
+  PLAN_READ_ONLY_PERMISSIONS,
+  policyFor,
+  type Policy,
+  type ResolvedSandbox,
+  type Rule,
+} from "./permissions"
 import type { NativeRef, SessionRecord, StatsEvent, Store, TurnRecord } from "./store"
 import { subjectFor, type Subject } from "./subject"
 import { ZERO_TOKENS, type SessionView } from "./view"
@@ -228,6 +239,8 @@ export class LiveSession {
   private evicting = false
   /** Serializes driver close operations so a fresh driver never races with a closing one. */
   private closing: Promise<void> = Promise.resolve()
+  /** Serializes driver configure() updates so prompts never race with mode/agent toggles. */
+  private configuring: Promise<void> = Promise.resolve()
   /** The user stopped the session: queued prompts wait until they send the next one. */
   private halted = false
   /** Writing the last turn's changed files; undo, diff and fork wait for it. */
@@ -384,7 +397,7 @@ export class LiveSession {
    * `customAgent` undefined clears it. A harness session keeps the custom agent it started with: picking another
    * starts a fresh one at the next turn (`ensureDriver`).
    */
-  update(change: Partial<Pick<SessionRecord, "title" | "named" | "archived" | "mode" | "agent" | "customAgent">>) {
+  async update(change: Partial<Pick<SessionRecord, "title" | "named" | "archived" | "mode" | "agent" | "customAgent">>) {
     Object.assign(this.record, change)
     if (change.named) {
       clearTimeout(this.titleTimer)
@@ -392,17 +405,24 @@ export class LiveSession {
     }
     if ("archived" in change && change.archived === undefined) delete this.record.archived
     if ("customAgent" in change && change.customAgent === undefined) delete this.record.customAgent
-    if (change.agent) void this.driver?.session.configure({ agent: change.agent === "plan" ? "plan" : "build" }).catch(() => {})
-    if (change.mode) {
-      const access = change.mode === "full-access" ? "full" : "project"
-      void (async () => {
-        const sandbox = await this.deps.sandbox?.(access)
-        await this.driver?.session.configure({ access, ...(sandbox ? { sandbox } : {}) })
-      })().catch(() => {})
-    }
-    if (change.mode) this.reconsider()
     this.save(true)
     this.changed()
+    if (change.agent || change.mode) {
+      const run = this.configuring.then(async () => {
+        const config: { agent?: "plan" | "build"; access?: "full" | "project"; sandbox?: ResolvedSandbox } = {}
+        if (change.agent) config.agent = change.agent === "plan" ? "plan" : "build"
+        if (change.mode) {
+          const access = change.mode === "full-access" ? "full" : "project"
+          config.access = access
+          const sandbox = await this.deps.sandbox?.(access)
+          if (sandbox) config.sandbox = sandbox
+        }
+        await this.driver?.session.configure(config).catch(() => {})
+        this.reconsider()
+      })
+      this.configuring = run.catch(() => {})
+      await run
+    }
   }
 
   /** The model for the next prompt. Another harness takes over at the next prompt, with the transcript handed to it. */
@@ -708,6 +728,7 @@ export class LiveSession {
   }
 
   private async startTurn(input: PromptInput, kind: "user" | "compact") {
+    await this.configuring
     const { session: driver, fresh } = await this.ensureDriver()
     // Only a harness session that starts now can have missed something; an open one saw every turn since.
     const handoff = kind === "user" && fresh ? this.handoff() : undefined
@@ -1696,19 +1717,31 @@ export class LiveSession {
     if (!answer.allow) throw new Error(answer.message ?? `The user declined ${action}`)
   }
 
-  /** Returns a block message if Mi's permission rules explicitly deny `action` for `resources`, else undefined. */
-  async checkDeny(action: string, resources: ReadonlyArray<string>): Promise<string | undefined> {
+  /** Effective permission policy for this session, including plan-mode tightening when active. */
+  private async policy(): Promise<Policy> {
     const { record } = this
     const rules = await this.deps.rules(record.directory)
     const agentRules = record.customAgent ? (await this.deps.customAgent?.(record.customAgent, record.harness))?.permissions : undefined
-    const policy = policyFor({
+    const planRules =
+      record.agent === "plan"
+        ? this.driver?.session.planFallback
+          ? PLAN_READ_ONLY_PERMISSIONS
+          : PLAN_MUTATION_PERMISSIONS
+        : undefined
+    return policyFor({
       mode: record.mode,
       user: rules.user,
       project: rules.project,
       projectLocal: rules.projectLocal,
+      ...(planRules ? { plan: planRules } : {}),
       agent: agentRules,
       approved: record.approved,
     })
+  }
+
+  /** Returns a block message if Mi's permission rules explicitly deny `action` for `resources`, else undefined. */
+  async checkDeny(action: string, resources: ReadonlyArray<string>): Promise<string | undefined> {
+    const policy = await this.policy()
     const subject = { action, resources, external: [], save: [], metadata: { resources } }
     const result = judge(policy, subject)
     if (result.effect === "deny") {
@@ -1720,17 +1753,7 @@ export class LiveSession {
   }
 
   private async check(subject: Subject, signal: AbortSignal, callId?: string, startedTurn = this.turn): Promise<PermissionAnswer> {
-    const { record } = this
-    const rules = await this.deps.rules(record.directory)
-    const agentRules = record.customAgent ? (await this.deps.customAgent?.(record.customAgent, record.harness))?.permissions : undefined
-    const policy = policyFor({
-      mode: record.mode,
-      user: rules.user,
-      project: rules.project,
-      projectLocal: rules.projectLocal,
-      agent: agentRules,
-      approved: record.approved,
-    })
+    const policy = await this.policy()
     const result = judge(policy, subject)
     const rule = result.rule ? describe(result.rule) : undefined
     this.deps.log("permission", { session: this.id, action: subject.action, resources: subject.resources, effect: result.effect, rule })
@@ -1807,21 +1830,12 @@ export class LiveSession {
     return true
   }
 
-  /** Settles open requests the rules now decide (after "Allow always" or a mode change). */
+  /** Settles open requests the rules now decide (after "Allow always" or a mode/agent change). */
   private reconsider() {
     void (async () => {
       if (this.disposed || this.permissions.size === 0) return
-      const rules = await this.deps.rules(this.record.directory)
-      const agentRules = this.record.customAgent ? (await this.deps.customAgent?.(this.record.customAgent, this.record.harness))?.permissions : undefined
+      const policy = await this.policy()
       if (this.disposed) return
-      const policy = policyFor({
-        mode: this.record.mode,
-        user: rules.user,
-        project: rules.project,
-        projectLocal: rules.projectLocal,
-        agent: agentRules,
-        approved: this.record.approved,
-      })
       for (const [id, pending] of [...this.permissions]) {
         const result = judge(policy, pending.subject)
         if (result.effect === "allow") {

@@ -77,6 +77,52 @@ const READS: Ruleset = [
   { action: "read", resource: "*.env.example", effect: "allow" },
 ]
 
+/**
+ * Read-only file and repository inspection shell commands allowed in read-only presets and plan-mode fallback.
+ * File-reading commands (`cat`, `head`, `tail`, `nl`, `wc`) still undergo `read` / `external_directory` checks via
+ * `subjectFor`, and output redirections / in-place flags still undergo `edit` checks.
+ */
+export const READ_ONLY_INSPECTION_SHELL_RULES: Ruleset = [
+  { action: "shell", resource: "git diff*", effect: "allow" },
+  { action: "shell", resource: "git status*", effect: "allow" },
+  { action: "shell", resource: "git log*", effect: "allow" },
+  { action: "shell", resource: "git show*", effect: "allow" },
+  { action: "shell", resource: "git ls-files*", effect: "allow" },
+  { action: "shell", resource: "git rev-parse*", effect: "allow" },
+  { action: "shell", resource: "git grep*", effect: "allow" },
+  { action: "shell", resource: "git blame*", effect: "allow" },
+  { action: "shell", resource: "cat *", effect: "allow" },
+  { action: "shell", resource: "head *", effect: "allow" },
+  { action: "shell", resource: "tail *", effect: "allow" },
+  { action: "shell", resource: "nl *", effect: "allow" },
+  { action: "shell", resource: "sed -n *", effect: "allow" },
+  { action: "shell", resource: "rg *", effect: "allow" },
+  { action: "shell", resource: "ls *", effect: "allow" },
+  { action: "shell", resource: "find *", effect: "allow" },
+  { action: "shell", resource: "wc *", effect: "allow" },
+  { action: "shell", resource: "pwd *", effect: "allow" },
+]
+
+/** Host-level mutating actions always denied in plan mode, even in full-access. */
+export const PLAN_MUTATION_PERMISSIONS: Ruleset = [
+  { action: "git.commit", resource: "*", effect: "deny" },
+  { action: "git.push", resource: "*", effect: "deny" },
+  { action: "git.worktree", resource: "*", effect: "deny" },
+  { action: "pr.create", resource: "*", effect: "deny" },
+  { action: "pr.comment", resource: "*", effect: "deny" },
+  { action: "secrets.write_env", resource: "*", effect: "deny" },
+  { action: "secrets.exec", resource: "*", effect: "deny" },
+  { action: "sudo", resource: "*", effect: "deny" },
+]
+
+/** Full read-only floor enforced when plan mode runs on a driver without native plan-mode enforcement. */
+export const PLAN_READ_ONLY_PERMISSIONS: Ruleset = [
+  { action: "edit", resource: "*", effect: "deny" },
+  { action: "shell", resource: "*", effect: "deny" },
+  ...READ_ONLY_INSPECTION_SHELL_RULES,
+  ...PLAN_MUTATION_PERMISSIONS,
+]
+
 /** The built-in rules of each mode, which every configured rule comes after. */
 export const MODE_RULES: Record<Mode, Ruleset> = {
   ask: READS,
@@ -114,6 +160,8 @@ export interface Policy {
   readonly rules: Ruleset
   /** User rules whose effective `deny` can never be loosened by project or agent rules. */
   readonly user?: Ruleset
+  /** Plan-mode tightening rules: can tighten (`deny` or `ask`) the session policy, never loosen it. */
+  readonly plan?: Ruleset
   /** Agent preset rules: can tighten (`deny` or `ask`) the session policy, never loosen it. */
   readonly agent?: Ruleset
   /** Rules the user approved for the session; they settle requests the rules leave at ask. */
@@ -131,19 +179,22 @@ function matchLast(rules: Ruleset, action: string, resource: string, platform?: 
   return rules.findLast((rule) => matches(action, rule.action) && matches(resource, rule.resource, ignoreCase))
 }
 
-/** One resource. User `deny` always wins; agent preset rules can only tighten (`deny`/`ask`), never loosen. */
+/** One resource. User `deny` always wins; plan and agent rules can only tighten (`deny`/`ask`), never loosen. */
 export function evaluate(policy: Policy, action: string, resource: string, platform?: string): Evaluation {
   if (policy.user?.length) {
     const userRule = matchLast(policy.user, action, resource, platform)
     if (userRule?.effect === "deny") return { effect: "deny", rule: userRule }
   }
+  const planRule = policy.plan?.length ? matchLast(policy.plan, action, resource, platform) : undefined
+  if (planRule?.effect === "deny") return { effect: "deny", rule: planRule }
   const agentRule = policy.agent?.length ? matchLast(policy.agent, action, resource, platform) : undefined
   if (agentRule?.effect === "deny") return { effect: "deny", rule: agentRule }
   const rule = matchLast(policy.rules, action, resource, platform)
   const base: Evaluation =
     rule && rule.effect !== "ask" ? { effect: rule.effect, rule } : { effect: "ask", ...(rule ? { rule } : {}) }
   if (base.effect === "deny") return base
-  const tightened: Evaluation = agentRule?.effect === "ask" ? { effect: "ask", rule: agentRule } : base
+  const askRule = planRule?.effect === "ask" ? planRule : agentRule?.effect === "ask" ? agentRule : undefined
+  const tightened: Evaluation = askRule ? { effect: "ask", rule: askRule } : base
   if (tightened.effect === "allow") return tightened
   const approved = policy.approved ? matchLast(policy.approved, action, resource, platform) : undefined
   if (approved) return { effect: approved.effect, rule: approved }
@@ -222,12 +273,13 @@ export function parseRules(value: unknown): { rules: Rule[]; invalid: number } {
   return { rules: [], invalid: 1 }
 }
 
-/** The policy of a session: mode, user, shared project, local project, and agent preset rules. */
+/** The policy of a session: mode, user, shared project, local project, plan, and agent preset rules. */
 export const policyFor = (input: {
   mode: Mode
   user?: Ruleset
   project?: Ruleset
   projectLocal?: Ruleset
+  plan?: Ruleset
   agent?: Ruleset
   approved?: Ruleset
 }): Policy => ({
@@ -238,6 +290,7 @@ export const policyFor = (input: {
     ...(input.projectLocal ?? []),
   ],
   ...(input.user?.length ? { user: input.user } : {}),
+  ...(input.plan?.length ? { plan: input.plan } : {}),
   ...(input.agent?.length ? { agent: input.agent } : {}),
   ...(input.approved?.length ? { approved: input.approved } : {}),
 })
@@ -265,7 +318,7 @@ export function judge(policy: Policy, subject: Subject, platform?: string): Eval
       subject.action === "shell" ? ["shell", "read", "edit", "external_directory"] : [subject.action]
     const anyDeny = (rules: Ruleset | undefined) =>
       Boolean(rules && actions.some((act) => hasDeny(rules, act)))
-    if (anyDeny(policy.rules) || anyDeny(policy.user) || anyDeny(policy.agent)) {
+    if (anyDeny(policy.rules) || anyDeny(policy.user) || anyDeny(policy.plan) || anyDeny(policy.agent)) {
       return { effect: "ask", reason: subject.unverifiable }
     }
   }
