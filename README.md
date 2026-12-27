@@ -36,7 +36,7 @@ Mi drives each vendor's official coding harness directly on your machine, so eve
 
 ### One workspace for every harness
 
-Manage sessions from the collapsible left sidebar with live context meters, modified files, subagents, and PR status. Delegate work across harnesses in plain words—like having Claude Code ask Codex to review a diff, then apply the fix inline.
+Track live context meters, todos, modified files, and subagents in the optional session inspector (dockable left, right, top, bottom, or hidden inside terminal multiplexers via `sidebar.inspector`). Delegate work across harnesses in plain words—like having Claude Code ask Codex to review a diff, then apply the fix inline.
 
 <p align="center">
   <img src="assets/readme/working.png" alt="Mi working session showing the left sidebar, a Codex subagent review, inline syntax-highlighted edit diff, and prompt composer" width="100%" />
@@ -106,7 +106,7 @@ Mi supports **10 built-in harnesses** plus **any custom ACP CLI**. Sign in with 
 - **Inline diffs & rich media:** Syntax-highlighted inline edit diffs in the transcript (split or unified), plus inline image thumbnails and a fullscreen terminal image viewer.
 - **Agents, subagents & handoff:** Use built-in presets (`reviewer`, `scout`, `worker`) or Markdown presets in `~/.config/mi/agents/` and `.mi/agents/` with optional harness, model, effort, worktree, and permission settings — start them as interactive main sessions (`/agents`, `mi --agent <name>`) or delegate them as isolated subagents (`@name`).
 - **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code, Codex, and Muse Code.
-- **Git, PRs & worktrees built in:** Ask in plain words to commit, branch, work in a worktree, open a PR, or reply to review comments—or run `/commit`, `/pr`, and `/worktrees` directly. Open GitHub PRs (`#42`) show next to the branch in the footer.
+- **Git worktrees built in:** Create, switch, move sessions across, and auto-clean tracked Git worktrees with `/worktrees` or in plain words—and run isolated subagents in their own worktrees (`@worker`).
 - **Shared MCP servers:** Configure an MCP server once under `mcp` in `config.json` to share it across harnesses.
 - **Built-in skills & hash-pinned plugins:** Sync shared skills and built-in workflows (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`) across harnesses via `/skills` and `mi skills` to handle Git/PR flows, 1Password secrets, and workflow audits; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
 
@@ -149,7 +149,7 @@ Full guides and reference live at **[getmi.dev](https://getmi.dev)** (and in [`d
 | Topic | Guide |
 |---|---|
 | Install & workflows | [Getting started](docs/pages/getting-started.md) · [Examples](docs/pages/examples.md) · [Harnesses](docs/pages/harnesses.md) |
-| Workspace & UI | [Interface & sidebar](docs/pages/interface.md) · [Diffs & media](docs/pages/diffs-media.md) |
+| Workspace & UI | [Interface & inspector](docs/pages/interface.md) · [Diffs & media](docs/pages/diffs-media.md) |
 | Workflows | [Sessions](docs/pages/sessions.md) · [Agents & Subagents](docs/pages/agents.md) · [Git & worktrees](docs/pages/git-worktrees.md) |
 | Safety & extensions | [Permissions](docs/pages/permissions.md) · [MCP](docs/pages/mcp.md) · [Plugins](docs/pages/plugins.md) |
 | Customization | [Configuration](docs/pages/configuration.md) · [Styling](docs/pages/styling.md) · [Themes](docs/pages/themes.md) |

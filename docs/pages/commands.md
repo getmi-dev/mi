@@ -15,7 +15,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 |---|---|---|
 | `/sessions` | `/resume`, `/continue` | Session list, including harness sessions to import (<kbd>ctrl+a</kbd>: all projects) |
 | `/new` | | Start a new session, keeping mode and model |
-| `/clear` | | Like `/new`, and close the current tab |
+| `/clear` | | Start a fresh session, keeping mode and model (same as `/new`) |
 | `/rename [title]` | | Rename the session |
 | `/fork` | | Fork from a chosen message |
 | `/undo` | `/rewind` | Undo the last prompt: restores files and puts the prompt back in the composer |

@@ -25,7 +25,7 @@ Each preset sets a distinct layout and visual style. Override any section below 
 
 <section class="preset-card" id="preset-opencode">
 <div class="preset-head"><h3>opencode (default)</h3><code>preset = "opencode"</code></div>
-<p>OpenCode's panel and sidebar look: left sidebar with sessions, files and context meter, centered Mi icon splash, raised panel surfaces, left accent bars on the prompt and tool blocks, and metadata inside the prompt.</p>
+<p>OpenCode's panel and sidebar look: left session inspector with todos, subagents, files, and context meter, centered Mi icon splash, raised panel surfaces, left accent bars on the prompt and tool blocks, and metadata inside the prompt.</p>
 <div class="preset-shots">
 <figure class="preset-shot"><figcaption class="preset-cap"><span>opencode</span><span>start / splash</span></figcaption><img src="assets/presets/opencode-splash.svg" alt="Mi opencode preset start screen with centered icon splash and left-bar prompt" loading="lazy"></figure>
 <figure class="preset-shot"><figcaption class="preset-cap"><span>opencode</span><span>working session</span></figcaption><img src="assets/presets/opencode-working.svg" alt="Mi opencode preset working session with left sidebar, left-bar tool blocks and diff" loading="lazy"></figure>
@@ -110,14 +110,14 @@ Reshape Mi's overall CLI chrome without writing code:
 
 ```toml
 [layout]
-sidebar = "auto"            # auto | hide (open tabs move to the top bar)
+sidebar = "auto"            # auto | hide (default inspector visibility when sidebar.inspector is auto)
 surfaces = "panel"          # panel | flat (transparent terminal surfaces)
 prompt_footer = "inside"    # inside | below | hidden
 ```
 
 | Key | Values | Effect |
 |---|---|---|
-| `sidebar` | `auto`, `hide` | Left sidebar visibility; hiding it moves open vertical tabs to the top bar (also toggled with `<leader>b` and `/settings`). |
+| `sidebar` | `auto`, `hide` | Default session inspector visibility when `sidebar.inspector` is `auto` (also toggled with `<leader>b` and `/settings`). |
 | `surfaces` | `panel`, `flat` | Raised backgrounds on prompt and tool blocks, or transparent terminal background. |
 | `prompt_footer` | `inside`, `below`, `hidden` | Place agent/model/mode metadata inside the prompt box, beneath its border/rule, or hide it (combine with `[prompt] status = ["location", "model", "usage"]`). |
 
@@ -224,7 +224,7 @@ timestamps = "off"          # off | on | relative
 spacing = 1                 # 0–4
 ```
 
-Transcript detail controls (`session.verbosity`, `session.toolOutput`, `session.grouping`, `session.thinking`) live in [`config.json`](configuration.md#sidebar-session-view).
+Transcript detail controls (`session.verbosity`, `session.toolOutput`, `session.grouping`, `session.thinking`) live in [`config.json`](configuration.md#session-inspector-view).
 
 ## [cursor]
 

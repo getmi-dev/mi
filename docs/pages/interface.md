@@ -41,13 +41,13 @@ Press <kbd>↓</kbd> with an empty prompt to open an inline subagent picker abov
 
 - **Timeline (`/timeline`, <kbd>leader</kbd> <kbd>g</kbd>):** Fuzzy-filter user messages with live preview, then **Jump**, **Revert**, **Copy**, or **Fork**.
 - **In-session find (`/find`, <kbd>leader</kbd> <kbd>f</kbd> / <kbd>super+f</kbd>):** Incremental search across prose, headings, tables, and code blocks with live `N of M` count (<kbd>enter</kbd>/<kbd>↓</kbd> next, <kbd>shift+enter</kbd>/<kbd>↑</kbd> previous).
-- **Verbosity & display:** Cycle transcript detail (`low`, `medium`, `high`) in `/settings` or `session.verbosity.cycle`; adjust tool expansion, grouping, reasoning, scrollbar, Markdown, and tokens/sec under [`session.*`](configuration.md#sidebar-session-view).
+- **Verbosity & display:** Cycle transcript detail (`low`, `medium`, `high`) in `/settings` or `session.verbosity.cycle`; adjust tool expansion, grouping, reasoning, scrollbar, Markdown, and tokens/sec under [`session.*`](configuration.md#session-inspector-view).
 - **Copy & export:** Drag-select copies immediately on macOS/Linux (`terminal.copy: "select"`). Use `/copy` (<kbd>leader</kbd> <kbd>y</kbd>) for the last reply, `session.copy` for the full transcript, or `/export` (<kbd>leader</kbd> <kbd>x</kbd>) for Markdown/JSON export with thinking/tools and sanitization toggles.
 
 ## Prompt & editor workflow
 
 - **Queue & steering:** <kbd>enter</kbd> steers a running turn (or queues when the harness doesn't steer); <kbd>alt+enter</kbd> queues explicitly. Manage queued prompts with <kbd>leader</kbd> <kbd>q</kbd> (<kbd>enter</kbd> steer now, <kbd>ctrl+u</kbd> pull to composer, <kbd>ctrl+d</kbd> remove). Press <kbd>esc</kbd> twice to interrupt.
-- **History & stash:** <kbd>alt+r</kbd> fuzzy-searches sent prompts without losing your draft. Palette actions `prompt.stash`, `prompt.stash.pop`, and `prompt.stash.list` stash drafts manually (tab switches auto-stash per session).
+- **History & stash:** <kbd>alt+r</kbd> fuzzy-searches sent prompts without losing your draft. Palette actions `prompt.stash`, `prompt.stash.pop`, and `prompt.stash.list` stash drafts manually (switching sessions auto-stashes drafts per session).
 - **External editor (`/editor`, <kbd>leader</kbd> <kbd>e</kbd>):** Edit the prompt in `$VISUAL` / `$EDITOR`, expanding compact paste placeholders and realigning `@` mentions on save.
 - **Inline shell (`!`) & attachments:** Prefix `!` to run a shell command (`$SHELL -c`) into the transcript; paste clipboard images (<kbd>ctrl+v</kbd>) or drag up to 32 local files (images and PDFs).
 

@@ -2,7 +2,7 @@
 title: Configuration
 section: Configure
 order: 1
-description: config.json reference — mode, sandbox, permissions, subagent presets, MCP servers, keybinds, sidebar, tabs, diffs and worktrees.
+description: config.json reference — mode, sandbox, permissions, subagent presets, MCP servers, keybinds, inspector, diffs and worktrees.
 ---
 
 # Configuration
@@ -11,7 +11,7 @@ Mi has two config files in `~/.config/mi/`:
 
 | File | Holds |
 |---|---|
-| `config.json` | Behavior, workspace & accessibility: mode, sandbox, permissions, presets, MCP servers, keybinds, transcript detail, tabs, inspector, diffs, animations, and alerts (this page) |
+| `config.json` | Behavior, workspace & accessibility: mode, sandbox, permissions, presets, MCP servers, keybinds, transcript detail, inspector, diffs, animations, and alerts (this page) |
 | `style.toml` | Looks & layout chrome: preset, theme, colors, borders, splash, spacing, icons, cursor, sidebar visibility, prompt status bar, and message chrome ([Styling](styling.md)) |
 
 `config.json` uses plain JSON with `camelCase` keys. Saved edits apply immediately; invalid JSON keeps the last valid config. `/settings` edits most options interactively.
@@ -24,7 +24,7 @@ Project-level permission rules go in `<project>/.mi/permissions.json` (shared) a
 {
   "mode": "full-access",
   "sandbox": "auto",
-  "permissions": { "git.push": "ask" },
+  "permissions": { "shell": { "git push*": "ask" } },
   "subagents": { "worker": false },
   "mcp": {
     "github": { "type": "local", "command": ["github-mcp-server", "stdio"] }
@@ -34,7 +34,6 @@ Project-level permission rules go in `<project>/.mi/permissions.json` (shared) a
   "diffs": { "view": "split", "wrap": "word" },
   "sidebar": { "inspector": "auto" },
   "session": { "thinking": "show", "scrollbar": true },
-  "tabs": { "mode": "on", "layout": "vertical" },
   "scroll": { "speed": 2 }
 }
 ```

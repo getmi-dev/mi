@@ -1043,12 +1043,9 @@ describe("reliability and diffs", () => {
       expect(await askTool("t4", "execute", { command: "cat src/app.ts > out.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "reject" } })
       expect(await askTool("t5", "execute", { command: "cat .env" })).toEqual({ outcome: { outcome: "selected", optionId: "reject" } })
 
-      // Host mutating git/PR actions are also denied in plan mode.
-      await expect(fxCore.session(id).authorize("git.commit", ["main"])).rejects.toThrow("Blocked by Mi permission rule")
-      await expect(fxCore.session(id).authorize("git.push", ["main"])).rejects.toThrow("Blocked by Mi permission rule")
+      // Host mutating actions are also denied in plan mode.
       await expect(fxCore.session(id).authorize("git.worktree", ["feat/x"])).rejects.toThrow("Blocked by Mi permission rule")
-      await expect(fxCore.session(id).authorize("pr.create", ["main"])).rejects.toThrow("Blocked by Mi permission rule")
-      await expect(fxCore.session(id).authorize("pr.comment", ["1"])).rejects.toThrow("Blocked by Mi permission rule")
+      await expect(fxCore.session(id).authorize("sudo", ["id"])).rejects.toThrow("Blocked by Mi permission rule")
 
       // Read-only file/git inspection remains allowed.
       expect(await askTool("t6", "read", { path: "src/app.ts" })).toEqual({ outcome: { outcome: "selected", optionId: "once" } })

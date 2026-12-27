@@ -2,7 +2,7 @@
 title: Examples
 section: Start
 order: 3
-description: Combined multi-feature workflows across harnesses, subagents, worktrees, sandboxes, secrets, and local mining.
+description: Combined multi-feature workflows across harnesses, subagents, worktrees, sandboxes, 1Password, and workflow hygiene.
 ---
 
 # Examples
@@ -44,7 +44,7 @@ See [Git & worktrees](git-worktrees.md).
 Auto-approve everyday workspace commands while keeping an OS sandbox on (Claude Code, Codex, Muse Code), blocking secret files, and requiring confirmation before pushes or deploys:
 
 1. In `~/.config/mi/config.json`, keep `"mode": "full-access"` and set `"sandbox": { "mode": "workspace-write", "network": false }` so the OS sandbox stays active even without approval prompts (see [Sandbox](permissions.md#sandbox)).
-2. Add user-level `deny` rules for sensitive paths (`secrets/*`) and `ask` rules for `git.push` or sensitive skills — user `deny` rules act as a hard floor that neither `.mi/permissions.json` nor subagent presets can loosen (see [Permission recipes](permissions.md#recipes)).
+2. Add user-level `deny` rules for sensitive paths (`secrets/*`) and `ask` rules for `shell` (`git push*`) or sensitive skills — user `deny` rules act as a hard floor that neither `.mi/permissions.json` nor subagent presets can loosen (see [Permission recipes](permissions.md#recipes)).
 3. For a one-off careful audit, override from the shell with `mi --mode ask --prompt "audit src/auth"`.
 
 ## 4. Authenticated commands via 1Password (`mi-1password`)
