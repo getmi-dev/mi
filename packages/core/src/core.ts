@@ -645,6 +645,13 @@ export class Core {
   async move(id: string, directory: string) {
     const session = this.session(id)
     if (session.busy) throw new Error("Stop the session before moving it")
+    let info: ReturnType<typeof statSync>
+    try {
+      info = statSync(directory)
+    } catch {
+      throw new Error(`${directory} does not exist`)
+    }
+    if (!info.isDirectory()) throw new Error(`${directory} is not a directory`)
     if (session.record.directory === directory) return
     const project = session.record.project ?? session.record.directory
     if (directory !== project) session.record.project = project

@@ -379,21 +379,102 @@ describe("vcs and worktrees", () => {
     expect(withUntracked.status).toBe(200)
     expect(withUntracked.body.data.map((item: { file: string }) => item.file)).toEqual(["tracked.txt", "notes.txt"])
 
+    const workingFiles = await call("GET", "/api/vcs/diff?mode=working&untracked=files")
+    expect(workingFiles.status).toBe(200)
+    expect(workingFiles.body.data.map((item: { file: string }) => item.file)).toEqual(["tracked.txt", "notes.txt"])
+
+    const branchFiles = await call("GET", "/api/vcs/diff?mode=branch&untracked=files")
+    expect(branchFiles.status).toBe(200)
+    expect(branchFiles.body.data.map((item: { file: string }) => item.file)).toEqual(["tracked.txt", "notes.txt"])
+
+    const committedFiles = await call("GET", "/api/vcs/diff?mode=committed&untracked=files")
+    expect(committedFiles.status).toBe(200)
+    expect(committedFiles.body.data).toEqual([])
+
     expect((await call("GET", "/api/vcs/diff?mode=branch&base=--output=/tmp/pwn")).status).toBe(400)
     expect((await call("GET", "/api/vcs/diff?mode=working&context=abc")).status).toBe(400)
   })
 
-  test("vcs status reports modified, added, and deleted files", async () => {
+  test("vcs base branch auto-detection checks common default branches when origin/HEAD is unset", async () => {
+    initGitRepo(project)
+    git(project, "checkout", "-b", "feat/demo")
+    writeFileSync(path.join(project, "feature.txt"), "feature line\n")
+    git(project, "add", "feature.txt")
+    git(project, "commit", "-m", "feat: add feature")
+
+    // No origin/HEAD, local `main` exists -> detects `main` and diffs feature branch against it.
+    const withMain = await call("GET", "/api/vcs/base")
+    expect(withMain.status).toBe(200)
+    expect(withMain.body.data).toEqual({ name: "main", ref: "main", source: "default" })
+    const branchDiff = await call("GET", "/api/vcs/diff?mode=branch&untracked=files")
+    expect(branchDiff.status).toBe(200)
+    expect(branchDiff.body.data.map((item: { file: string }) => item.file)).toEqual(["feature.txt"])
+
+    // When `refs/remotes/origin/main` exists (without origin/HEAD), it takes priority over local `main`.
+    const mainSha = git(project, "rev-parse", "refs/heads/main").trim()
+    git(project, "update-ref", "refs/remotes/origin/main", mainSha)
+    const withOriginMain = await call("GET", "/api/vcs/base")
+    expect(withOriginMain.body.data).toEqual({ name: "origin/main", ref: "origin/main", source: "default" })
+    git(project, "update-ref", "-d", "refs/remotes/origin/main")
+
+    // Without `main`, falls back to local `master`.
+    git(project, "branch", "-m", "main", "master")
+    const withMaster = await call("GET", "/api/vcs/base")
+    expect(withMaster.body.data).toEqual({ name: "master", ref: "master", source: "default" })
+
+    // When neither origin/main, origin/master, main, nor master exists, falls back to current branch.
+    git(project, "branch", "-m", "master", "develop")
+    const fallback = await call("GET", "/api/vcs/base")
+    expect(fallback.body.data).toEqual({ name: "feat/demo", ref: "feat/demo", source: "default" })
+  })
+
+  test("vcs status reports modified, added (with untracked line counts), and deleted files", async () => {
     initGitRepo(project)
     writeFileSync(path.join(project, "tracked.txt"), "line1\nline2\nline3\n")
     writeFileSync(path.join(project, "new.txt"), "hello\n")
+    writeFileSync(path.join(project, "multiline.txt"), "one\ntwo\nthree")
+    writeFileSync(path.join(project, "empty.txt"), "")
+    writeFileSync(path.join(project, "binary.bin"), new Uint8Array([0, 1, 2, 3]))
 
     const status = await call("GET", "/api/vcs/status")
     expect(status.status).toBe(200)
     expect(status.body.data).toEqual([
       { file: "tracked.txt", additions: 1, deletions: 0, status: "modified" },
-      { file: "new.txt", additions: 0, deletions: 0, status: "added" },
+      { file: "binary.bin", additions: 0, deletions: 0, status: "added" },
+      { file: "empty.txt", additions: 0, deletions: 0, status: "added" },
+      { file: "multiline.txt", additions: 3, deletions: 0, status: "added" },
+      { file: "new.txt", additions: 1, deletions: 0, status: "added" },
     ])
+  })
+
+  test("session move expands ~, resolves relative paths against the session directory, and rejects nonexistent targets", async () => {
+    const subpkg = path.join(project, "subpkg")
+    mkdirSync(subpkg)
+    const regularFile = path.join(project, "plain.txt")
+    writeFileSync(regularFile, "hi\n")
+
+    await call("POST", "/api/session", { id: "ses_cd", model: { providerID: "fake", id: "m1" } })
+
+    // Relative path resolves against session's current directory (project -> project/subpkg -> project).
+    expect((await call("POST", "/api/session/ses_cd/move", { directory: "subpkg" })).status).toBe(204)
+    expect(core.store.session("ses_cd")?.directory).toBe(subpkg)
+    expect((await call("POST", "/api/session/ses_cd/move", { directory: ".." })).status).toBe(204)
+    expect(core.store.session("ses_cd")?.directory).toBe(project)
+
+    // `~` expands to home directory.
+    expect((await call("POST", "/api/session/ses_cd/move", { directory: "~" })).status).toBe(204)
+    expect(core.store.session("ses_cd")?.directory).toBe(os.homedir())
+
+    // Nonexistent path returns 404 LocationNotFoundError and leaves session directory unchanged.
+    const missing = await call("POST", "/api/session/ses_cd/move", { directory: path.join(project, "nonexistent") })
+    expect(missing.status).toBe(404)
+    expect(missing.body._tag).toBe("LocationNotFoundError")
+    expect(core.store.session("ses_cd")?.directory).toBe(os.homedir())
+
+    // Regular file returns 400 and leaves session directory unchanged.
+    const notDir = await call("POST", "/api/session/ses_cd/move", { directory: regularFile })
+    expect(notDir.status).toBe(400)
+    expect(core.store.session("ses_cd")?.directory).toBe(os.homedir())
   })
 
   test("worktree list marks linked worktrees, create validates names, dirty delete requires force, and events emit", async () => {

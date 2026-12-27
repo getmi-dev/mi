@@ -182,6 +182,9 @@ test.each([50, 160])("the source chooser selects all three scopes directly at %i
       expect(viewer.diffRequests.at(-1)!.searchParams.get("base")).toBe(
         choice.mode === "working" ? null : "refs/heads/v2",
       )
+      expect(viewer.diffRequests.at(-1)!.searchParams.get("untracked")).toBe(
+        choice.mode === "committed" ? null : "files",
+      )
     }
     expect(viewer.baseRequests).toHaveLength(1)
     expect(viewer.diffRequests).toHaveLength(4)

@@ -66,7 +66,7 @@ Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `them
 
 In the session list: <kbd>ctrl+r</kbd> renames, <kbd>ctrl+d</kbd> (twice) deletes, <kbd>ctrl+f</kbd> pins (when tabs are off), <kbd>ctrl+a</kbd> shows all projects.
 
-In `/worktrees`: <kbd>ctrl+a</kbd> new worktree, <kbd>ctrl+m</kbd> move session, <kbd>ctrl+d</kbd> (twice) delete, <kbd>ctrl+r</kbd> refresh (rebindable as `dialog.worktrees.*`).
+In `/worktrees`: <kbd>ctrl+a</kbd> new worktree, <kbd>ctrl+g</kbd> move session, <kbd>ctrl+d</kbd> (twice) delete, <kbd>ctrl+r</kbd> refresh (rebindable as `dialog.worktrees.*`).
 
 ## Tabs
 

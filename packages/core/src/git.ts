@@ -123,14 +123,20 @@ export interface CommitInput {
   readonly files?: ReadonlyArray<string>
 }
 
-/** Stages the changes and has the writer write the message. */
-export async function draftCommit(context: GitContext, input: CommitInput, signal?: AbortSignal) {
+function secretFilesMessage(secrets: ReadonlyArray<string>, agentTool: boolean) {
+  const list = secrets.join(", ")
+  return agentTool
+    ? `Not committing files that look like secrets: ${list}. Name them in \`files\` to commit them, or leave them out by naming the others.`
+    : `Not committing files that look like secrets: ${list}. Remove or unstage them, or ask the agent to commit specific files.`
+}
+
+async function stageAndDraft(context: GitContext, input: CommitInput, agentTool: boolean, signal?: AbortSignal) {
   const cwd = context.directory
   const files = input.files?.length ? [...input.files] : undefined
   if (files) await git(cwd, "add", "-A", "--", ...files)
   else {
     const secrets = (await changedFiles(cwd)).filter(looksSecret)
-    if (secrets.length) throw new Error(`Not committing files that look like secrets: ${secrets.join(", ")}. Name them in \`files\` to commit them, or leave them out by naming the others.`)
+    if (secrets.length) throw new Error(secretFilesMessage(secrets, agentTool))
     await git(cwd, "add", "-A")
   }
   const only = files ? ["--", ...files] : []
@@ -147,6 +153,11 @@ export async function draftCommit(context: GitContext, input: CommitInput, signa
   return { message, ...(files ? { files } : {}) }
 }
 
+/** Stages the changes and has the writer write the message. */
+export async function draftCommit(context: GitContext, input: CommitInput, signal?: AbortSignal) {
+  return stageAndDraft(context, input, false, signal)
+}
+
 /** Commits what's staged (only `files`, when given) with the message; the new commit's short hash. */
 export async function applyCommit(cwd: string, input: { message: string; files?: ReadonlyArray<string> }) {
   if (!input.message.trim()) throw new Error("The commit message is empty")
@@ -156,7 +167,7 @@ export async function applyCommit(cwd: string, input: { message: string; files?:
 
 export async function commit(context: GitContext, input: CommitInput, signal?: AbortSignal) {
   await context.authorize?.("git.commit", [await currentBranch(context.directory)], signal)
-  const draft = await draftCommit(context, input, signal)
+  const draft = await stageAndDraft(context, input, true, signal)
   const hash = await applyCommit(context.directory, draft)
   return `Committed ${hash}:\n\n${draft.message}`
 }

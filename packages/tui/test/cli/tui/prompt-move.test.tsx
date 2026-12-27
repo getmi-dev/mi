@@ -149,17 +149,17 @@ test("refresh explicitly scans the project and preserves the worktree filter", a
   }
 })
 
-test.each([false, true])("Ctrl+M moves only an existing session (home=%s)", async (home) => {
+test.each([false, true])("Ctrl+G moves only an existing session (home=%s)", async (home) => {
   const fixture = await renderMove({ directory: clone, home })
   try {
     await fixture.move.open()
     const frame = await fixture.app.waitForFrame((frame) => frame.includes("Worktrees") && frame.includes(linked))
     expect(frame).toContain("new ctrl+a")
-    expect(frame.includes("move ctrl+m")).toBe(!home)
+    expect(frame.includes("move ctrl+g")).toBe(!home)
     await fixture.app.waitFor(() => fixture.app.renderer.currentFocusedEditor instanceof InputRenderable)
     await fixture.app.mockInput.typeText("linked")
     await fixture.app.waitForFrame((frame) => frame.includes(linked) && !frame.includes(clone))
-    fixture.app.mockInput.pressKey("m", { ctrl: true })
+    fixture.app.mockInput.pressKey("g", { ctrl: true })
     if (home) {
       await fixture.app.renderOnce()
       expect(fixture.moves).toEqual([])
