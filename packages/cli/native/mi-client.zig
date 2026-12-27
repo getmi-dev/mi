@@ -2,7 +2,7 @@
 //
 // Interactive TTY invocations attach to the shared background `mi-runtime ui`
 // daemon over a Unix domain socket (~1 MiB client RSS vs ~107 MiB per Bun
-// runtime). Subcommands (`host`, `ui`, `improve`, `trust`, `instructions`, `skills`, `askpass`),
+// runtime). Subcommands (`host`, `ui`, `improve`, `trust`, `instructions`, `skills`),
 // `--help`/`--version`, non-TTY runs, and `MI_STANDALONE=1` exec `mi-runtime`
 // directly with zero overhead.
 
@@ -706,7 +706,7 @@ fn isPassthroughCommand(argc: usize, argv: [*][*:0]u8) bool {
     if (argc < 2) return false;
     const first = std.mem.span(argv[1]);
     const subcommands = [_][]const u8{
-        "host", "ui", "improve", "trust", "instructions", "skills", "askpass",
+        "host", "ui", "improve", "trust", "instructions", "skills",
         "-h", "--help", "-v", "--version",
     };
     for (subcommands) |cmd| {

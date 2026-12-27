@@ -69,7 +69,7 @@ Every harness's native tools (Claude `Bash`/`Read`/`Edit`, Codex shell/patches, 
 | `skill` | The skill name (e.g. `"skill": { "deploy-prod": "ask" }`) |
 | `subagent` | Harness-native subagent type (Mi's own `subagent` tool runs without asking; its child session checks its own tool calls and `git.worktree` when `worktree` is set) |
 | `git.worktree` | Mi's `worktree` tool and `subagent` with `worktree`: the new branch |
-| `sudo` | Mi's `sudo` tool and `SUDO_ASKPASS` shim: the command (see [Sudo](#sudo)) |
+| `sudo` | Mi's `sudo` tool: the command (see [Sudo](#sudo)) |
 | `<server>_<tool>` | MCP tools (e.g. `github_create_issue`) and [plugin/custom tools](plugins.md) (`mi_<tool>`), resource `*` |
 | Other tools | Their lowercase name (e.g. `todowrite`), resource `*` |
 
@@ -112,11 +112,11 @@ Or use a shorthand string: `"sandbox": "auto" | "workspace-write" | "read-only" 
 
 ## Sudo
 
-When an agent needs root privileges (including outside a harness sandbox), Mi provides a `sudo` tool and a local `SUDO_ASKPASS` shim:
+When an agent needs root privileges (including outside a harness sandbox), Mi provides a `sudo` tool backed by the native OS authentication dialog:
 
 - Checks `sudo` `deny` rules first (for example `"sudo": { "rm *": "deny" }` or `"sudo": "deny"`).
-- Prompts through native OS auth (Touch ID / macOS dialog or Linux Polkit) with a masked TUI fallback—override with `"sudo": "auto" | "native" | "tui"` in [`config.json`](configuration.md#harnesses-modes-subagents).
-- Passwords never enter LLM context or logs, and Mi scrubs the sudo password from command output.
+- Prompts through native OS auth (`pkexec` / Polkit on Linux, SecurityAgent / Touch ID on macOS); cancelling the OS dialog aborts without running the command.
+- Mi never receives, handles, or caches sudo passwords.
 
 ## What each effect does
 

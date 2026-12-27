@@ -389,16 +389,6 @@ export const settings: Setting[] = [
     values: ["manual", "select"],
     keywords: ["selection", "clipboard"],
   },
-  {
-    title: "Sudo prompt",
-    category: "Agent",
-    path: ["sudo"],
-    description: "Authentication dialog for the sudo tool: native OS prompt (Polkit/Omarchy, macOS) with TUI fallback, native only, or TUI only",
-    default: "auto",
-    values: ["auto", "native", "tui"],
-    labels: ["auto (native + TUI fallback)", "native OS only", "TUI only"],
-    keywords: ["sudo", "polkit", "pkexec", "osascript", "password", "authentication"],
-  },
 ]
 
 export function settingID(setting: Setting) {

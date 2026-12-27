@@ -76,7 +76,6 @@ import { permissionModeLabel } from "./util/permission-mode"
 import { DialogImprove } from "./component/dialog-improve"
 import { DialogInstructions } from "./component/dialog-instructions"
 import { DialogPlugins } from "./component/dialog-plugins"
-import { DialogSudoRequest, type SudoRequestPayload } from "./component/dialog-sudo"
 import { DialogConfig } from "./component/dialog-config"
 import { DialogDebug } from "./component/dialog-debug"
 import { DialogPermissionMode } from "./component/dialog-permission-mode"
@@ -924,54 +923,8 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     })
   })
 
-  // Built-in host modal queue (Sudo authentication) + project trust notice.
-  const openHostModalQueue: SudoRequestPayload[] = []
-  let activeHostModalId: string | undefined
-  const showNextHostModal = () => {
-    if (activeHostModalId || openHostModalQueue.length === 0) return
-    const next = openHostModalQueue.shift()!
-    activeHostModalId = next.id
-    const finish = () => {
-      if (activeHostModalId === next.id) activeHostModalId = undefined
-      showNextHostModal()
-    }
-    dialog.replace(() => <DialogSudoRequest request={next} onDone={finish} />, finish)
-  }
-  const enqueueHostModal = (item: SudoRequestPayload) => {
-    if (!item.id || activeHostModalId === item.id || openHostModalQueue.some((queued) => queued.id === item.id)) return
-    openHostModalQueue.push(item)
-    showNextHostModal()
-  }
-  const resolveHostModal = (id: string | undefined) => {
-    if (!id) return
-    const idx = openHostModalQueue.findIndex((item) => item.id === id)
-    if (idx >= 0) openHostModalQueue.splice(idx, 1)
-    if (activeHostModalId === id) {
-      activeHostModalId = undefined
-      dialog.clear()
-      showNextHostModal()
-    }
-  }
+  // Project trust notice and global instructions/skills drift check.
   onMount(() => {
-    const onEvent = client.event.on as (type: string, cb: (event: { data?: unknown }) => void) => () => void
-    const unsubSudoRequested = onEvent("mi.sudo.requested", (event) => {
-      const payload = event.data as SudoRequestPayload | undefined
-      if (payload?.id) enqueueHostModal(payload)
-    })
-    const unsubSudoResolved = onEvent("mi.sudo.resolved", (event) => {
-      resolveHostModal((event.data as { id?: string } | undefined)?.id)
-    })
-    onCleanup(() => {
-      unsubSudoRequested()
-      unsubSudoResolved()
-    })
-    void client.api.rpc
-      .call({ rpcID: "mi.host", method: "sudo.pending", input: {} as never })
-      .then((res) => {
-        const list = Array.isArray(res.output) ? (res.output as SudoRequestPayload[]) : []
-        for (const item of list) enqueueHostModal(item)
-      })
-      .catch(() => undefined)
     void client.api.rpc
       .call({ rpcID: "mi.host", method: "plugin.trust.status", input: {} as never })
       .then((res) => {

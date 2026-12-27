@@ -28,7 +28,7 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 ## Local security guardrails
 
 - **Permission rules & OS sandboxes:** User `deny` rules in `config.json` form a hard floor that project rules and subagent presets cannot loosen; OS sandboxes run on Claude Code, Codex, and Muse Code. See [Permissions](permissions.md).
-- **Scoped `sudo`:** Checks `sudo` deny rules first and prompts outside model context via native OS auth or a masked TUI modal. See [Sudo](permissions.md#sudo).
+- **Scoped `sudo`:** Checks `sudo` deny rules first and delegates authentication to the native OS dialog (`pkexec` on Linux, SecurityAgent on macOS) so Mi never sees your password. See [Sudo](permissions.md#sudo).
 - **Hash-pinned project trust:** Repository `.mi/plugins/` and `.mi/tools/` never auto-run and re-prompt whenever any file hash changes. See [Project trust](plugins.md#project-trust-hash-pinned).
 
 ## Automatic harness opt-outs

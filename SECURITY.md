@@ -29,7 +29,7 @@ In-scope security boundaries in Mi include:
 
 - Permission rule enforcement (user `deny` floor, `ask`/`allow` evaluation, and single-use `once`/`reject` gating).
 - Loopback host IPC (`127.0.0.1` auth token) and shared UI daemon Unix socket permissions.
-- Scoped `sudo` shim and ephemeral `SUDO_ASKPASS` handling.
+- Native-OS `sudo` tool permission-rule enforcement.
 - SHA-256 hash-pinned project trust (`mi trust`) for repository plugins and tools.
 
 Vulnerabilities inside third-party vendor harness CLIs or SDKs should be reported directly to the respective vendor.

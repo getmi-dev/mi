@@ -16,11 +16,10 @@ test("validates the explicit diff source defaults", () => {
   expect(() => decodeInfo({ diffs: { source: "auto" } })).toThrow()
 })
 
-test("validates unified plugins map, sudo string, subagents boolean/map, mcp env, writer, and titles settings", () => {
+test("validates unified plugins map, subagents boolean/map, mcp env, writer, and titles settings", () => {
   expect(
     decodeInfo({
       plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
-      sudo: "native",
       subagents: { worker: false },
       mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
       writer: "claude/haiku",
@@ -30,7 +29,6 @@ test("validates unified plugins map, sudo string, subagents boolean/map, mcp env
     }),
   ).toEqual({
     plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
-    sudo: "native",
     subagents: { worker: false },
     mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
     writer: "claude/haiku",
@@ -42,7 +40,6 @@ test("validates unified plugins map, sudo string, subagents boolean/map, mcp env
   expect(decodeInfo({ subagents: true })).toEqual({ subagents: true })
   expect(() => decodeInfo({ titles: "claude/haiku" })).toThrow()
   expect(() => decodeInfo({ titles: "auto" })).toThrow()
-  expect(() => decodeInfo({ sudo: { prompt: "native" } })).toThrow()
   expect(() => decodeInfo({ subagents: { worker: { enabled: false } } })).toThrow()
   expect(() => decodeInfo({ permissions: [{ action: "shell", resource: "*", effect: "deny" }] })).toThrow()
   expect(TuiKeybind.Definitions["app.exit"].default).toBe("ctrl+c,ctrl+d")

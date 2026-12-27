@@ -239,7 +239,7 @@ describe("CLI argument parsing and validation", () => {
     expect(forkHelp.stdout.toString()).toContain("mi [directory] [options]")
   })
 
-  test("host, ui, and askpass subcommands support --help and reject unknown flags or stray args without starting daemons", () => {
+  test("host and ui subcommands support --help and reject unknown flags or stray args without starting daemons", () => {
     const root = tempDir("mi-daemon-help-")
     const env = isolatedSubprocessEnv(root)
 
@@ -264,18 +264,6 @@ describe("CLI argument parsing and validation", () => {
     // Neither host nor ui daemon should have been started or written runtime files.
     expect(existsSync(path.join(root, "data", "host.json"))).toBe(false)
     expect(existsSync(path.join(root, "data", "ui.sock"))).toBe(false)
-
-    const askHelp = Bun.spawnSync([process.execPath, cliEntry, "askpass", "--help"], { stdout: "pipe", stderr: "pipe", env })
-    expect(askHelp.exitCode).toBe(0)
-    expect(askHelp.stdout.toString()).toContain("mi askpass")
-
-    const askBogus = Bun.spawnSync([process.execPath, cliEntry, "askpass", "--bogus"], { stdout: "pipe", stderr: "pipe", env })
-    expect(askBogus.exitCode).toBe(2)
-    expect(askBogus.stderr.toString()).toContain("unknown option")
-
-    const askMissingVal = Bun.spawnSync([process.execPath, cliEntry, "askpass", "--url"], { stdout: "pipe", stderr: "pipe", env })
-    expect(askMissingVal.exitCode).toBe(2)
-    expect(askMissingVal.stderr.toString()).toContain("--url requires a value")
   })
 
   test("mi trust validates flags, extra args, and nonexistent directories with exit code 2", () => {

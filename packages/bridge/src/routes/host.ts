@@ -2,7 +2,6 @@
 // answered with `{ output }`:
 // - `restart` (`/restart`) asks the host to stop when no session is running, answered with `{ restarting }`. The
 //   window's next request starts a new host (HostClient reconnects).
-// - `sudo.*`: built-in sudo modal pending list and approval/password replies.
 // - `plugin.*`: plugin inventory, project trust approval/revocation, reload, and host↔TUI modal replies.
 import type { Handler } from "../context"
 import { badRequest, body, decodeSegment, json } from "../http"
@@ -102,20 +101,6 @@ export const host: Handler = async (context, route) => {
     const { input } = await body<{ input?: { proposal?: unknown } }>(route.request)
     if (!input?.proposal || typeof input.proposal !== "object") throw badRequest("`proposal` is required")
     return json({ output: await context.host.call("improve.apply", { proposal: input.proposal as never, directory: context.directory }) })
-  }
-
-  // ── Built-in Sudo Prompt ─────────────────────────────────────────────────────────────────
-  if (method === "sudo.pending") {
-    const { input } = await body<{ input?: { session?: unknown } }>(route.request)
-    const session = typeof input?.session === "string" ? input.session : undefined
-    return json({ output: await context.host.call("sudo.pending", { ...(session ? { session } : {}), project: context.directory }) })
-  }
-  if (method === "sudo.reply") {
-    const { input } = await body<{ input?: { id?: unknown; reply?: unknown } }>(route.request)
-    if (typeof input?.id !== "string" || !input?.reply || typeof input.reply !== "object") {
-      throw badRequest("`id` and `reply` are required")
-    }
-    return json({ output: await context.host.call("sudo.reply", { id: input.id, reply: input.reply as never }) })
   }
 
   // ── Plugins & Project Trust ──────────────────────────────────────────────────────────────
