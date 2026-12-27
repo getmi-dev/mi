@@ -1,82 +1,11 @@
 import path from "path"
 import type { FileDiffInfo } from "@opencode/client"
 import type { Plugin } from "@opencode/plugin/tui"
-import { createContext, createEffect, createMemo, createSignal, onCleanup, useContext } from "solid-js"
-import { useStyle } from "../style/context"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { Locale } from "./locale"
 import { stringWidth } from "./string-width"
 
-export const SidebarWidthContext = createContext<() => number>()
-
-/** Inner content width available to sidebar sections, adapting live as the sidebar is resized. */
-export function useSidebarWidth() {
-  const fromContext = useContext(SidebarWidthContext)
-  if (fromContext) return fromContext
-  const style = useStyle()
-  return () => Math.max(16, style.style.spacing.sidebar_width - 2)
-}
-
-/** Crisp thin horizontal meter using box-drawing lines. */
-export function progressBar(ratio: number, width: number): { filled: string; empty: string } {
-  const cells = Math.max(1, Math.floor(width))
-  const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0))
-  const count = clamped > 0 ? Math.max(1, Math.round(clamped * cells)) : 0
-  return {
-    filled: "━".repeat(Math.min(cells, count)),
-    empty: "─".repeat(Math.max(0, cells - count)),
-  }
-}
-
-/** Subtle horizontal rule sized to the available inner sidebar width. */
-export function sidebarHairline(width: number): string {
-  return "─".repeat(Math.max(1, Math.floor(width)))
-}
-
-export type LimitWindowInput = {
-  readonly label: string
-  readonly left: string
-  readonly share: number
-  readonly danger: boolean
-  readonly low: boolean
-}
-
-export type FormattedLimitGroup = {
-  readonly heading: string
-  readonly rows: readonly LimitWindowInput[]
-}
-
-const TRAILING_LIMIT = /\s+limit$/i
-
-/**
- * Deduplicates harness prefixes ("Codex · Weekly limit" -> header "CODEX LIMITS", row "Weekly")
- * so sidebar limit rows never truncate awkwardly in narrow columns.
- */
-export function formatLimitGroup(windows: readonly LimitWindowInput[], width: number): FormattedLimitGroup {
-  if (windows.length === 0) return { heading: "LIMITS", rows: [] }
-  const parsed = windows.map((item) => {
-    const separator = item.label.indexOf(" · ")
-    const prefix = separator > 0 ? item.label.slice(0, separator).trim() : undefined
-    const rest = separator > 0 ? item.label.slice(separator + 3).trim() : item.label.trim()
-    return { item, prefix, rest }
-  })
-  const firstPrefix = parsed[0]?.prefix
-  const sharedPrefix =
-    firstPrefix && parsed.every((entry) => entry.prefix === firstPrefix) ? firstPrefix : undefined
-
-  const rawHeading = sharedPrefix ? `${sharedPrefix.toUpperCase()} LIMITS` : "LIMITS"
-  const heading =
-    sharedPrefix && stringWidth(rawHeading) > width ? sharedPrefix.toUpperCase() : rawHeading
-
-  const rows = parsed.map(({ item, rest }) => {
-    const base = sharedPrefix ? rest : item.label.trim()
-    const clean = base.replace(TRAILING_LIMIT, "").trim() || base
-    return { ...item, label: clean }
-  })
-
-  return { heading, rows }
-}
-
-/** Formats the sidebar workspace footer into a compact repo name and branch without double-truncation. */
+/** Formats the status bar workspace label into a compact repo name and branch without double-truncation. */
 export function formatWorkspaceFooter(
   directory: string,
   branch: string | undefined,
@@ -102,17 +31,6 @@ export function formatWorkspaceFooter(
     name: Locale.truncateWidth(rawName, nameBudget),
     branch: Locale.truncateWidth(branch, branchBudget),
   }
-}
-
-/** Formats a modified file path for narrow sidebar rows without double-ellipsizing. */
-export function formatSidebarFilePath(file: string, allFiles: readonly string[], maxWidth: number): string {
-  if (stringWidth(file) <= maxWidth) return file
-  const base = path.basename(file)
-  const duplicates = allFiles.filter((other) => path.basename(other) === base).length > 1
-  if (!duplicates) return Locale.truncateWidth(base, maxWidth)
-  const parent = path.basename(path.dirname(file))
-  const disambiguated = parent && parent !== "." ? `${parent}/${base}` : base
-  return Locale.truncateWidth(disambiguated, maxWidth)
 }
 
 export type SessionDiffSummary = {
@@ -172,7 +90,7 @@ export function useSessionDiffSummary(
         setSummary({ files, additions, deletions })
       })
       .catch(() => {
-        // Ignore offline/unavailable diff endpoints in sidebar summaries.
+        // Ignore offline/unavailable diff endpoints in status bar summaries.
       })
   })
 

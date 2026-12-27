@@ -119,7 +119,7 @@ Import `type { MiTuiPlugin }` from `@mi-code/tui/plugin`. Local TUI plugins hot-
 | Member | Purpose |
 |---|---|
 | `ctx.options` | Plugin options from `plugins[id]`. |
-| `ctx.ui.slot({ append \| prepend \| before \| after \| replace, render })` | Mounts UI in sidebar, footer, or prompt slots (see [Styling](styling.md#customizing-the-cli-interface-with-plugins)). |
+| `ctx.ui.slot({ append \| prepend \| before \| after \| replace, render })` | Mounts UI in footer, prompt, or session slots (see [Styling](styling.md#customizing-the-cli-interface-with-plugins)). |
 | `ctx.ui.dialog.{ show, confirm, select, prompt, alert, clear }` | Centered modals (`prompt` accepts `masked: true`). |
 | `ctx.ui.panel.{ open, close }` / `ctx.ui.router.register(...)` | Side panels and full-screen routes. |
 | `ctx.keymap.layer(...)` | Keybinds, command palette entries (`palette: true`), and `/` slash commands (`slash: { name, aliases?, arguments? }`). |
@@ -129,7 +129,7 @@ Import `type { MiTuiPlugin }` from `@mi-code/tui/plugin`. Local TUI plugins hot-
 
 ## Host + TUI example
 
-A compact plugin wiring a self-authorized host tool (modal confirmation), host RPC, a sidebar slot, and a `/deploy-env` slash command.
+A compact plugin wiring a self-authorized host tool (modal confirmation), host RPC, a footer status slot, and a `/deploy-env` slash command.
 
 ### `host.ts`
 
@@ -173,7 +173,7 @@ export default {
       await (ok ? c.reply({ ok: true }) : c.cancel())
     })
     ctx.ui.slot({
-      append: "sidebar.footer",
+      append: "home.footer.status",
       render: () => {
         onMount(() => void ctx.mi.rpc<{ env: string }>("env").then((r) => setEnv(r.env)))
         return <text fg={ctx.theme.text.muted}>Deploy: {env()}</text>

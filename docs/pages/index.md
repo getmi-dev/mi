@@ -19,7 +19,7 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 - **Every harness, one interface.** All [5 built-in harnesses](harnesses.md#supported-harnesses) (Claude Code, Codex, Antigravity, Copilot, OpenCode) and [custom ACP harnesses](harnesses.md#custom-acp-harnesses) appear in one model picker.
 - **No extra prompt.** Mi adds no system prompt or MCP server instructions. Optional built-in MCP tools let agents run [agents & subagents](agents.md), switch harnesses, create [Git worktrees](git-worktrees.md), run [`sudo`](permissions.md#sudo), and load your [plugins & custom tools](plugins.md) — and can be disabled individually or entirely via [`builtinTools`](configuration.md#harnesses-modes-subagents).
 - **Sessions belong to Mi.** One transcript per [session](sessions.md), uniform across harnesses, with enforced `plan` mode, file-restoring undo, forks, cross-harness handoff, and [isolated Git worktrees](git-worktrees.md).
-- **Built-in workspace tools.** Optional [session inspector](interface.md) (`left`, `right`, `top`, `bottom`, or `off`), [inline edit diffs](diffs-media.md#inline-diffs), a [rich media viewer](diffs-media.md#rich-media-viewer) for images, and cross-harness [shared skills](cli.md#mi-skills) & [global instructions](cli.md#mi-instructions) sync.
+- **Built-in workspace tools.** Optional one-line [session status bar](interface.md) (`top`, `bottom`, or `off`) with clickable todos, modified files, and subagents, [inline edit diffs](diffs-media.md#inline-diffs), a [rich media viewer](diffs-media.md#rich-media-viewer) for images, and cross-harness [shared skills](cli.md#mi-skills) & [global instructions](cli.md#mi-instructions) sync.
 - **One set of permission rules** and OS [sandbox settings](permissions.md#sandbox) for every harness, with a user deny floor and project overrides in JSON — see [Permissions](permissions.md).
 - **Your look.** Six built-in layout [presets](styling.md#presets), 24 built-in [themes](themes.md), and custom presets/themes in `style.toml`.
 
@@ -30,7 +30,7 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 | Install and run it | [Getting started](getting-started.md) |
 | See combined workflows | [Examples](examples.md) |
 | Check harness sign-in & capabilities | [Harnesses](harnesses.md) |
-| Explore the session inspector & prompt tools | [Interface & inspector](interface.md) |
+| Explore the session status bar & prompt tools | [Interface & status bar](interface.md) |
 | Configure inline diffs and view images | [Diffs & media](diffs-media.md) |
 | Use worktrees & Git/PR skills | [Git & worktrees](git-worktrees.md) |
 | Control what agents may run | [Permissions](permissions.md) |

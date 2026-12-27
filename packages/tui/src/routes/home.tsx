@@ -6,12 +6,14 @@ import { useRouteData } from "../context/route"
 import { usePromptRef } from "../context/prompt"
 import { useLocal } from "../context/local"
 import { useData } from "../context/data"
+import { Keymap } from "../context/keymap"
 import { useLocation } from "../context/location"
 import { FormPrompt } from "./session/form"
 import { Slot } from "../plugin/render"
 import { useTerminalDimensions } from "@opentui/solid"
 import { useStyle } from "../style/context"
 import { useTheme } from "../context/theme"
+import { hasConnectedProvider } from "../util/connected-provider"
 
 export function Home() {
   const route = useRouteData("home")
@@ -26,9 +28,18 @@ export function Home() {
   // Mi: the wordmark, tagline and placeholder come from style.toml.
   const style = useStyle().style
   const theme = useTheme()
+  const keymap = Keymap.use()
   // Global MCP elicitations can arrive without a session route, so keep them reachable from Home.
   const currentLocation = () => route.location ?? data.location.default()
   const forms = createMemo(() => data.session.form.list("global", currentLocation()) ?? [])
+  const showHarnessHint = createMemo(() => {
+    const loc = currentLocation()
+    const integrations = data.location.integration.list(loc)
+    const providers = data.location.provider.list(loc)
+    const models = data.location.model.list(loc)
+    if (!integrations || !providers || !models) return false
+    return !hasConnectedProvider({ integrations, providers, models })
+  })
   let sent = false
 
   // Track only the route location and (when absent) the default location; location.set
@@ -108,6 +119,18 @@ export function Home() {
         >
           <Prompt ref={bind} showPlaceholder disabled={forms().length > 0} />
         </box>
+        <Show when={showHarnessHint()}>
+          <box
+            id="home.getting-started"
+            paddingTop={1}
+            flexShrink={0}
+            onMouseUp={() => keymap.dispatch("provider.connect")}
+          >
+            <text fg={theme.text.muted} wrapMode="word">
+              No harnesses connected · run <span style={{ fg: theme.text.base }}>/harnesses</span> to sign in
+            </text>
+          </box>
+        </Show>
         <Show when={style.splash.show}>
           <box flexGrow={1} minHeight={0} />
         </Show>

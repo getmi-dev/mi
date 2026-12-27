@@ -5,12 +5,15 @@ import { useData } from "../context/data"
 import { Keymap } from "../context/keymap"
 import { useLocal } from "../context/local"
 import { useTheme } from "../context/theme"
+import { useDialog } from "../ui/dialog"
 import { Locale } from "../util/locale"
 import { contextUsage, sessionFamily } from "../util/session"
 import { formatWorkspaceFooter, useSessionDiffSummary } from "../util/sidebar"
 import { stringWidth } from "../util/string-width"
 import { sessionTodos } from "../util/todo"
 import { formatLeft, usageLevel } from "../util/usage-limits"
+import { DialogFiles } from "./dialog-files"
+import { DialogTodo } from "./dialog-todo"
 import { useUsageLimits } from "./usage"
 
 const money = new Intl.NumberFormat("en-US", {
@@ -49,13 +52,14 @@ export function fitStatusSegments(segments: readonly StatusSegment[], maxWidth: 
   return items.length > 0 ? { items, width: used + 2 } : { items: [], width: 0 }
 }
 
-/** Reactive hook computing the outer-right compact session status segments for the horizontal tab strip. */
+/** Reactive hook computing compact session status segments for the one-line status bar. */
 export function useHorizontalSessionStatus(sessionID: () => string | undefined, maxWidth: () => number) {
   const data = useData()
   const client = useClient()
   const local = useLocal()
   const limits = useUsageLimits()
   const keymap = Keymap.use()
+  const dialog = useDialog()
   const diffs = useSessionDiffSummary(client.api, data, sessionID)
 
   const segments = createMemo<StatusSegment[]>(() => {
@@ -79,21 +83,26 @@ export function useHorizontalSessionStatus(sessionID: () => string | undefined, 
       result.push({ id: "context", text, width: stringWidth(text), color })
     }
 
-    // 2. Live subagents
+    // 2. Subagents (live highlighted in accent, finished/total shown muted; click opens subagent picker)
     const family = sessionFamily<SessionInfo>(data.session.list(), id)
-    const liveSubagents = family.filter(({ session: child }) => data.session.status(child.id) === "running").length
-    if (liveSubagents > 0) {
-      const text = `◆${liveSubagents}`
+    if (family.length > 0) {
+      const liveSubagents = family.filter(({ session: child }) => data.session.status(child.id) === "running").length
+      const text =
+        liveSubagents > 0
+          ? liveSubagents < family.length
+            ? `◆${liveSubagents}/${family.length}`
+            : `◆${liveSubagents}`
+          : `◆${family.length}`
       result.push({
         id: "subagents",
         text,
         width: stringWidth(text),
-        color: "accent",
+        color: liveSubagents > 0 ? "accent" : "muted",
         onClick: () => keymap.dispatch("session.child.first"),
       })
     }
 
-    // 3. Modified files delta
+    // 3. Modified files delta (click opens modified files modal)
     const diff = diffs()
     if (diff.files.length > 0) {
       const parts = [
@@ -101,6 +110,7 @@ export function useHorizontalSessionStatus(sessionID: () => string | undefined, 
         diff.deletions > 0 ? `-${diff.deletions}` : "",
       ].filter(Boolean)
       const text = parts.length > 0 ? parts.join(" ") : `${diff.files.length}f`
+      const files = diff.files
       result.push({
         id: "files",
         text,
@@ -108,15 +118,28 @@ export function useHorizontalSessionStatus(sessionID: () => string | undefined, 
         color: "diff",
         additions: diff.additions,
         deletions: diff.deletions,
+        onClick: () => dialog.replace(() => <DialogFiles sessionID={id} initial={files} />),
       })
     }
 
-    // 4. Open todos
+    // 4. Todos (open count ☐N, or ✓N when all done; click opens todo modal)
     const todos = sessionTodos(messages, session.revert?.messageID)
-    const remainingTodos = todos.filter((item) => item.status === "pending" || item.status === "in_progress").length
-    if (remainingTodos > 0) {
-      const text = `☐${remainingTodos}`
-      result.push({ id: "todos", text, width: stringWidth(text), color: "muted" })
+    if (todos.length > 0) {
+      const remainingTodos = todos.filter((item) => item.status === "pending" || item.status === "in_progress").length
+      const completedTodos = todos.filter((item) => item.status === "completed").length
+      const text =
+        remainingTodos > 0
+          ? `☐${remainingTodos}`
+          : completedTodos === todos.length
+            ? `✓${todos.length}`
+            : `✓${completedTodos}/${todos.length}`
+      result.push({
+        id: "todos",
+        text,
+        width: stringWidth(text),
+        color: "muted",
+        onClick: () => dialog.replace(() => <DialogTodo sessionID={id} />),
+      })
     }
 
     // 5. Cost
@@ -222,7 +245,7 @@ export function HorizontalSessionStatus(props: {
   )
 }
 
-/** Minimal one-line session inspector bar placed at the top or bottom edge of the terminal. */
+/** Minimal one-line session status bar placed at the top or bottom edge of the terminal. */
 export function SessionStatusBar(props: { sessionID: string; width: number }) {
   const data = useData()
   const theme = useTheme()

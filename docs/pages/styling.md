@@ -25,7 +25,7 @@ Each preset sets a distinct layout and visual style. Override any section below 
 
 <section class="preset-card" id="preset-opencode">
 <div class="preset-head"><h3>opencode (default)</h3><code>preset = "opencode"</code></div>
-<p>OpenCode's panel and sidebar look: left session inspector with todos, subagents, files, and context meter, centered Mi icon splash, raised panel surfaces, left accent bars on the prompt and tool blocks, and metadata inside the prompt.</p>
+<p>OpenCode's panel look: one-line top status bar with workspace, files, and context usage, centered Mi icon splash, raised panel surfaces, left accent bars on the prompt and tool blocks, and metadata inside the prompt.</p>
 <div class="preset-shots">
 <figure class="preset-shot"><figcaption class="preset-cap"><span>opencode</span><span>start / splash</span></figcaption><img src="assets/presets/opencode-splash.svg" alt="Mi opencode preset start screen with centered icon splash and left-bar prompt" loading="lazy"></figure>
 <figure class="preset-shot"><figcaption class="preset-cap"><span>opencode</span><span>working session</span></figcaption><img src="assets/presets/opencode-working.svg" alt="Mi opencode preset working session with left sidebar, left-bar tool blocks and diff" loading="lazy"></figure>
@@ -110,14 +110,14 @@ Reshape Mi's overall CLI chrome without writing code:
 
 ```toml
 [layout]
-sidebar = "auto"            # auto | hide (default inspector visibility when sidebar.inspector is auto)
+sidebar = "auto"            # auto | hide (default status bar visibility when sidebar.inspector is auto)
 surfaces = "panel"          # panel | flat (transparent terminal surfaces)
 prompt_footer = "inside"    # inside | below | hidden
 ```
 
 | Key | Values | Effect |
 |---|---|---|
-| `sidebar` | `auto`, `hide` | Default session inspector visibility when `sidebar.inspector` is `auto` (also toggled with `<leader>b` and `/settings`). |
+| `sidebar` | `auto`, `hide` | Default one-line session status bar visibility when `sidebar.inspector` is `auto` (also toggled with `<leader>b`). |
 | `surfaces` | `panel`, `flat` | Raised backgrounds on prompt and tool blocks, or transparent terminal background. |
 | `prompt_footer` | `inside`, `below`, `hidden` | Place agent/model/mode metadata inside the prompt box, beneath its border/rule, or hide it (combine with `[prompt] status = ["location", "model", "usage"]`). |
 
@@ -152,7 +152,7 @@ prompt = "bar"
 
 Styles: `none`, `single`, `rounded`, `double`, `heavy`, `bar` (left accent bar), `rule` (top and bottom `───` lines), `ascii`.
 
-Elements: `prompt`, `dialog`, `sidebar`, `tool`, `toast`, `user_message`, `code`. `default` fills only the elements you leave unset.
+Elements: `prompt`, `dialog`, `tool`, `toast`, `user_message`, `code`. `default` fills only the elements you leave unset.
 
 ## [splash]
 
@@ -178,10 +178,9 @@ density = "comfortable"     # comfortable | compact
 transcript_padding = 2      # 0–8
 prompt_padding = 2          # 0–8
 dialog_padding = 0          # 0–6
-sidebar_width = 28          # 20–72
 ```
 
-`density = "compact"` lowers the defaults to padding 1, sidebar 24 and message spacing 0.
+`density = "compact"` lowers the defaults to padding 1 and message spacing 0.
 
 ## [icons]
 
@@ -224,7 +223,7 @@ timestamps = "off"          # off | on | relative
 spacing = 1                 # 0–4
 ```
 
-Transcript detail controls (`session.verbosity`, `session.toolOutput`, `session.grouping`, `session.thinking`) live in [`config.json`](configuration.md#session-inspector-view).
+Transcript detail controls (`session.verbosity`, `session.toolOutput`, `session.grouping`, `session.thinking`) live in [`config.json`](configuration.md#session-status-bar-view).
 
 ## [cursor]
 
@@ -239,7 +238,7 @@ blinking = true             # no effect when style = "default"
 Beyond `style.toml`, you can extend or replace parts of Mi's TUI with local plugins — similar to Pi's extensions and custom status lines.
 
 - Drop plugins into `~/.config/mi/plugins/<name>/` (global, implicitly trusted) or `<project>/.mi/plugins/<name>/` (project-local, requires hash-pinned approval via `/plugins` or `mi trust approve`). Local plugins are auto-discovered without needing an entry in `config.json`.
-- Disable any built-in UI piece under [`plugins`](configuration.md#plugins) in `~/.config/mi/config.json` by setting its ID to `false` (for example `{ "mi.home.footer": false, "mi.sidebar.context": false }`).
-- Mount your own widgets into Mi's UI slots: `home.footer`, `home.footer.status`, `prompt.footer`, `prompt.footer.status`, `prompt.footer.file`, `session.composer.top`, `session.panel`, `sidebar.content`, `sidebar.footer`, and `app`.
+- Disable any built-in UI piece under [`plugins`](configuration.md#plugins) in `~/.config/mi/config.json` by setting its ID to `false` (for example `{ "mi.home.footer": false, "mi.notifications": false }`).
+- Mount your own widgets into Mi's UI slots: `home.footer`, `home.footer.status`, `prompt.footer`, `prompt.footer.status`, `prompt.footer.file`, `session.composer.top`, `session.panel`, and `app`.
 
 See [Plugins & custom tools](plugins.md) to write host and TUI plugins, [Configuration](configuration.md#plugins) for built-in plugin IDs and options, and [Commands](commands.md#renaming-commands) to rename or hide slash commands.

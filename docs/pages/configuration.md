@@ -2,7 +2,7 @@
 title: Configuration
 section: Configure
 order: 1
-description: config.json reference — mode, sandbox, permissions, subagent presets, MCP servers, keybinds, inspector, diffs and worktrees.
+description: config.json reference — mode, sandbox, permissions, subagent presets, MCP servers, keybinds, status bar, diffs and worktrees.
 ---
 
 # Configuration
@@ -11,8 +11,8 @@ Mi has two config files in `~/.config/mi/`:
 
 | File | Holds |
 |---|---|
-| `config.json` | Behavior, workspace & accessibility: mode, sandbox, permissions, presets, MCP servers, keybinds, transcript detail, inspector, diffs, and animations (this page) |
-| `style.toml` | Looks & layout chrome: preset, theme, colors, borders, splash, spacing, icons, cursor, sidebar visibility, prompt status bar, and message chrome ([Styling](styling.md)) |
+| `config.json` | Behavior, workspace & accessibility: mode, sandbox, permissions, presets, MCP servers, keybinds, transcript detail, status bar, diffs, and animations (this page) |
+| `style.toml` | Looks & layout chrome: preset, theme, colors, borders, splash, spacing, icons, cursor, status bar visibility, prompt status bar, and message chrome ([Styling](styling.md)) |
 
 `config.json` uses plain JSON with `camelCase` keys. Saved edits apply immediately; invalid JSON keeps the last valid config. `/settings` edits most options interactively.
 
@@ -101,13 +101,13 @@ Cursor shape and blink live in [`style.toml`](styling.md#cursor) under `[cursor]
 
 Prompt shortcut hints (`"hints"`), model, and usage items live in [`style.toml`](styling.md#prompt) under `[prompt] status`.
 
-## Session inspector & view
+## Session status bar & view
 
-See [Interface & inspector](interface.md) for how the inspector placement and transcript controls work together. Sidebar width (`[spacing] sidebar_width`) and default visibility for `auto` mode (`[layout] sidebar`) live in [`style.toml`](styling.md#layout).
+See [Interface & status bar](interface.md) for how the status bar placement and transcript controls work together. Default visibility for `auto` mode (`[layout] sidebar`) lives in [`style.toml`](styling.md#layout).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `sidebar.inspector` | `auto` \| `off` \| `left` \| `right` \| `top` \| `bottom` | `auto` | Live session info (context, limits, todos, subagents, files): `auto` docks left outside Herdr/Rex/cmux and hides inside them; `left`/`right` dock the full sidebar; `top`/`bottom` show a one-line status bar |
+| `sidebar.inspector` | `auto` \| `off` \| `top` \| `bottom` | `auto` | One-line session status bar (workspace, context, subagents, modified files, todos, cost, limits): `auto` shows at the top edge outside Herdr/Rex/cmux and hides inside them; `top`/`bottom` pin it to that edge |
 | `session.thinking` | `show` \| `hide` | `hide` | Show model reasoning |
 | `session.verbosity` | `low` \| `medium` \| `high` | `low` | Transcript tool detail level |
 | `session.toolOutput` | `collapsed` \| `expanded` | `collapsed` | Start shell and tool output collapsed or expanded |
@@ -147,5 +147,4 @@ See [Git & worktrees](git-worktrees.md#worktrees) for `/worktrees` and cleanup s
 
 Built-in plugin IDs (set any to `false` to disable):
 
-- **Sidebar inspector:** `mi.sidebar.todo`, `mi.sidebar.subagents`, `mi.sidebar.files`, `mi.sidebar.context`, `mi.sidebar.limit`, `mi.sidebar.footer`
 - **Footers:** `mi.home.footer`, `mi.prompt.footer`

@@ -59,7 +59,7 @@ Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `them
 | `session.find` | `<leader>f`, `super+f` | Find in transcript |
 | `session.export` | `<leader>x` | Export |
 | `messages.copy` | `<leader>y` | Copy the last reply |
-| `sidebar.toggle` | `<leader>b` | Session inspector ([Interface & inspector](interface.md#session-inspector)) |
+| `sidebar.toggle` | `<leader>b` | Session status bar ([Interface & status bar](interface.md#session-status-bar)) |
 | `session.quick_switch.1`–`9` | `<leader>1`–`9` | Switch to pinned quick-slot session |
 | `session.queued_prompts` | `<leader>q` | Queued prompts |
 | `session.child.first` / `session.parent` | `down` / `up` | Subagent picker / parent session |

@@ -113,7 +113,7 @@ When delegated as a subagent with `worktree: true` (including `@worker`), Mi cre
 
 Both Mi's `subagent` sessions and mirrored harness-native subagents appear in the same controls:
 
-- Click a subagent in the transcript or in the sidebar's **Subagents** panel to open its live transcript.
+- Click a subagent in the transcript or click the `◆` counter in the [session status bar](interface.md#session-status-bar) to open the subagent picker.
 - Press <kbd>↓</kbd> with an empty prompt to open the inline [subagent picker](interface.md#subagent-composer-picker) (<kbd>enter</kbd> open, <kbd>ctrl+d</kbd> interrupt, <kbd>ctrl+a</kbd> toggle inactive; <kbd>↑</kbd> inside a subagent returns to its parent).
 
 ## Disabling subagents

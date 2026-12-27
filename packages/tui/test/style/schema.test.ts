@@ -26,7 +26,6 @@ describe("style schema", () => {
       default: "",
       prompt: "bar",
       dialog: "none",
-      sidebar: "none",
       tool: "bar",
       toast: "bar",
       user_message: "bar",
@@ -43,7 +42,7 @@ describe("style schema", () => {
     expect(style.icons.set).toBe("unicode")
     expect(style.prompt.placeholder).toBe("Ask anything… (@ files · / commands · ! shell)")
     expect(style.prompt.separator).toBe("·")
-    expect(style.spacing.sidebar_width).toBe(28)
+    expect(style.spacing.transcript_padding).toBe(2)
     expect(style.messages.user_style).toBe("bar")
     expect(style.cursor).toEqual({ style: "block", blinking: true })
   })
@@ -134,10 +133,10 @@ describe("style schema", () => {
   })
 
   test("invalid values keep the default and report the line", () => {
-    const result = parse(`[colors]\naccent = "purple!"\n\n[borders]\nprompt = "zigzag"\n[spacing]\nsidebar_width = 500\n`)
+    const result = parse(`[colors]\naccent = "purple!"\n\n[borders]\nprompt = "zigzag"\n[spacing]\ntranscript_padding = 500\n`)
     expect(result.style.colors.accent).toBe("")
     expect(result.style.borders.prompt).toBe("bar")
-    expect(result.style.spacing.sidebar_width).toBe(28)
+    expect(result.style.spacing.transcript_padding).toBe(2)
     expect(result.issues.map((issue) => [issue.kind, issue.line])).toEqual([
       ["error", 2],
       ["error", 5],
@@ -168,7 +167,7 @@ describe("style schema", () => {
 preset = "claude"
 [borders]
 default = "single"
-sidebar = "none"
+toast = "none"
 [spacing]
 density = "compact"
 [icons]
@@ -185,7 +184,7 @@ set = "nerd"
     expect(styled.style.icons.set).toBe("nerd")
     expect(styled.style.borders.prompt).toBe("rounded")
     expect(styled.style.borders.dialog).toBe("single")
-    expect(styled.style.borders.sidebar).toBe("none")
+    expect(styled.style.borders.toast).toBe("none")
     expect(styled.style.borders.code).toBe("single")
     expect(styled.style.spacing.density).toBe("compact")
     expect(styled.style.spacing.transcript_padding).toBe(1)

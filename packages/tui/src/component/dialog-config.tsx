@@ -58,14 +58,14 @@ export const settings: Setting[] = [
     keywords: ["motion", "effects"],
   },
   {
-    title: "Session inspector",
+    title: "Session status bar",
     category: "Session",
     path: ["sidebar", "inspector"],
     description:
-      "Where to show session info (context, limits, todos, subagents, files); auto hides inside Herdr/Rex/cmux",
+      "Where to show the one-line session status bar (context, limits, todos, subagents, files); auto hides inside Herdr/Rex/cmux",
     default: "auto",
-    values: ["auto", "off", "left", "right", "top", "bottom"],
-    keywords: ["context", "status", "sidebar", "bar", "stats", "placement", "position"],
+    values: ["auto", "off", "top", "bottom"],
+    keywords: ["context", "status", "statusline", "inspector", "sidebar", "bar", "stats", "placement", "position"],
   },
   {
     title: "Scrollbar",

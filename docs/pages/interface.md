@@ -1,33 +1,32 @@
 ---
-title: Interface & inspector
+title: Interface & status bar
 section: Use
 order: 3
-description: Optional session inspector (left, right, top, or bottom), subagent picker, transcript navigation, prompt tools, and usage limits.
+description: Optional one-line session status bar (top, bottom, or off) with clickable todos, modified files, and subagents, plus transcript navigation and prompt tools.
 ---
 
-# Interface & inspector
+# Interface & status bar
 
-Mi wraps every harness in one workspace designed to live inside terminal multiplexers (Herdr, cmux, tmux, Rex, Zellij) or standalone terminals: an optional session inspector you can dock on any edge, `/sessions` for switching, transcript navigation and export tools, a power-user composer, and OSC 7501 status reporting.
+Mi wraps every harness in one workspace designed to live inside terminal multiplexers (Herdr, cmux, tmux, Rex, Zellij) or standalone terminals: an optional one-line session status bar, `/sessions` for switching, transcript navigation and export tools, a power-user composer, and OSC 7501 status reporting.
 
-## Session inspector
+## Session status bar
 
-Place the session inspector anywhere with `sidebar.inspector` in `config.json` (or `/settings`):
+Place the one-line session status bar with `sidebar.inspector` in `config.json` (or `/settings`):
 
-- **`auto` (default):** Docks as a left sidebar in standalone terminals and hides automatically inside Herdr, Rex, and cmux (where the multiplexer owns chrome and panes).
+- **`auto` (default):** Shows the one-line status bar at the top edge in standalone terminals and hides automatically inside Herdr, Rex, and cmux (where the multiplexer owns chrome and panes).
 - **`off`:** Always hidden.
-- **`left` / `right`:** Full docked inspector sidebar on the chosen side; drag its inner border to resize (`[spacing] sidebar_width` in [`style.toml`](styling.md#spacing)). On narrow terminals it opens as an overlay drawer.
-- **`top` / `bottom`:** Minimal one-line status strip showing workspace/branch, context usage, live subagents, modified file counts, open todos, cost, and binding plan limit.
+- **`top` / `bottom`:** Minimal one-line status strip pinned to the top or bottom edge of the terminal. Legacy `"left"` / `"right"` values map to `"top"` / `"bottom"`.
 
-Toggle visibility anytime with <kbd>leader</kbd> <kbd>b</kbd>, or disable individual sidebar panels by plugin ID under [`plugins`](configuration.md#plugins):
+Toggle visibility anytime with <kbd>leader</kbd> <kbd>b</kbd>.
 
-| Panel | Shows |
+| Segment | Shows & action |
 |---|---|
-| **Todos** | Live task checklist with completed/total count (collapsible when >2 items) |
-| **Subagents** | Active and finished child sessions; click to open a transcript |
-| **Files** | Modified files with `+`/`-` line counts |
-| **Context** | Context usage bar (color-shifts at 75% and 90%), tokens, and cost |
-| **Limits** | Plan usage limit bars (e.g. 5-hour or weekly quotas) |
-| **Workspace footer** | Directory and Git branch; click directory for quick actions |
+| **Workspace** | Repository name and active Git branch on the left |
+| **Context** | Context tokens and `%` of model limit (color-shifts at 75% and 90%) |
+| **Subagents (`◆`)** | Live or total child sessions (`◆2`, `◆1/3`, or muted `◆3`); click to open the inline subagent picker |
+| **Modified files (`+add -del`)** | Session diff line delta; click to open the modified files modal |
+| **Todos (`☐N` / `✓N`)** | Open or completed task count; click to open the todo list modal (`completed/total`) |
+| **Cost & limits** | Session spend and binding plan quota remaining |
 
 ## Subagent composer picker
 
@@ -41,7 +40,7 @@ Press <kbd>↓</kbd> with an empty prompt to open an inline subagent picker abov
 
 - **Timeline (`/timeline`, <kbd>leader</kbd> <kbd>g</kbd>):** Fuzzy-filter user messages with live preview, then **Jump**, **Revert**, **Copy**, or **Fork**.
 - **In-session find (`/find`, <kbd>leader</kbd> <kbd>f</kbd> / <kbd>super+f</kbd>):** Incremental search across prose, headings, tables, and code blocks with live `N of M` count (<kbd>enter</kbd>/<kbd>↓</kbd> next, <kbd>shift+enter</kbd>/<kbd>↑</kbd> previous).
-- **Verbosity & display:** Cycle transcript detail (`low`, `medium`, `high`) in `/settings` or `session.verbosity.cycle`; adjust tool expansion, grouping, reasoning, scrollbar, Markdown, and tokens/sec under [`session.*`](configuration.md#session-inspector-view).
+- **Verbosity & display:** Cycle transcript detail (`low`, `medium`, `high`) in `/settings` or `session.verbosity.cycle`; adjust tool expansion, grouping, reasoning, scrollbar, Markdown, and tokens/sec under [`session.*`](configuration.md#session-status-bar-view).
 - **Copy & export:** Drag-select copies immediately on macOS/Linux (`terminal.copy: "select"`). Use `/copy` (<kbd>leader</kbd> <kbd>y</kbd>) for the last reply, `session.copy` for the full transcript, or `/export` (<kbd>leader</kbd> <kbd>x</kbd>) for Markdown/JSON export with thinking/tools and sanitization toggles.
 
 ## Prompt & editor workflow

@@ -90,7 +90,7 @@ test("renders dynamic shortcuts, prompt prefixes, and docs link", async () => {
     expect(frame).toContain("ctrl+space n")
     expect(frame).toContain("f3")
     expect(frame).toContain("alt+enter")
-    expect(frame).not.toContain("Toggle sidebar")
+    expect(frame).not.toContain("Toggle status bar")
 
     expect(frame).toContain("Prompt prefixes")
     expect(frame).toContain("Slash commands & skills")

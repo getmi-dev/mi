@@ -83,15 +83,11 @@ import { DialogHelp } from "./ui/dialog-help"
 import { DialogAgent } from "./component/dialog-agent"
 import { DialogSessionList } from "./component/dialog-session-list"
 import { SessionStatusBar } from "./component/horizontal-session-status"
-import { clampSidebarWidth, sidebarFitsVertically, SESSION_SIDEBAR_WIDTH } from "./ui/layout"
-import { createPaneResize } from "./ui/pane-resize"
-import { PaneResizeHandle } from "./ui/pane-resize-handle"
 import { clickedLink, openLink } from "./ui/link"
 import { ThemeErrorToast } from "./component/theme-error-toast"
 import { createThemeSource, ThemeProvider, useTheme, useThemes } from "./context/theme"
 import { MemoryStyleProvider, StyleIssueToast, StyleProvider, useStyle, type MemoryStyleOptions } from "./style/context"
 import { Home } from "./routes/home"
-import { Sidebar } from "./routes/session/sidebar"
 import { PromptHistoryProvider } from "./prompt/history"
 import { FrecencyProvider } from "./prompt/frecency"
 import { PromptStashProvider } from "./prompt/stash"
@@ -115,7 +111,7 @@ import { installTreeSitterIdleCleanup } from "./util/tree-sitter-idle"
 import { isRemoteTerminal } from "./util/terminal-context"
 import { registerExternalEditor, type ExternalEditorRunner } from "./editor"
 import { cliErrorMessage, errorFormat } from "./util/error"
-import { StorageProvider, useStorage } from "./context/storage"
+import { StorageProvider } from "./context/storage"
 import { PanelProvider, usePanel } from "./context/panel"
 import { MediaHost, MediaProvider, useMedia } from "./context/media"
 import { SessionFrame } from "./component/session-frame"
@@ -688,47 +684,25 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       background: toRgb(theme.background.base),
     })
   })
-  const defaultSidebarWidth = () => style.style.spacing.sidebar_width ?? SESSION_SIDEBAR_WIDTH
-  const [layout, updateLayout] = useStorage().store<{ sidebarWidth?: number; verticalTabsWidth?: number }>("layout", {
-    initial: {},
-  })
-  const [sidebarDrawer, setSidebarDrawer] = createSignal(false)
-  const [inspectorOverride, setInspectorOverride] = createSignal<boolean>()
+  const [statusBarOverride, setStatusBarOverride] = createSignal<boolean>()
   createEffect(
     on(
       () => config.data.sidebar.inspector,
       () => {
-        setInspectorOverride(undefined)
-        setSidebarDrawer(false)
+        setStatusBarOverride(undefined)
       },
       { defer: true },
     ),
   )
   const configuredPlacement = () => config.data.sidebar.placement
-  const preferredSide = (): "left" | "right" => (configuredPlacement() === "right" ? "right" : "left")
   const effectivePlacement = () => {
     const configured = configuredPlacement()
-    const override = inspectorOverride()
+    const override = statusBarOverride()
     if (override === false) return "off" as const
-    if (override === true) return configured === "off" ? ("left" as const) : configured
+    if (override === true) return configured === "off" ? ("top" as const) : configured
     if (config.data.sidebar.inspector === "auto" && style.style.layout.sidebar === "hide") return "off" as const
     return configured
   }
-  const sidebarResize = createPaneResize({
-    value: () => layout.sidebarWidth ?? layout.verticalTabsWidth ?? defaultSidebarWidth(),
-    defaultValue: defaultSidebarWidth,
-    clamp: (width) => clampSidebarWidth(width, dimensions().width),
-    fromMouse: (event) => (effectivePlacement() === "right" ? dimensions().width - event.x : event.x + 1),
-    contains: (event, width) =>
-      effectivePlacement() === "right"
-        ? event.x >= dimensions().width - width - 1 && event.x <= dimensions().width - width
-        : event.x >= width - 1 && event.x <= width,
-    onCommit: (width) => {
-      void updateLayout((draft) => {
-        draft.sidebarWidth = width
-      }).catch((error) => console.error("Failed to persist TUI layout", error))
-    },
-  })
   const copyOnSelectEnabled = () =>
     (config.data.terminal?.copy ?? (process.platform === "win32" ? "manual" : "select")) === "select"
 
@@ -758,70 +732,24 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   const terminalTitleEnabled = () => config.data.terminal?.title ?? true
   const pasteSummaryEnabled = () => config.data.prompt?.paste !== "full"
   const activeSessionID = () => (route.data.type === "session" ? route.data.sessionID : undefined)
-  const hasInspectorContent = () => Boolean(activeSessionID()) && route.data.type !== "plugin"
-  const fitsVertical = () => sidebarFitsVertically(dimensions().width, sidebarResize.size())
+  const hasStatusBarContent = () => Boolean(activeSessionID()) && route.data.type !== "plugin"
   const fullscreenPanel = () =>
     route.data.type === "session" &&
     panels.current()?.sessionID === route.data.sessionID &&
     panels.presentation() === "fullscreen"
-  const dockedSide = () => {
-    if (fullscreenPanel() || !hasInspectorContent() || !fitsVertical()) return undefined
-    const placement = effectivePlacement()
-    return placement === "left" || placement === "right" ? placement : undefined
-  }
-  const horizontalBarEdge = () => {
-    if (fullscreenPanel() || !hasInspectorContent()) return undefined
+  const statusBarEdge = () => {
+    if (fullscreenPanel() || !hasStatusBarContent()) return undefined
     const placement = effectivePlacement()
     return placement === "top" || placement === "bottom" ? placement : undefined
   }
-  const sidebarOverlay = () => !fullscreenPanel() && !dockedSide() && sidebarDrawer() && hasInspectorContent()
-  const inspectorVisible = () => Boolean(dockedSide() || horizontalBarEdge() || sidebarOverlay())
-  const overlaySidebarWidth = () =>
-    Math.max(20, Math.min(sidebarResize.size(), Math.max(20, dimensions().width - 4)))
-  const toggleSidebar = () => {
-    if (!hasInspectorContent() && !sidebarDrawer()) return
-    const placement = effectivePlacement()
-    if (placement === "top" || placement === "bottom") {
-      setInspectorOverride(false)
-      return
-    }
-    if (dockedSide()) {
-      setSidebarDrawer(false)
-      if (config.data.sidebar.inspector === "auto" && inspectorOverride() === undefined) {
-        style.setSidebar("hide")
-      } else {
-        setInspectorOverride(false)
-      }
-      return
-    }
-    if (sidebarOverlay()) {
-      setSidebarDrawer(false)
-      return
-    }
-    const target = configuredPlacement()
-    if (target === "top" || target === "bottom") {
-      setInspectorOverride(true)
-      return
-    }
-    if (fitsVertical()) {
-      if (config.data.sidebar.inspector === "auto" && style.style.layout.sidebar === "hide") {
-        style.setSidebar("auto")
-      }
-      setInspectorOverride(true)
-      return
-    }
-    setSidebarDrawer(true)
+  const statusBarVisible = () => Boolean(statusBarEdge())
+  const toggleStatusBar = () => {
+    if (!hasStatusBarContent()) return
+    setStatusBarOverride(!statusBarVisible())
   }
 
   createEffect(() => {
-    if (dockedSide() || fullscreenPanel() || !hasInspectorContent()) setSidebarDrawer(false)
-  })
-
-  // Measure the prospective split layout, even while full-screen hides the docked sidebar.
-  createEffect(() => {
-    const placement = effectivePlacement()
-    const docked = (placement === "left" || placement === "right") && hasInspectorContent() && fitsVertical()
-    panels.setWidth(dimensions().width - (docked ? sidebarResize.size() : 0))
+    panels.setWidth(dimensions().width)
   })
   createEffect(() => {
     const current = panels.current()
@@ -1093,10 +1021,10 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       },
       {
         name: "sidebar.toggle",
-        title: inspectorVisible() ? "Hide session inspector" : "Show session inspector",
+        title: statusBarVisible() ? "Hide session status bar" : "Show session status bar",
         category: "Session",
         run: () => {
-          toggleSidebar()
+          toggleStatusBar()
           dialog.clear()
         },
       },
@@ -1620,13 +1548,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     bindings: pinnedSessionBindingCommands,
   }))
 
-  Keymap.createLayer(() => ({
-    mode: "global",
-    priority: 10,
-    enabled: () => sidebarOverlay() && dialog.stack.length === 0 && !media.viewer(),
-    commands: [{ bind: "escape,ctrl+c", title: "Close sidebar", group: "Session", run: () => setSidebarDrawer(false) }],
-  }))
-
   // A route change, however it comes, closes the viewer over the session it left.
   createEffect(
     on(
@@ -1764,92 +1685,34 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         if (copyOnSelectEnabled()) Selection.copyOnSelectRelease(event, renderer, toast, clipboard)
       }}
     >
-      <box
-        flexGrow={1}
-        minHeight={0}
-        flexDirection="row"
-        position="relative"
-        onMouseDrag={sidebarResize.onMouseDrag}
-        onMouseDragEnd={sidebarResize.onMouseDragEnd}
-        onMouseUp={sidebarResize.onMouseUp}
-      >
-        <Show when={dockedSide() === "left" && plugins.ready() ? activeSessionID() : undefined}>
-          {(sessionID) => <Sidebar sessionID={sessionID()} width={sidebarResize.size()} side="left" />}
-        </Show>
-        <box flexGrow={1} minWidth={0} flexDirection="column">
-          <Show when={plugins.ready()}>
-            <box flexGrow={1} minHeight={0} flexDirection="column">
-              <Show when={horizontalBarEdge() === "top" ? activeSessionID() : undefined}>
-                {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
-              </Show>
-              <Switch>
-                <Match when={route.data.type === "home"}>
-                  <Home />
-                </Match>
-                <Match when={route.data.type === "session"}>
-                  <Show when={route.data.type === "session" ? route.data.sessionID : undefined} keyed>
-                    {(sessionID) => (
-                      <SessionFrame
-                        sessionID={sessionID}
-                        sidebarWidth={dockedSide() ? sidebarResize.size() : 0}
-                        rightSidebarWidth={dockedSide() === "right" ? sidebarResize.size() : 0}
-                      />
-                    )}
-                  </Show>
-                </Match>
-                <Match when={route.data.type === "plugin"}>
-                  <PluginRoute
-                    fallback={(id, name) => (
-                      <PluginRouteMissing id={id} name={name} onHome={() => route.navigate({ type: "home" })} />
-                    )}
-                  />
-                </Match>
-              </Switch>
-              <Show when={horizontalBarEdge() === "bottom" ? activeSessionID() : undefined}>
-                {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
-              </Show>
-            </box>
-            <Slot path="app" />
-          </Show>
-        </box>
-        <Show when={dockedSide() === "right" && plugins.ready() ? activeSessionID() : undefined}>
-          {(sessionID) => <Sidebar sessionID={sessionID()} width={sidebarResize.size()} side="right" />}
-        </Show>
-        <Show when={dockedSide() === "left"}>
-          <PaneResizeHandle resize={sidebarResize} left={sidebarResize.size() - 1} />
-        </Show>
-        <Show when={dockedSide() === "right"}>
-          <PaneResizeHandle
-            resize={sidebarResize}
-            left={dimensions().width - sidebarResize.size()}
-            highlight="right"
-          />
-        </Show>
-        <Show when={sidebarOverlay()}>
-          <box
-            position="absolute"
-            top={0}
-            left={0}
-            right={0}
-            bottom={0}
-            zIndex={20}
-            flexDirection="row"
-            justifyContent={preferredSide() === "right" ? "flex-end" : "flex-start"}
-            backgroundColor={RGBA.fromInts(0, 0, 0, 70)}
-            onMouseUp={(event) => {
-              const outside =
-                preferredSide() === "right"
-                  ? event.x < dimensions().width - overlaySidebarWidth()
-                  : event.x >= overlaySidebarWidth()
-              if (outside) setSidebarDrawer(false)
-            }}
-          >
-            <Show when={plugins.ready() ? activeSessionID() : undefined}>
-              {(sessionID) => (
-                <Sidebar sessionID={sessionID()} width={overlaySidebarWidth()} side={preferredSide()} />
-              )}
+      <box flexGrow={1} minHeight={0} flexDirection="column">
+        <Show when={plugins.ready()}>
+          <box flexGrow={1} minHeight={0} flexDirection="column">
+            <Show when={statusBarEdge() === "top" ? activeSessionID() : undefined}>
+              {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
+            </Show>
+            <Switch>
+              <Match when={route.data.type === "home"}>
+                <Home />
+              </Match>
+              <Match when={route.data.type === "session"}>
+                <Show when={route.data.type === "session" ? route.data.sessionID : undefined} keyed>
+                  {(sessionID) => <SessionFrame sessionID={sessionID} />}
+                </Show>
+              </Match>
+              <Match when={route.data.type === "plugin"}>
+                <PluginRoute
+                  fallback={(id, name) => (
+                    <PluginRouteMissing id={id} name={name} onHome={() => route.navigate({ type: "home" })} />
+                  )}
+                />
+              </Match>
+            </Switch>
+            <Show when={statusBarEdge() === "bottom" ? activeSessionID() : undefined}>
+              {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
             </Show>
           </box>
+          <Slot path="app" />
         </Show>
       </box>
       <Show when={!startup.skipInitialLoading}>
