@@ -54,20 +54,9 @@ describe("mi skills CLI", () => {
 
     const synced = env.run(["sync", "--backup"])
     expect(synced.code).toBe(0)
-    expect(lstatSync(path.join(env.home, ".agents", "skills", "mi-commit")).isSymbolicLink()).toBe(true)
-    expect(lstatSync(path.join(env.home, ".agents", "skills", "mi-improve")).isSymbolicLink()).toBe(true)
-    expect(lstatSync(path.join(env.home, ".claude", "skills", "mi-commit")).isSymbolicLink()).toBe(true)
-    expect(lstatSync(path.join(env.home, ".claude", "skills", "mi-improve")).isSymbolicLink()).toBe(true)
     expect(lstatSync(path.join(env.home, ".claude", "skills", "local-review")).isSymbolicLink()).toBe(true)
 
-    // Disable a built-in skill
-    const disabled = env.run(["disable", "mi-pr"])
-    expect(disabled.code).toBe(0)
-    expect(disabled.stdout).toContain("Disabled built-in skill mi-pr")
-    expect(existsSync(path.join(env.home, ".agents", "skills", "mi-pr"))).toBe(false)
-    expect(existsSync(path.join(env.home, ".claude", "skills", "mi-pr"))).toBe(false)
-
-    // Toggle a user skill off and back on
+    // Toggle a shared skill off and back on
     const userOff = env.run(["toggle", "local-review"])
     expect(userOff.code).toBe(0)
     expect(userOff.stdout).toContain("Disabled skill local-review")
@@ -86,11 +75,11 @@ describe("mi skills CLI", () => {
     expect(parsed.harnesses.find((h) => h.id === "claude")?.state).toBe("synced")
     expect(parsed.harnesses.find((h) => h.id === "codex")?.state).toBe("native")
 
-    // Unlink removes Mi-managed symlinks cleanly
+    // Unlink removes Mi-managed symlinks cleanly while preserving shared source skill
     const unlinked = env.run(["unlink"])
     expect(unlinked.code).toBe(0)
-    expect(existsSync(path.join(env.home, ".agents", "skills", "mi-commit"))).toBe(false)
-    expect(existsSync(path.join(env.home, ".claude", "skills", "mi-commit"))).toBe(false)
+    expect(existsSync(path.join(env.home, ".claude", "skills", "local-review"))).toBe(false)
+    expect(existsSync(path.join(env.home, ".agents", "skills", "local-review", "SKILL.md"))).toBe(true)
   })
 
   test("returns exit code 2 on unknown command or missing args and 0 on --help", () => {

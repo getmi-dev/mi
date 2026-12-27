@@ -33,7 +33,7 @@ test("validates unified plugins map, subagents boolean/map, mcp env, instruction
     subagents: { worker: false },
     mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
     instructions: { source: "~/.agents/AGENTS.md", claude: true },
-    skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { copilot: false } },
+    skills: { source: "~/.agents/skills", harnesses: { copilot: false } },
   })
   expect(decodeInfo({ subagents: false })).toEqual({ subagents: false })
   expect(decodeInfo({ subagents: true })).toEqual({ subagents: true })

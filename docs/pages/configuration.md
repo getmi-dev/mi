@@ -52,7 +52,7 @@ See [Permissions](permissions.md#rules) for full rule patterns and recipes.
 | `mcp` | `object` | | MCP servers shared across harnesses. See [MCP servers](mcp.md). |
 | `harnesses` | `object` | | Custom ACP harnesses added alongside built-in ones. See below and [Harnesses](harnesses.md#custom-acp-harnesses). |
 | `instructions` | `object` | | Settings for [`mi instructions`](cli.md#mi-instructions): optional `"source"` sets the source `AGENTS.md` path (defaults to `~/.config/mi/AGENTS.md` if present, else `~/.agents/AGENTS.md`); harness IDs accept `true`, `false`, or a custom target path. |
-| `skills` | `object` | | Settings for [`mi skills`](cli.md#mi-skills): `source` (default `~/.agents/skills`), `builtins` (`true`, `false`, or `{ "mi-pr": false }`), and `harnesses` (`true`, `false`, or custom directory path per harness). |
+| `skills` | `object` | | Settings for [`mi skills`](cli.md#mi-skills): `source` (default `~/.agents/skills`) and `harnesses` (`true`, `false`, or custom directory path per harness). |
 
 Custom ACP harnesses live under `harnesses.<id>` (`command` is required; every other field is optional):
 

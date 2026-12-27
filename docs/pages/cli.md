@@ -74,15 +74,15 @@ Sync global `AGENTS.md` (resolved from `instructions.source` in `config.json`, e
 mi skills [status|sync|toggle|enable|disable|adopt|unlink] [--harness <id>] [--backup] [--force] [--move] [--dry-run] [--json]
 ```
 
-Manage built-in Mi skills (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`) and sync shared skills from `~/.agents/skills` (configurable via [`skills.source`](configuration.md#harnesses-modes-subagents)) across installed harnesses. Native `~/.agents/skills` readers (Codex, Antigravity, OpenCode) and `~/.claude/skills` readers (Copilot when Claude is synced) avoid duplicate links automatically. Existing unmanaged copies and foreign symlinks are never overwritten without `--backup` or `--force`. `/skills` (<kbd>tab</kbd> or `/skills manage`) provides the same toggling and sync controls inside Mi.
+Sync and toggle shared skills from `~/.agents/skills` (configurable via [`skills.source`](configuration.md#harnesses-modes-subagents)) across installed harnesses. Native `~/.agents/skills` readers (Codex, Antigravity, OpenCode) and `~/.claude/skills` readers (Copilot when Claude is synced) avoid duplicate links automatically. Existing unmanaged copies and foreign symlinks are never overwritten without `--backup` or `--force`. `/skills` (<kbd>tab</kbd> or `/skills manage`) provides the same toggling and sync controls inside Mi.
 
 | Command | Effect |
 |---|---|
-| `status` | Show built-in/shared skill toggle states and per-harness sync/drift status (default) |
-| `sync` | Link enabled built-ins into the shared source and mirror to non-native harnesses (`--backup` saves conflicts to `*.bak`) |
-| `toggle <name>` | Toggle a built-in or shared skill on/off and re-sync immediately |
-| `enable <name>` | Enable a built-in or shared skill and re-sync |
-| `disable <name>` | Disable a built-in or shared skill and re-sync |
+| `status` | Show shared skill toggle states and per-harness sync/drift status (default) |
+| `sync` | Mirror enabled shared skills into non-native harnesses (`--backup` saves conflicts to `*.bak`) |
+| `toggle <name>` | Toggle a shared skill on/off (moves to/from `.disabled/`) and re-sync immediately |
+| `enable <name>` | Enable a shared skill and re-sync |
+| `disable <name>` | Disable a shared skill and re-sync |
 | `adopt <harness[:skill]\|path>` | Pull harness-local skill(s) into `~/.agents/skills` (`--move` moves instead of copying) |
 | `unlink` | Remove Mi-managed skill symlinks without touching user skills |
 

@@ -1213,11 +1213,7 @@ export class Core {
   }
 
   skillsToggle(input: { readonly name: string; readonly enabled?: boolean }): SkillToggleResult {
-    const result = toggleSkill(input.name, input.enabled, {
-      ...this.skillsOptions(),
-      configFile: this.options.configFile,
-    })
-    this.jsonFileCache.delete(this.options.configFile)
+    const result = toggleSkill(input.name, input.enabled, this.skillsOptions())
     this.emit([{ type: "skill.updated", data: {} }])
     return result
   }
@@ -1241,13 +1237,11 @@ export class Core {
 
   skillsUnlink(input: {
     readonly harnesses?: ReadonlyArray<string>
-    readonly includeBuiltins?: boolean
     readonly dryRun?: boolean
   } = {}): SkillSyncResult {
     const result = unlinkSkills({
       ...this.skillsOptions(),
       ...(input.harnesses ? { harnesses: input.harnesses } : {}),
-      ...(input.includeBuiltins !== undefined ? { includeBuiltins: input.includeBuiltins } : {}),
       ...(input.dryRun ? { dryRun: input.dryRun } : {}),
     })
     if (!input.dryRun) this.emit([{ type: "skill.updated", data: {} }])

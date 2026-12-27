@@ -12,7 +12,6 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 ## Network & local IPC
 
 - **Direct vendor traffic only:** The only network traffic leaving your machine is each harness talking directly to its own vendor or configured provider (using your existing accounts, enterprise contracts, and API keys), and any explicit `gh`/`glab` CLI commands you run or authorize via skills.
-- **On-demand workflow audits:** Workflow audits via the built-in `/mi-improve` skill read local SQLite and run only when you invoke them in a session.
 - **Lazy harness launch:** A harness CLI runs only once you use it.
 - **Loopback IPC only:** Mi's background host binds to `127.0.0.1` behind a per-user `0600` token; the shared UI daemon listens on a user-only `0600` Unix socket in a `0700` directory.
 

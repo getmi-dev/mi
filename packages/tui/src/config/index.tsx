@@ -72,12 +72,6 @@ export const Info = Schema.Struct({
       source: Schema.optional(Schema.String).annotate({
         description: "Shared skills source directory; defaults to ~/.agents/skills",
       }),
-      builtins: Schema.optional(
-        Schema.Union([Schema.Boolean, Schema.Record(Schema.String, Schema.Boolean)]),
-      ).annotate({
-        description:
-          'Configure Mi built-in skills (mi-commit, mi-pr, mi-pr-review, mi-1password, mi-improve): false disables all, or map names to true/false (e.g. { "mi-pr": false }); default true',
-      }),
       harnesses: Schema.optional(
         Schema.Record(Schema.String, Schema.Union([Schema.Boolean, Schema.String])),
       ).annotate({
@@ -86,7 +80,7 @@ export const Info = Schema.Struct({
       }),
     }),
   ).annotate({
-    description: "Built-in Mi skills and cross-harness shared skills sync settings",
+    description: "Cross-harness shared skills sync settings",
   }),
   leader: Schema.optional(
     Schema.Struct({

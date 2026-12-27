@@ -209,7 +209,6 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
           sourceDir: "",
           sourceExists: false,
           sourceIsDefaultAgents: true,
-          builtinDir: "",
           disabledDir: "",
           skills: [],
           harnesses: [],
