@@ -115,16 +115,16 @@ describe("prompt history", () => {
     )
   })
 
-  test("prunes exactly the kept images past the grace window that no history or stash entry names", async () => {
+  test("prunes exactly the kept images past the grace window that no history entry names", async () => {
     await using tmp = await tmpdir()
     let run = 0
     // Each kept image's age in hours and what names it.
     const hours = FastCheck.oneof(FastCheck.nat(23), FastCheck.integer({ min: 25, max: 96 }))
-    const image = FastCheck.tuple(hours, FastCheck.constantFrom("history", "stash", "composer", "none"))
+    const image = FastCheck.tuple(hours, FastCheck.constantFrom("history", "composer", "none"))
     const entryFile = FastCheck.constantFrom("present", "missing", "unreadable")
-    const input = FastCheck.tuple(FastCheck.array(image, { maxLength: 6 }), entryFile, entryFile)
+    const input = FastCheck.tuple(FastCheck.array(image, { maxLength: 6 }), entryFile)
     await FastCheck.assert(
-      FastCheck.asyncProperty(input, async ([images, history, stash]) => {
+      FastCheck.asyncProperty(input, async ([images, history]) => {
         const state = path.join(tmp.path, String(run++))
         const files = images.map((_, index) => path.join(promptMediaDirectory(state), `${index}.png`))
         // The user's own file, which putting it back in the composer leaves alone.
@@ -134,16 +134,14 @@ describe("prompt history", () => {
           await Bun.write(file, "").then(() => utimes(file, time, time))
         }
         const by = (name: string) => files.filter((_, index) => images[index]![1] === name)
-        for (const [name, kind] of Object.entries({ history, stash })) {
-          const target = path.join(state, `prompt-${name}.jsonl`)
-          if (kind === "present") await Bun.write(target, JSON.stringify(kept(by(name))))
-          if (kind === "unreadable") await mkdir(target)
-        }
+        const target = path.join(state, "prompt-history.jsonl")
+        if (history === "present") await Bun.write(target, JSON.stringify(kept(by("history"))))
+        if (history === "unreadable") await mkdir(target)
         keepPromptMedia(kept([...by("composer"), own]), state)
         await prunePromptMedia(state)
-        // Nothing goes when an entry file cannot be read: it may name any of them.
-        const present = { history: history === "present", stash: stash === "present", composer: true, none: false }
-        const stays = images.map(([age, name]) => age < 24 || present[name] || [history, stash].includes("unreadable"))
+        // Nothing goes when the entry file cannot be read: it may name any of them.
+        const present = { history: history === "present", composer: true, none: false }
+        const stays = images.map(([age, name]) => age < 24 || present[name] || history === "unreadable")
         expect([
           (await readdir(promptMediaDirectory(state)).catch(() => [])).toSorted(),
           Date.now() - (await stat(own)).mtimeMs > 47 * 3_600_000,

@@ -167,8 +167,8 @@ Managed automatically by Mi (never needed directly in normal use):
 | `data/instructions/` | Generated per-harness global instruction files (when `AGENTS.<harness>.md` exists) and sync state (`state.json`) |
 | `data/trust.json` | SHA-256 repository trust records (`0600`) |
 | `state/ui.log` | Shared UI daemon (`mi ui`) log (rotates at 5 MB) |
-| `state/prompt-history.jsonl`, `prompt-stash.jsonl` | Prompt history and stash (`state/prompt-media/` holds persisted media) |
-| `state/model.json`, `session.json`, `frecency.jsonl` | Recent/favorite models, pinned sessions, and `@` file frecency |
+| `state/prompt-history.jsonl` | Prompt history (`state/prompt-media/` holds persisted media) |
+| `state/model.json`, `frecency.jsonl` | Recent/favorite models and `@` file frecency |
 | `$XDG_RUNTIME_DIR/mi/ui.sock` | Unix socket between the native `mi` thin client and `mi ui` (`0600`; fallback `/tmp/mi-<uid>/ui.sock` or `data/ui.sock` under `MI_HOME`) |
 | `cache/grammars/` | Bundled syntax grammars unpacked on first use |
 

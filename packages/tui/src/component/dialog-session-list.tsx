@@ -1,4 +1,4 @@
-import { createMemo, createResource, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js"
+import { createMemo, createResource, createSignal, onCleanup, onMount, Show } from "solid-js"
 import path from "path"
 import type { SessionInfo } from "@opencode/client"
 import { Project } from "@opencode/schema/project"
@@ -11,7 +11,6 @@ import { Keymap } from "../context/keymap"
 import { Locale } from "../util/locale"
 import { useTheme } from "../context/theme"
 import { useClient } from "../context/client"
-import { useLocal } from "../context/local"
 import { createDebouncedSignal } from "../util/signal"
 import { useToast } from "../ui/toast"
 import { DialogSessionRename } from "./dialog-session-rename"
@@ -31,7 +30,6 @@ export function DialogSessionList() {
   const data = useData()
   const theme = useTheme().surface("dialog")
   const client = useClient()
-  const local = useLocal()
   const sessionState = useSessionState()
   const toast = useToast()
   const activeLocation = useLocation()
@@ -165,14 +163,6 @@ export function DialogSessionList() {
     const today = new Date().toDateString()
     const exactID = parseSessionID(filter().trim())
     const visible = (session: SessionInfo) => !session.parentID || session.id === exactID
-    const sessionMap = new Map(
-      sessions()
-        .filter(visible)
-        .map((session) => [session.id, session]),
-    )
-    const pinned = local.session.pinned().filter((sessionID) => sessionMap.has(sessionID))
-    const pinnedSet = new Set(pinned)
-    const slotByID = new Map(local.session.slots().map((sessionID, index) => [sessionID, index + 1]))
 
     const option = (session: SessionInfo, category: string) => {
       const directory = session.location.directory
@@ -183,7 +173,6 @@ export function DialogSessionList() {
         relative.startsWith("..") || path.isAbsolute(relative)
           ? Locale.truncate(path.basename(relative), 25)
           : undefined
-      const slot = slotByID.get(session.id)
       const deleting = toDelete() === session.id
       const attention = sessionState.status(session.id).attention
       return {
@@ -201,13 +190,12 @@ export function DialogSessionList() {
           !attention &&
             (data.session.status(session.id) === "running" ||
               data.session.family(session.id).some((id) => data.session.status(id) === "running")),
-          slot === undefined ? undefined : () => <text fg={theme.hue.accent[200]}>{slot}</text>,
         ),
       }
     }
 
     const remaining = sessions()
-      .filter((session) => visible(session) && !pinnedSet.has(session.id))
+      .filter(visible)
       .map((session) => {
         const date = new Date(session.time.updated).toDateString()
         return option(session, date === today ? "Today" : date)
@@ -229,7 +217,7 @@ export function DialogSessionList() {
         footer: allProjects() ? Locale.truncate(path.basename(session.directory), 25) : Locale.datetime(session.updated),
       }))
 
-    return [...pinned.map((sessionID) => option(sessionMap.get(sessionID)!, "Pinned")), ...remaining, ...native]
+    return [...remaining, ...native]
   })
 
   /** Mi: imports a harness's session, then opens it as any other. */
@@ -316,13 +304,6 @@ export function DialogSessionList() {
       }}
       actions={[
         {
-          command: "session.pin.toggle",
-          title: "pin/unpin",
-          onTrigger: (option) => {
-            if (!isNativeValue(option.value)) local.session.togglePin(option.value)
-          },
-        },
-        {
           command: "session.delete",
           title: "delete",
           onTrigger: (option: { value: string }) => {
@@ -372,7 +353,6 @@ export function sessionStatusGutter(
   theme: ReturnType<ReturnType<typeof useTheme>["surface"]>,
   attention: "permission" | "question" | false,
   running: boolean,
-  fallback?: () => JSX.Element,
 ) {
   if (attention) {
     return (color: RGBA) => (
@@ -385,5 +365,5 @@ export function sessionStatusGutter(
     )
   }
   if (running) return (color: RGBA) => <Spinner color={color} />
-  return fallback
+  return undefined
 }

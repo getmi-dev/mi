@@ -71,6 +71,7 @@ import { DialogModel } from "./component/dialog-model"
 import { DialogUsage } from "./component/usage"
 import { DialogAlert } from "./ui/dialog-alert"
 import { harnessApi, harnessStatusText } from "./util/harness"
+import { contextUsage, formatContextUsage } from "./util/session"
 import { permissionModeLabel } from "./util/permission-mode"
 import { DialogInstructions } from "./component/dialog-instructions"
 import { DialogPlugins } from "./component/dialog-plugins"
@@ -90,7 +91,6 @@ import { MemoryStyleProvider, StyleIssueToast, StyleProvider, useStyle, type Mem
 import { Home } from "./routes/home"
 import { PromptHistoryProvider } from "./prompt/history"
 import { FrecencyProvider } from "./prompt/frecency"
-import { PromptStashProvider } from "./prompt/stash"
 import { Toast, ToastProvider, useToast } from "./ui/toast"
 import { isFallbackTitle } from "@opencode/util/session-title-fallback"
 import * as Model from "./util/model"
@@ -119,18 +119,6 @@ import { createTuiClipboard } from "./clipboard"
 
 // Stopped while the media viewer is open: it shows one session's media, over that session.
 const appGlobalBindingCommands = ["session.list", "session.new", "sidebar.toggle"] as const
-
-const pinnedSessionBindingCommands = [
-  "session.quick_switch.1",
-  "session.quick_switch.2",
-  "session.quick_switch.3",
-  "session.quick_switch.4",
-  "session.quick_switch.5",
-  "session.quick_switch.6",
-  "session.quick_switch.7",
-  "session.quick_switch.8",
-  "session.quick_switch.9",
-] as const
 
 const appBindingCommands = [
   "command.palette.show",
@@ -531,11 +519,10 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                         <ThemeErrorToast />
                                                         <StyleIssueToast />
                                                         <LocalProvider>
-                                                          <PromptStashProvider>
-                                                            <DialogProvider>
-                                                              <FrecencyProvider>
-                                                                <PromptHistoryProvider>
-                                                                  <PromptRefProvider>
+                                                          <DialogProvider>
+                                                            <FrecencyProvider>
+                                                              <PromptHistoryProvider>
+                                                                <PromptRefProvider>
                                                                     <PanelProvider>
                                                                       <MediaProvider>
                                                                         <PluginProvider
@@ -549,11 +536,10 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                                         </PluginProvider>
                                                                       </MediaProvider>
                                                                     </PanelProvider>
-                                                                  </PromptRefProvider>
-                                                                </PromptHistoryProvider>
-                                                              </FrecencyProvider>
-                                                            </DialogProvider>
-                                                          </PromptStashProvider>
+                                                                </PromptRefProvider>
+                                                              </PromptHistoryProvider>
+                                                            </FrecencyProvider>
+                                                          </DialogProvider>
                                                         </LocalProvider>
                                                       </ThemeProvider>
                                                     </SessionStateProvider>
@@ -997,7 +983,7 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         title: "New session",
         suggested: route.data.type === "session",
         category: "Session",
-        slash: { name: "new" },
+        slash: { name: "new", aliases: ["clear"] },
         run: () => {
           const model = local.model.current()
           const agent = local.agent.current()
@@ -1028,39 +1014,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
           dialog.clear()
         },
       },
-      {
-        name: "session.clear",
-        title: "Clear session",
-        category: "Session",
-        slash: { name: "clear" },
-        run: () => {
-          const model = local.model.current()
-          const agent = local.agent.current()
-          const current =
-            route.data.type === "session"
-              ? (data.session.get(route.data.sessionID)?.location ?? location.ref)
-              : undefined
-          route.navigate({
-            type: "home",
-            location: newSessionLocation(
-              config.data.session.newLocation,
-              data.location.default().directory,
-              current,
-              location.error?.location,
-            ),
-          })
-          if (agent) local.agent.set(agent.id)
-          if (model) local.model.set(model)
-          dialog.clear()
-        },
-      },
-      ...Array.from({ length: 9 }, (_, i) => ({
-        name: `session.quick_switch.${i + 1}`,
-        title: `Switch to session in quick slot ${i + 1}`,
-        category: "Session",
-        palette: undefined,
-        run: () => local.session.quickSwitch(i + 1),
-      })),
       {
         name: "model.list",
         title: "Switch model",
@@ -1162,13 +1115,24 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
                 .get(selection.providerID)
                 .catch(() => undefined)
             : undefined
+          const current = sessionID ? data.session.get(sessionID) : undefined
+          const usage = sessionID
+            ? contextUsage(
+                data.session.message.list(sessionID),
+                data.location.model.list(current?.location),
+                current?.revert?.messageID,
+              )
+            : undefined
+          const cost = sessionID ? data.session.cost(sessionID) : 0
           const lines = [
             `Harness: ${model.provider}${harness ? ` · ${harnessStatusText(harness)}` : ""}`,
             `Model: ${model.model}${local.model.variant.current() ? ` · ${local.model.variant.current()}` : ""}`,
             `Agent: ${local.agent.current()?.name ?? "build"}`,
             `Mode: ${permissionModeLabel(local.permissionMode.current(sessionID)) ?? "Default"}`,
-            `Directory: ${(sessionID ? data.session.get(sessionID)?.location?.directory : undefined) ?? data.location.default().directory}`,
+            `Directory: ${current?.location?.directory ?? data.location.default().directory}`,
             ...(sessionID ? [`Session: ${sessionID}`] : []),
+            ...(usage ? [`Context: ${formatContextUsage(usage.tokens, usage.percent)} tokens`] : []),
+            ...(cost > 0 ? [`Cost: $${cost.toFixed(2)}`] : []),
           ]
           dialog.replace(() => <DialogAlert title="Status" message={lines.join("\n")} />)
         },
@@ -1258,7 +1222,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       {
         name: "app.debug_info",
         title: "View debug info",
-        slash: { name: "debug" },
         run: () => {
           dialog.replace(() => <DialogDebug />)
         },
@@ -1540,12 +1503,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     mode: "global",
     enabled: () => !media.viewer(),
     bindings: appGlobalBindingCommands,
-  }))
-
-  Keymap.createLayer(() => ({
-    mode: "global",
-    enabled: () => !media.viewer(),
-    bindings: pinnedSessionBindingCommands,
   }))
 
   // A route change, however it comes, closes the viewer over the session it left.

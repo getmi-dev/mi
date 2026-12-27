@@ -4,10 +4,9 @@ import { findSlash, slashCatalog, type MiSlashCommand } from "../../src/util/sla
 const mi: MiSlashCommand[] = [
   { id: "model.list", title: "Switch model", slash: { name: "models", aliases: ["model"] } },
   { id: "session.compact", title: "Compact session", slash: { name: "compact" } },
-  { id: "session.new", title: "New session", slash: { name: "new" } },
+  { id: "session.new", title: "New session", slash: { name: "new", aliases: ["clear"] } },
   { id: "session.list", title: "Sessions", slash: { name: "sessions", aliases: ["resume", "continue"] } },
   { id: "session.cd", title: "Change directory", slash: { name: "cd", aliases: ["cwd"], arguments: true } },
-  { id: "session.context", title: "View context usage", slash: { name: "context" } },
   { id: "status.show", title: "View session status", slash: { name: "status" } },
   { id: "palette.only", title: "No slash" },
 ]
@@ -19,18 +18,26 @@ test("hides harness commands Mi already runs through the harness, and keeps the 
     commands: mi,
     harness: [{ name: "model" }, { name: "compact" }, { name: "clear" }, { name: "goal", description: "Set a goal" }],
   })
-  expect(names(catalog)).toEqual(["mi:models", "mi:compact", "mi:new", "mi:sessions", "mi:cd", "mi:context", "mi:status", "harness:goal"])
+  expect(names(catalog)).toEqual(["mi:models", "mi:compact", "mi:new", "mi:sessions", "mi:cd", "mi:status", "harness:goal"])
   expect(catalog.conflicts).toEqual([])
 })
 
 test("a fallback gives way to the harness command of the same name", () => {
-  const catalog = slashCatalog({ commands: mi, harness: [{ name: "context", description: "Claude's context" }] })
+  const catalog = slashCatalog({
+    commands: mi,
+    harness: [
+      { name: "status", description: "Claude's status" },
+      { name: "context", description: "Claude's context" },
+    ],
+  })
+  expect(findSlash(catalog.entries, "status")).toMatchObject({ kind: "harness", harnessName: "status", description: "Claude's status" })
   expect(findSlash(catalog.entries, "context")).toMatchObject({ kind: "harness", harnessName: "context", description: "Claude's context" })
-  expect(names(catalog)).not.toContain("mi:context")
+  expect(names(catalog)).not.toContain("mi:status")
 })
 
 test("built-in aliases resolve directly to Mi commands", () => {
   const catalog = slashCatalog({ commands: mi, harness: [] })
+  expect(findSlash(catalog.entries, "clear")).toMatchObject({ kind: "mi", name: "new", aliases: ["clear"] })
   expect(findSlash(catalog.entries, "model")).toMatchObject({ kind: "mi", name: "models", aliases: ["model"] })
   expect(findSlash(catalog.entries, "resume")).toMatchObject({ name: "sessions", aliases: ["resume", "continue"] })
   expect(findSlash(catalog.entries, "cwd")).toMatchObject({ name: "cd", arguments: true })

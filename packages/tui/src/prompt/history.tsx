@@ -25,7 +25,7 @@ export type PastedText = {
 }
 
 // `path` is the local file a pasted attachment was read from. `server` is the origin of the server whose machine a
-// `file:` uri without a path or an `@` mention names a file on, recorded when history or the stash keeps it, and "" for
+// `file:` uri without a path or an `@` mention names a file on, recorded when history keeps it, and "" for
 // an entry written before that. Both stay in the TUI.
 export type PromptFile = Types.DeepMutable<PromptInput.FileAttachment> & { path?: string; server?: string }
 
@@ -135,17 +135,17 @@ export function removePrompt(
   }
 }
 
-/** Where history and the stash keep the images they were given as bytes. */
+/** Where history keeps the images it was given as bytes. */
 export function promptMediaDirectory(state: string) {
   return path.join(state, "prompt-media")
 }
 
-/** The identity history and the stash record a server's files under: its URL's origin, or "" when it has none. */
+/** The identity history records a server's files under: its URL's origin, or "" when it has none. */
 export function promptServer(url: string | undefined) {
   return (url && URL.parse(url)?.origin) || ""
 }
 
-// History and the stash never keep an image's bytes. One keeps its local file as a `file://` uri, and one
+// History never keeps an image's bytes. One keeps its local file as a `file://` uri, and one
 // without a file gets one under `state` now, so an entry written right after a restore has it too. Sending reads it again. A
 // server's own file keeps the server it came from, `server` unless it was recalled from another.
 export function persistablePrompt(prompt: PromptInfo, state: string, server: string): PromptInfo {
@@ -191,7 +191,7 @@ function writeImage(directory: string, base64: string, mime: string) {
 }
 
 /**
- * Restarts the grace window of each kept image `prompt` names, for a prompt put back in the composer: the stash entry
+ * Restarts the grace window of each kept image `prompt` names, for a prompt put back in the composer: the history entry
  * it came from may have been the last to name them.
  */
 export function keepPromptMedia(prompt: PromptInfo, state: string) {
@@ -200,7 +200,7 @@ export function keepPromptMedia(prompt: PromptInfo, state: string) {
   })
 }
 
-// Long enough for a draft in another window to reach history or the stash.
+// Long enough for a draft in another window to reach history.
 const PROMPT_MEDIA_GRACE_MS = 24 * 60 * 60 * 1000
 
 function touch(file: string) {
@@ -211,23 +211,21 @@ function touch(file: string) {
 }
 
 /**
- * Deletes the kept images that no history or stash entry names. A file is named for its content, so its name in either
+ * Deletes the kept images that no history entry names. A file is named for its content, so its name in the history
  * file's text is a reference. A file written within the grace window may belong to another window's draft and stays,
- * and nothing is deleted when either file cannot be read.
+ * and nothing is deleted when the file cannot be read.
  */
 export async function prunePromptMedia(state: string) {
   const directory = promptMediaDirectory(state)
   const names = await readdir(directory).catch(() => [])
   if (names.length === 0) return
-  const [history, stash] = await Promise.all(
-    ["prompt-history.jsonl", "prompt-stash.jsonl"].map((name) =>
-      readText(path.join(state, name)).catch((error) => (error?.code === "ENOENT" ? "" : undefined)),
-    ),
+  const history = await readText(path.join(state, "prompt-history.jsonl")).catch((error) =>
+    error?.code === "ENOENT" ? "" : undefined,
   )
-  if (history === undefined || stash === undefined) return
+  if (history === undefined) return
   await Promise.all(
     names
-      .filter((name) => !history.includes(name) && !stash.includes(name))
+      .filter((name) => !history.includes(name))
       .map(async (name) => {
         const file = path.join(directory, name)
         const info = await stat(file).catch(() => undefined)

@@ -21,13 +21,13 @@ Unlike asking "make a plan first" in chat, `plan` mode enforces planning at the 
 
 ## Undo and redo
 
-`/undo` restores files changed by the last turn from per-turn shadow Git snapshots (`~/.local/share/mi/snapshots`, respecting `.gitignore` without touching your repo's Git state) and returns the prompt to the composer. Your edits to other files stay untouched. `/redo` restores it, and `/timeline` reverts to any earlier prompt.
+`/undo` restores files changed by the last turn from per-turn shadow Git snapshots (`~/.local/share/mi/snapshots`, respecting `.gitignore` without touching your repo's Git state) and returns the prompt to the composer. Your edits to other files stay untouched. `/redo` restores it, and clicking any earlier user message lets you revert to that point.
 
 Your next prompt commits the undo: the transcript truncates and the harness rewinds natively (or starts a fresh session with a transcript handoff where native rewind isn't supported; see [Harnesses](harnesses.md#supported-harnesses)). Mi never snapshots `/` or your home directory.
 
 ## Fork
 
-Fork copies a session up to a chosen prompt via `/fork`, `/timeline`, or `mi -c --fork` / `mi -s <id> --fork`. Harnesses with native forking copy their session too; others start a fresh session with the kept transcript handed over.
+Fork copies a session up to a chosen prompt via `/fork`, clicking a user message, or `mi -c --fork` / `mi -s <id> --fork`. Harnesses with native forking copy their session too; others start a fresh session with the kept transcript handed over.
 
 ## Switch harness mid-session
 

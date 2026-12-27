@@ -93,14 +93,6 @@ test("opens the subagent picker with down", () => {
   expect(config.keybinds.get("session.child.first")).toMatchObject([{ key: "down" }])
 })
 
-test("preserves pinned session bindings", () => {
-  const config = resolve({}, { terminalSuspend: true })
-
-  expect(config.keybinds.get("session.pin.toggle")).toMatchObject([{ key: "ctrl+f" }])
-  expect(config.keybinds.get("session.quick_switch.1")).toMatchObject([{ key: "<leader>1" }])
-  expect(config.keybinds.get("session.quick_switch.9")).toMatchObject([{ key: "<leader>9" }])
-})
-
 test("provides resolved config through Solid context", async () => {
   const config = resolve({ mode: "ask" }, { terminalSuspend: true })
 

@@ -12,9 +12,6 @@ import {
   Switch,
   type Accessor,
 } from "solid-js"
-import path from "node:path"
-import { EOL, tmpdir } from "node:os"
-import { mkdir, writeFile } from "node:fs/promises"
 import { useRoute, useRouteData } from "../../context/route"
 import { createStore, reconcile } from "solid-js/store"
 import { useData } from "../../context/data"
@@ -59,8 +56,6 @@ import { RetryProvider } from "../../component/retry-provider"
 import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
 import { useClient } from "../../context/client"
 import { useDialog } from "../../ui/dialog"
-import { DialogAlert } from "../../ui/dialog-alert"
-import { contextUsage, formatContextUsage } from "../../util/session"
 import { clickedLink } from "../../ui/link"
 import { DialogSelect } from "../../ui/dialog-select"
 import { DialogSessionRename } from "../../component/dialog-session-rename"
@@ -68,7 +63,6 @@ import { TodoItem } from "../../component/todo-item"
 import { statusLabel } from "../../component/dialog-workspace-file-changes"
 import { DialogMessage } from "./dialog-message"
 import { DialogFork } from "./dialog-fork"
-import { DialogTimeline } from "./dialog-timeline"
 import { UsageLimitNotice, useLimitNotice, useUsageAlerts } from "../../component/usage"
 import { Composer } from "./composer"
 import { busyCounts, busyTab } from "./composer/tabs"
@@ -87,8 +81,6 @@ import { useEpilogue } from "../../context/epilogue"
 import { normalizePath } from "../../util/path"
 import { PermissionPrompt } from "./permission"
 import { FormPrompt } from "./form"
-import { DialogExportOptions } from "../../ui/dialog-export-options"
-import { DialogExportResult } from "../../ui/dialog-export-result"
 import { useConfig } from "../../config"
 import { useMedia } from "../../context/media"
 import { serverFileExists } from "../../component/media/file"
@@ -175,10 +167,6 @@ export function Session(props: {
   const epilogue = useEpilogue()
   const clipboard = useClipboard()
   const paths = useTuiPaths()
-  const writeExport = async (file: string, content: string) => {
-    await mkdir(path.dirname(file), { recursive: true })
-    await writeFile(file, content)
-  }
   const route = useRouteData("session")
   const sessionID = route.sessionID
   const { navigate } = useRoute()
@@ -1203,15 +1191,6 @@ export function Session(props: {
       },
     },
     {
-      title: "Jump to message",
-      id: "session.timeline",
-      group: "Session",
-      slash: { name: "timeline" },
-      run: () => {
-        dialog.replace(() => <DialogTimeline sessionID={route.sessionID} onMove={jumpToMessage} />)
-      },
-    },
-    {
       title: "Find in session",
       id: "session.find",
       group: "Session",
@@ -1240,23 +1219,6 @@ export function Session(props: {
             }}
           />
         ))
-      },
-    },
-    // Mi: a fallback, offered while the harness has no `/context` of its own; it reads the usage the harness reported.
-    {
-      title: "View context usage",
-      id: "session.context",
-      group: "Session",
-      slash: { name: "context" },
-      run: () => {
-        const current = session()
-        const usage = contextUsage(messages(), data.location.model.list(current?.location), current?.revert?.messageID)
-        const cost = data.session.cost(route.sessionID)
-        const lines = [
-          usage ? `${formatContextUsage(usage.tokens, usage.percent)} tokens in context` : "The harness has not reported context usage yet",
-          ...(cost > 0 ? [`$${cost.toFixed(2)} spent`] : []),
-        ]
-        dialog.replace(() => <DialogAlert title="Context" message={lines.join("\n")} />)
       },
     },
     {
@@ -1506,51 +1468,6 @@ export function Session(props: {
           toast.show({ message: "Session transcript copied to clipboard!", variant: "success" })
         } catch {
           toast.show({ message: "Failed to copy session transcript", variant: "error" })
-        }
-        dialog.clear()
-      },
-    },
-    {
-      title: "Export session transcript",
-      id: "session.export",
-      group: "Session",
-      slash: {
-        name: "export",
-        aliases: ["share"],
-      },
-      run: async () => {
-        try {
-          const sessionData = session()
-          if (!sessionData) return
-
-          const options = await DialogExportOptions.show(dialog, true)
-
-          if (options === null) return
-
-          const transcript = await client.api.experimental.session.export({
-            sessionID: sessionData.id,
-            sanitize: options.format === "json" ? options.sanitize : undefined,
-          })
-          const content =
-            options.format === "markdown"
-              ? formatSessionTranscript(transcript.info, transcript.messages, options.thinking, options.tools)
-              : JSON.stringify(transcript, null, 2) + EOL
-
-          if (options.action === "copy") {
-            await clipboard.write(content)
-            dialog.clear()
-            toast.show({ message: "Copied to clipboard", variant: "success" })
-            return
-          }
-
-          const filepath = path.join(
-            options.location === "temp" ? tmpdir() : paths.cwd,
-            `session-${crypto.randomUUID()}.${options.format === "markdown" ? "md" : "json"}`,
-          )
-          await writeExport(filepath, content)
-          await DialogExportResult.show(dialog, filepath)
-        } catch {
-          toast.show({ message: "Failed to export session", variant: "error" })
         }
         dialog.clear()
       },

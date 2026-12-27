@@ -49,8 +49,6 @@ import { usePromptRestore } from "../../prompt/restore"
 import { Skill } from "@opencode/schema/skill"
 import { computePromptTraits } from "../../prompt/traits"
 import { expandPastedTextPlaceholders, expandTrackedPastedText } from "../../prompt/part"
-import { usePromptStash } from "../../prompt/stash"
-import { DialogStash } from "../dialog-stash"
 import { DialogPromptHistory } from "./history-search"
 import { type AutocompleteOption, type AutocompleteRef, Autocomplete } from "./autocomplete"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
@@ -214,7 +212,6 @@ export function Prompt(props: PromptProps) {
   const dialog = useDialog()
   const toast = useToast()
   const status = createMemo(() => data.session.status(props.sessionID ?? ""))
-  const stash = usePromptStash()
   const keymap = Keymap.use()
   const renderer = useRenderer()
   const measure = (text: string) => measureEditText(text, { widthMethod: renderer.widthMethod })
@@ -691,9 +688,6 @@ export function Prompt(props: PromptProps) {
     bindings: [
       "prompt.submit",
       "prompt.editor",
-      "prompt.stash",
-      "prompt.stash.pop",
-      "prompt.stash.list",
       "prompt.skills",
       "session.interrupt",
       "worktrees.open",
@@ -955,63 +949,10 @@ export function Prompt(props: PromptProps) {
     )
   }
 
-  function restoreStash(prompt: PromptInfo) {
+  function restoreHistoryPrompt(prompt: PromptInfo) {
     ref.set(prompt)
     setStore("mode", prompt.mode ?? "normal")
   }
-
-  const stashCommands = createMemo(() =>
-    [
-      {
-        title: "Stash prompt",
-        name: "prompt.stash",
-        category: "Prompt",
-        enabled: !!store.prompt.text,
-        run: () => {
-          if (!store.prompt.text) return
-          stash.push({ prompt: { ...store.prompt, mode: store.mode } })
-          resetComposer()
-          setStore("mode", "normal")
-          dialog.clear()
-        },
-      },
-      {
-        title: "Stash pop",
-        name: "prompt.stash.pop",
-        category: "Prompt",
-        enabled: stash.list().length > 0,
-        run: () => {
-          const entry = stash.pop()
-          if (entry) restoreStash(entry.prompt)
-          dialog.clear()
-        },
-      },
-      {
-        title: "Stash list",
-        name: "prompt.stash.list",
-        category: "Prompt",
-        enabled: stash.list().length > 0,
-        run: () => {
-          dialog.replace(() => <DialogStash onSelect={(entry) => restoreStash(entry.prompt)} />)
-        },
-      },
-    ].map(
-      ({ name, category, ...command }) =>
-        ({
-          id: name,
-          group: category,
-          bind: false,
-          palette: true as const,
-          ...command,
-        }) satisfies KeymapCommand,
-    ),
-  )
-
-  Keymap.createLayer(() => ({
-    mode: "global",
-    enabled: !disabled(),
-    commands: stashCommands(),
-  }))
 
   Keymap.createLayer(() => ({
     mode: "global",
@@ -1024,7 +965,7 @@ export function Prompt(props: PromptProps) {
         palette: true,
         enabled: history.entries.length > 0,
         run: () => {
-          dialog.replace(() => <DialogPromptHistory entries={history.entries} onSelect={restoreStash} />)
+          dialog.replace(() => <DialogPromptHistory entries={history.entries} onSelect={restoreHistoryPrompt} />)
         },
       },
     ],

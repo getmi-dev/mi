@@ -192,13 +192,14 @@ async function undoQueued(app: App) {
   await app.waitForFrame(() => true)
 }
 
-// Picks one of a message's actions from /timeline.
+// Picks one of a message's actions by clicking the user message in the transcript.
 async function messageAction(app: App, action: string) {
-  await app.mockInput.typeText("/timeline")
-  app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => frame.includes("Search timeline"))
-  app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => frame.includes(action))
+  const frame = await app.waitForFrame((frame) => frame.includes("What is in [Image 1]"))
+  const lines = frame.split("\n")
+  const y = lines.findIndex((line) => line.includes("What is in [Image 1]"))
+  const x = lines[y]!.indexOf("What is in [Image 1]") + 2
+  await app.mockMouse.click(x, y)
+  await app.waitForFrame((frame) => frame.includes("Search actions") && frame.includes(action))
   await app.mockInput.typeText(action)
   app.mockInput.pressEnter()
 }
