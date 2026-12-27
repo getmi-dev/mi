@@ -47,15 +47,13 @@ Auto-approve everyday workspace commands while keeping an OS sandbox on (Claude 
 2. Add user-level `deny` rules for sensitive paths (`secrets/*`) and `ask` rules for `git.push` or sensitive skills — user `deny` rules act as a hard floor that neither `.mi/permissions.json` nor subagent presets can loosen (see [Permission recipes](permissions.md#recipes)).
 3. For a one-off careful audit, override from the shell with `mi --mode ask --prompt "audit src/auth"`.
 
-## 4. Authenticated API calls & scripts without leaking credentials
+## 4. Authenticated commands via 1Password (`mi-1password`)
 
-Let an agent hit staging APIs or run authenticated smoke tests while keeping tokens out of chat, transcripts, and logs:
+Let an agent run authenticated smoke tests or scripts without pasting tokens into chat:
 
-1. Ask the agent to verify a staging endpoint using your `STAGING_TOKEN` secret—or add it ahead of time with `/secrets` → `a` (set TTL to `once` or `1h`).
-2. The agent calls `secrets_request` (if missing) and executes via `secrets_http` or `secrets_exec`.
-3. Even if the command or server echoes the token, Mi scrubs raw, URL-encoded, base64, and JSON-escaped forms before the model sees the output.
-
-Pair with scoped `secrets.http` / `secrets.exec` rules in `config.json` — see [Secrets permissions](secrets.md#permissions).
+1. Sync Mi's built-in skills with `mi skills sync` (or `/skills` → <kbd>tab</kbd>) so `mi-1password` is available across every harness.
+2. Give the agent a non-secret 1Password reference (for example `op://Dev/Staging/token`) or Environment ID, or invoke `/mi-1password`.
+3. The agent runs `STAGING_TOKEN="op://Dev/Staging/token" op run -- <command>` (or `op run --env-file=.env -- <command>`), letting 1Password prompt for approval, inject the secret only into the subprocess environment, and mask stdout/stderr.
 
 ## 5. Custom layout preset that adapts to terminal multiplexers
 

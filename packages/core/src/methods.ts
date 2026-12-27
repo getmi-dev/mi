@@ -2,7 +2,6 @@
 import type { Core, CreateInput } from "./core"
 import { applyImproveProposal, type ImproveProposal, type ImproveReport, type ImproveScope } from "./improve"
 import type { Mode } from "./permissions"
-import type { SecretInput, SecretReply } from "./secrets"
 import type { SudoReply } from "./sudo"
 import type { PromptInput } from "./session"
 import { computeStats, formatStats, formatStatsTabs, parsePeriod } from "./stats"
@@ -141,17 +140,6 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
   "native.list": (input: { directory?: string; limit?: number }) => core.nativeSessions(input),
   "native.import": (input: { harness: string; id: string; directory: string; project?: string; mode: Mode; title?: string }) =>
     core.importNative(input),
-
-  // ── Built-in Blind Secrets Vault ─────────────────────────────────────────────────────────
-  "secret.list": (input: { session: string }) => core.secretList(input.session),
-  "secret.set": (input: { session: string } & SecretInput) => {
-    const { session, ...secret } = input
-    return core.secretSet(session, secret)
-  },
-  "secret.delete": (input: { session: string; name: string }) => ({ deleted: core.secretDelete(input.session, input.name) }),
-  "secret.clear": (input: { session: string }) => ({ cleared: core.secretClear(input.session) }),
-  "secret.pending": (input: { session?: string }) => core.pendingSecretRequests(input.session),
-  "secret.reply": (input: { id: string; reply: SecretReply }) => ({ ok: core.replySecret(input.id, input.reply) }),
 
   // ── Built-in Sudo Prompt ─────────────────────────────────────────────────────────────────
   "sudo.pending": (input: { session?: string; project?: string }) => core.pendingSudoRequests(input.session, input.project),

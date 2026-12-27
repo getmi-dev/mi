@@ -34,7 +34,7 @@ export async function teardownHost(deps: {
 }
 
 function formatRpcDebugParams(method: string, params: unknown): string {
-  if (method === "sudo.reply" || method === "secret.reply" || method === "secret.set") return "[REDACTED]"
+  if (method === "sudo.reply") return "[REDACTED]"
   if (method === "session.shell" && params && typeof params === "object") {
     const { env: _, ...rest } = params as Record<string, unknown>
     return JSON.stringify(rest).slice(0, 300)

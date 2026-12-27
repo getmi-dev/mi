@@ -110,8 +110,6 @@ export const PLAN_MUTATION_PERMISSIONS: Ruleset = [
   { action: "git.worktree", resource: "*", effect: "deny" },
   { action: "pr.create", resource: "*", effect: "deny" },
   { action: "pr.comment", resource: "*", effect: "deny" },
-  { action: "secrets.write_env", resource: "*", effect: "deny" },
-  { action: "secrets.exec", resource: "*", effect: "deny" },
   { action: "sudo", resource: "*", effect: "deny" },
 ]
 

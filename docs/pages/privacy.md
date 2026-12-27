@@ -11,7 +11,7 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 
 ## Network & local IPC
 
-- **Direct vendor traffic only:** The only network traffic leaving your machine is each harness talking directly to its own vendor or configured provider (using your existing accounts, enterprise contracts, and API keys), optional `gh` calls on detected GitHub repositories (disable with `"git": { "forge": "off" }`) or when `mi improve --pr` is used, and explicit `secrets_http` requests.
+- **Direct vendor traffic only:** The only network traffic leaving your machine is each harness talking directly to its own vendor or configured provider (using your existing accounts, enterprise contracts, and API keys), and optional `gh` calls when `mi improve --pr` is used.
 - **Local stats & mining by default:** `mi stats` / `/stats` and default `mi improve` / `/improve` read local SQLite only and send nothing. `--pr` queries merged PR reviews via `gh`, and on-demand `--ai` or `--agent` sends mined findings to the harness you pick.
 - **Lazy harness launch:** A harness CLI runs only once you use it.
 - **Loopback IPC only:** Mi's background host binds to `127.0.0.1` behind a per-user `0600` token; the shared UI daemon listens on a user-only `0600` Unix socket in a `0700` directory.
@@ -28,7 +28,6 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 ## Local security guardrails
 
 - **Permission rules & OS sandboxes:** User `deny` rules in `config.json` form a hard floor that project rules and subagent presets cannot loosen; OS sandboxes run on Claude Code, Codex, and Muse Code. See [Permissions](permissions.md).
-- **Blind Secrets Vault:** Session secrets stay in host RAM with short TTLs, never enter LLM context or logs, and are scrubbed from all outputs. See [Secrets](secrets.md).
 - **Scoped `sudo`:** Checks `sudo` deny rules first and prompts outside model context via native OS auth or a masked TUI modal. See [Sudo](permissions.md#sudo).
 - **Hash-pinned project trust:** Repository `.mi/plugins/` and `.mi/tools/` never auto-run and re-prompt whenever any file hash changes. See [Project trust](plugins.md#project-trust-hash-pinned).
 

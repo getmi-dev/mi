@@ -3,7 +3,6 @@
 // - `restart` (`/restart`) asks the host to stop when no session is running, answered with `{ restarting }`. The
 //   window's next request starts a new host (HostClient reconnects).
 // - `stats` (`/stats`) reads the local stats for `{ period, project }`; `project` limits them to this window's project.
-// - `secret.*`: built-in blind secrets vault operations and masked modal replies.
 // - `sudo.*`: built-in sudo modal pending list and approval/password replies.
 // - `plugin.*`: plugin inventory, project trust approval/revocation, reload, and host↔TUI modal replies.
 import type { Handler } from "../context"
@@ -112,39 +111,6 @@ export const host: Handler = async (context, route) => {
     const { input } = await body<{ input?: { proposal?: unknown } }>(route.request)
     if (!input?.proposal || typeof input.proposal !== "object") throw badRequest("`proposal` is required")
     return json({ output: await context.host.call("improve.apply", { proposal: input.proposal as never, directory: context.directory }) })
-  }
-
-  // ── Built-in Blind Secrets Vault ─────────────────────────────────────────────────────────
-  if (method === "secret.list" || method === "secret.clear") {
-    const { input } = await body<{ input?: { session?: unknown } }>(route.request)
-    if (typeof input?.session !== "string") throw badRequest("`session` is required")
-    return json({ output: await context.host.call(method, { session: input.session }) })
-  }
-  if (method === "secret.set") {
-    const { input } = await body<{ input?: Record<string, unknown> }>(route.request)
-    if (typeof input?.session !== "string" || typeof input?.name !== "string" || typeof input?.value !== "string") {
-      throw badRequest("`session`, `name`, and `value` are required")
-    }
-    return json({ output: await context.host.call("secret.set", input as never) })
-  }
-  if (method === "secret.delete") {
-    const { input } = await body<{ input?: { session?: unknown; name?: unknown } }>(route.request)
-    if (typeof input?.session !== "string" || typeof input?.name !== "string") {
-      throw badRequest("`session` and `name` are required")
-    }
-    return json({ output: await context.host.call("secret.delete", { session: input.session, name: input.name }) })
-  }
-  if (method === "secret.pending") {
-    const { input } = await body<{ input?: { session?: unknown } }>(route.request)
-    const session = typeof input?.session === "string" ? input.session : undefined
-    return json({ output: await context.host.call("secret.pending", session ? { session } : {}) })
-  }
-  if (method === "secret.reply") {
-    const { input } = await body<{ input?: { id?: unknown; reply?: unknown } }>(route.request)
-    if (typeof input?.id !== "string" || !input?.reply || typeof input.reply !== "object") {
-      throw badRequest("`id` and `reply` are required")
-    }
-    return json({ output: await context.host.call("secret.reply", { id: input.id, reply: input.reply as never }) })
   }
 
   // ── Built-in Sudo Prompt ─────────────────────────────────────────────────────────────────

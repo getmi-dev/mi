@@ -177,7 +177,6 @@ describe("execSudo (TUI mode)", () => {
           prompts.push(req)
           return { action: "approve", password: "TopSecretSudoPassword!42" }
         },
-        scrub: (t) => t,
       },
       new AbortController().signal,
     )

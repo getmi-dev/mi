@@ -12,7 +12,6 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import type { FormInfo } from "@opencode/client"
 import { MI_TOOLS } from "./delegation"
-import type { SecretKind, SecretMetadata, SecretRecord, SecretScope } from "./secrets"
 import { canonicalProject, type ProjectTrustStatus, type TrustStore } from "./trust"
 
 export type PluginScope = "user" | "project"
@@ -51,13 +50,6 @@ export interface MiToolContext {
   /** Requests a custom modal from this plugin's TUI half (or built-in modal handler) and waits for its reply. */
   ui: {
     request<T = unknown>(kind: string, payload: Record<string, unknown>): Promise<T | undefined>
-  }
-  /** Access to the session's Blind Secrets Vault. Values are never exposed in tool outputs (auto-scrubbed). */
-  secrets: {
-    request(input: { name: string; kind?: SecretKind; reason: string; scope?: SecretScope }): Promise<SecretMetadata | undefined>
-    has(name: string): boolean
-    list(): SecretMetadata[]
-    withSecrets<T>(names: ReadonlyArray<string>, fn: (secrets: Readonly<Record<string, SecretRecord>>) => Promise<T> | T): Promise<T>
   }
   log(message: string, extra?: unknown): void
 }

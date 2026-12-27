@@ -74,7 +74,7 @@ export const Info = Schema.Struct({
         Schema.Union([Schema.Boolean, Schema.Record(Schema.String, Schema.Boolean)]),
       ).annotate({
         description:
-          'Configure Mi built-in skills (mi-commit, mi-pr, mi-pr-review): false disables all, or map names to true/false (e.g. { "mi-pr": false }); default true',
+          'Configure Mi built-in skills (mi-commit, mi-pr, mi-pr-review, mi-1password): false disables all, or map names to true/false (e.g. { "mi-pr": false }); default true',
       }),
       harnesses: Schema.optional(
         Schema.Record(Schema.String, Schema.Union([Schema.Boolean, Schema.String])),

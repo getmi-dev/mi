@@ -77,7 +77,7 @@ Only user-facing differences and caveats are listed below. For protocol and driv
 ### Pi
 
 - Uses your Pi providers (`<provider>/<id>`), thinking levels, extensions, slash commands, and skills without modifying Pi's config.
-- **Built-in bridge extension (`-e`):** Mi automatically loads a tiny built-in Pi extension so every Pi tool call routes through Mi's permission rules (with deny reasons) and Mi's built-in, secret, plugin, and custom tools work in Pi.
+- **Built-in bridge extension (`-e`):** Mi automatically loads a tiny built-in Pi extension so every Pi tool call routes through Mi's permission rules (with deny reasons) and Mi's built-in, plugin, and custom tools work in Pi.
 - **User MCP servers:** Configure user MCP servers directly in `~/.pi/agent/mcp.json` or `.pi/mcp.json` (`pi mcp add`); `mcp` entries in Mi's `config.json` aren't forwarded to Pi.
 - Supports mid-turn steering, `/compact`, session import, and whole-session forks.
 
