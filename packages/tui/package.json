@@ -36,11 +36,6 @@
       "node": "./src/util/string-width.node.ts",
       "default": "./src/util/string-width.bun.ts"
     },
-    "#zed-sqlite": {
-      "bun": "./src/editor-zed-sqlite.bun.ts",
-      "node": "./src/editor-zed-sqlite.node.ts",
-      "default": "./src/editor-zed-sqlite.bun.ts"
-    },
     "#runtime-plugin-support": {
       "bun": "./src/plugin/runtime-plugin-support.bun.ts",
       "node": "./src/plugin/runtime-plugin-support.node.ts",

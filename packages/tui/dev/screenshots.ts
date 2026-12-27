@@ -197,7 +197,6 @@ async function capturePreset(preset: BuiltinPreset, view: "splash" | "working"):
   const calls = createDemoFetch()
   let config: Config.Info = {
     animations: false,
-    prompt: { editor: false },
     tabs: { mode: "on", layout: "vertical" },
     session: { verbosity: "high", grouping: "none" },
   }

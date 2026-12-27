@@ -162,9 +162,6 @@ export const Info = Schema.Struct({
   ).annotate({ description: "Terminal integration settings" }),
   prompt: Schema.optional(
     Schema.Struct({
-      editor: Schema.optional(Schema.Boolean).annotate({
-        description: "Include the active editor file or selection as prompt context",
-      }),
       paste: Schema.optional(Schema.Literals(["compact", "full"])).annotate({
         description: "Display large pastes as compact placeholders or full text",
       }),

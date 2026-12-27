@@ -58,7 +58,6 @@ import {
 import { DialogProvider, useDialog } from "./ui/dialog"
 import { ErrorComponent } from "./component/error-component"
 import { PluginRouteMissing } from "./component/plugin-route-missing"
-import { EditorContextProvider } from "./context/editor"
 import { useEvent } from "./context/event"
 import { ClientProvider, useClient } from "./context/client"
 import { StartupLoading } from "./component/startup-loading"
@@ -186,7 +185,6 @@ const appBindingCommands = [
   "app.console",
   "terminal.title.toggle",
   "app.toggle.animations",
-  "app.toggle.file_context",
   "app.toggle.diffwrap",
   "app.toggle.paste_summary",
 ] as const
@@ -563,23 +561,21 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                               <FrecencyProvider>
                                                                 <PromptHistoryProvider>
                                                                   <PromptRefProvider>
-                                                                    <EditorContextProvider>
-                                                                      <AttentionProvider>
-                                                                        <PanelProvider>
-                                                                          <MediaProvider>
-                                                                            <PluginProvider
-                                                                              packages={input.packages}
-                                                                              directories={pluginDirectories}
-                                                                            >
-                                                                              <App
-                                                                                suspend={terminalHost?.suspend}
-                                                                                canSuspend={canSuspend}
-                                                                              />
-                                                                            </PluginProvider>
-                                                                          </MediaProvider>
-                                                                        </PanelProvider>
-                                                                      </AttentionProvider>
-                                                                    </EditorContextProvider>
+                                                                    <AttentionProvider>
+                                                                      <PanelProvider>
+                                                                        <MediaProvider>
+                                                                          <PluginProvider
+                                                                            packages={input.packages}
+                                                                            directories={pluginDirectories}
+                                                                          >
+                                                                            <App
+                                                                              suspend={terminalHost?.suspend}
+                                                                              canSuspend={canSuspend}
+                                                                            />
+                                                                          </PluginProvider>
+                                                                        </MediaProvider>
+                                                                      </PanelProvider>
+                                                                    </AttentionProvider>
                                                                   </PromptRefProvider>
                                                                 </PromptHistoryProvider>
                                                               </FrecencyProvider>
@@ -1603,20 +1599,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
           void config
             .update((draft) => {
               draft.animations = !(config.data.animations ?? true)
-            })
-            .catch(toast.error)
-          dialog.clear()
-        },
-      },
-      {
-        name: "app.toggle.file_context",
-        title: (config.data.prompt?.editor ?? true) ? "Disable file context" : "Enable file context",
-        category: "System",
-        palette: undefined,
-        run: () => {
-          void config
-            .update((draft) => {
-              draft.prompt = { ...draft.prompt, editor: !(config.data.prompt?.editor ?? true) }
             })
             .catch(toast.error)
           dialog.clear()
