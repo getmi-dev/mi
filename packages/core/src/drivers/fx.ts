@@ -269,18 +269,27 @@ class FxSession extends AcpSession<FxDriver> {
   protected override readonly buildMode = "ask"
   /** fx may report `ask` while enforcing its saved mode until the client writes `mode` at least once per session. */
   private modeWritten = false
+  private trimLeadingNewlines = false
 
   protected override opened() {
     this.modeWritten = false
+    this.trimLeadingNewlines = false
   }
 
   protected override reset() {
     this.modeWritten = false
+    this.trimLeadingNewlines = false
   }
 
   /** Strips `skill discovery warning:` lines fx emits on `agent_message_chunk` and logs them instead. */
   protected override filterMessageChunk(text: string): string | undefined {
-    if (!SKILL_DISCOVERY_WARNING_RE.test(text)) return text
+    if (!SKILL_DISCOVERY_WARNING_RE.test(text)) {
+      if (!this.trimLeadingNewlines) return text
+      const trimmed = text.replace(/^\r?\n+/, "")
+      if (trimmed.length === 0) return undefined
+      this.trimLeadingNewlines = false
+      return trimmed
+    }
     const kept: string[] = []
     const warnings: string[] = []
     for (const line of text.split(/\r?\n/)) {
@@ -290,6 +299,7 @@ class FxSession extends AcpSession<FxDriver> {
     if (warnings.length === 0) return text
     for (const warning of warnings) this.host.log("fx skill discovery warning", { warning })
     const remaining = kept.join("\n").replace(/^\n+/, "")
+    this.trimLeadingNewlines = remaining.length === 0
     return remaining.length > 0 ? remaining : undefined
   }
 

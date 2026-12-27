@@ -134,6 +134,11 @@ describe("subagent preset files", () => {
       expect(check("bash", { command: "wc -l src/math.ts" })).toBe("allow")
       expect(check("bash", { command: "pwd" })).toBe("allow")
       expect(check("bash", { command: "git diff HEAD~1" })).toBe("allow")
+      expect(check("bash", { command: "git ls-files | head -40" })).toBe("allow")
+      expect(check("bash", { command: "git status --short --branch; git diff HEAD -- src/math.ts; nl -ba src/math.ts; git ls-files | head -40" })).toBe("allow")
+      expect(check("bash", { command: "git rev-parse --show-toplevel" })).toBe("allow")
+      expect(check("bash", { command: "git grep average src/" })).toBe("allow")
+      expect(check("bash", { command: "git blame src/math.ts" })).toBe("allow")
 
       // Edits, mutating shell commands, redirections, in-place sed, and denied .env reads remain denied.
       expect(check("edit", { path: "src/math.ts" })).toBe("deny")
