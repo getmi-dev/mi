@@ -233,21 +233,29 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
   async listNative(input: { directory?: string; limit: number }): Promise<NativeSession[]> {
     if (!this.runtime.executable()) return []
     if (!(await this.canList())) return []
-    return this.withAgent(input.directory ?? os.homedir(), false, async (agent, init) => {
-      if (init.agentCapabilities?.sessionCapabilities?.list === undefined && !this.listsWithoutCapability) return []
-      await withTimeout(this.authenticate(agent, init), PROBE_TIMEOUT_MS, `${this.name} authenticate timed out`)
-      const list: ListSessionsResponse = await withTimeout(
-        agent.request("session/list", input.directory ? { cwd: input.directory } : {}),
-        PROBE_TIMEOUT_MS,
-        `${this.name} session/list timed out`,
-      )
-      return list.sessions.slice(0, input.limit).map((session) => ({
-        id: session.sessionId,
-        title: session.title ?? `${this.name} session`,
-        directory: session.cwd,
-        updated: session.updatedAt ? Date.parse(session.updatedAt) || 0 : 0,
-      }))
-    })
+    try {
+      return await this.withAgent(input.directory ?? os.homedir(), false, async (agent, init) => {
+        if (init.agentCapabilities?.sessionCapabilities?.list === undefined && !this.listsWithoutCapability) return []
+        await withTimeout(this.authenticate(agent, init), PROBE_TIMEOUT_MS, `${this.name} authenticate timed out`)
+        const list: ListSessionsResponse = await withTimeout(
+          agent.request("session/list", input.directory ? { cwd: input.directory } : {}),
+          PROBE_TIMEOUT_MS,
+          `${this.name} session/list timed out`,
+        )
+        return list.sessions.slice(0, input.limit).map((session) => ({
+          id: session.sessionId,
+          title: session.title ?? `${this.name} session`,
+          directory: session.cwd,
+          updated: session.updatedAt ? Date.parse(session.updatedAt) || 0 : 0,
+        }))
+      })
+    } catch (error) {
+      if (this.isSignInError(error)) {
+        this.signedOut()
+        return []
+      }
+      throw error
+    }
   }
 
   /** agy lists sessions without advertising it. */
@@ -422,6 +430,19 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
     return this.driver.name
   }
 
+  /** True when in `plan` mode and the ACP agent does not advertise a native `plan` mode. */
+  get planFallback(): boolean {
+    return this.agent === "plan" && !this.hasNativePlanMode()
+  }
+
+  protected hasNativePlanMode(): boolean {
+    const hasMode =
+      this.modes?.availableModes.some((item) => item.id === "plan" || item.id.slice(item.id.lastIndexOf("#") + 1) === "plan") ?? false
+    if (hasMode) return true
+    const modeOpt = this.config.find((option) => option.id === "mode" || option.category === "mode")
+    return modeOpt?.type === "select" ? flatOptions(modeOpt.options).some((option) => option.value === "plan") : false
+  }
+
   /** Prepends agent preset instructions to the first prompt on ACP harnesses (no symlinks required). */
   private withAgentInstructions(blocks: ContentBlock[], steer?: string): ContentBlock[] {
     if (steer || this.sentAgentInstructions) return blocks
@@ -464,6 +485,10 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
   /** Rewrites a notification before Mi reads it (routing a subagent's output to its child session). */
   protected normalize(notification: SessionNotification): SessionNotification {
     return notification
+  }
+  /** Filters or rewrites an `agent_message_chunk` text fragment; return undefined to drop it. */
+  protected filterMessageChunk(text: string): string | undefined {
+    return text
   }
   /** Handles a tool update the base shouldn't (agy's prefixed subagent calls); true when handled. */
   protected routeTool(_update: ToolUpdate): boolean {
@@ -964,11 +989,13 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
       case "agent_message_chunk":
       case "agent_thought_chunk": {
         if (update.content.type !== "text" || !update.content.text) return
+        const text = update.sessionUpdate === "agent_message_chunk" ? this.filterMessageChunk(update.content.text) : update.content.text
+        if (!text) return
         this.activity()
         const kind = update.sessionUpdate === "agent_message_chunk" ? "text" : "thought"
         const part = (this.parts[kind] ??= { id: `${this.nativeId}:${++this.parts.count}`, text: "" })
-        part.text += update.content.text
-        this.host.emit({ type: kind === "text" ? "text.delta" : "reasoning.delta", id: part.id, delta: update.content.text })
+        part.text += text
+        this.host.emit({ type: kind === "text" ? "text.delta" : "reasoning.delta", id: part.id, delta: text })
         return
       }
       case "tool_call":
@@ -1114,12 +1141,14 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
       case "agent_message_chunk":
       case "agent_thought_chunk": {
         if (update.content.type !== "text" || !update.content.text) return
+        const text = update.sessionUpdate === "agent_message_chunk" ? this.filterMessageChunk(update.content.text) : update.content.text
+        if (!text) return
         wake()
         const kind = update.sessionUpdate === "agent_message_chunk" ? "text" : "thought"
         const part = (child.parts[kind] ??= { id: `${child.id}:${++child.parts.count}`, text: "" })
-        part.text += update.content.text
+        part.text += text
         if (kind === "text") child.lastText = part.text
-        emit({ type: kind === "text" ? "text.delta" : "reasoning.delta", id: part.id, delta: update.content.text })
+        emit({ type: kind === "text" ? "text.delta" : "reasoning.delta", id: part.id, delta: text })
         return
       }
       case "tool_call":

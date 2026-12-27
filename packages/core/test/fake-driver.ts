@@ -26,7 +26,7 @@ export class FakeSession implements DriverSession {
   async stopSubagent(id: string) {
     this.stoppedSubagents.push(id)
   }
-  async configure() {}
+  async configure(_input: Parameters<DriverSession["configure"]>[0]) {}
   async close() {
     this.closed = true
   }

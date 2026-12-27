@@ -1,5 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { OpenCode, type FormInfo, type ModelInfo as OpenCodeModelInfo, type ProviderInfo, type SessionInfo, type SessionMessageInfo } from "@opencode/client"
+import { mkdtempSync, rmSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import {
+  OpenCode,
+  type CredentialEntry,
+  type FormInfo,
+  type IntegrationInfo,
+  type ModelInfo as OpenCodeModelInfo,
+  type ProviderInfo,
+  type SessionInfo,
+  type SessionMessageInfo,
+} from "@opencode/client"
+import { Core } from "../src/core"
+import { MI_TOOL_TIMEOUT_S } from "../src/delegation"
 import {
   OPENCODE_SIGN_IN,
   OpenCodeDriver,
@@ -30,6 +44,9 @@ interface FakeServerOptions {
   readonly coldModelResponses?: ReadonlyArray<ReadonlyArray<OpenCodeModelInfo>>
   readonly models?: ReadonlyArray<OpenCodeModelInfo>
   readonly providers?: ReadonlyArray<ProviderInfo>
+  readonly integrations?: ReadonlyArray<IntegrationInfo>
+  readonly credentials?: ReadonlyArray<CredentialEntry>
+  readonly agents?: ReadonlyArray<{ readonly id: string; readonly name?: string }>
   readonly defaultModel?: OpenCodeModelInfo | null
   readonly commands?: ReadonlyArray<{ readonly name: string; readonly description?: string }>
   readonly skills?: ReadonlyArray<{ readonly id: string; readonly name: string; readonly description?: string; readonly path: string; readonly content: string }>
@@ -37,6 +54,7 @@ interface FakeServerOptions {
   readonly sessions?: ReadonlyArray<SessionInfo>
   readonly messages?: Record<string, ReadonlyArray<SessionMessageInfo>>
   readonly disablePlanAgent?: boolean
+  readonly asyncPlanNotFound?: boolean
   readonly onPrompt?: (sessionID: string, body: Record<string, unknown>, server: FakeOpenCodeServer) => void
   readonly onCompact?: (sessionID: string, body: Record<string, unknown>, server: FakeOpenCodeServer) => void
   readonly onInterrupt?: (sessionID: string, server: FakeOpenCodeServer) => void
@@ -181,6 +199,28 @@ class FakeOpenCodeServer {
         if (req.method === "GET" && url.pathname === "/api/provider") {
           return Response.json({ location: { directory: "/project" }, data: options.providers ?? DEFAULT_PROVIDERS })
         }
+        if (req.method === "GET" && url.pathname === "/api/integration") {
+          return Response.json({ location: { directory: "/project" }, data: options.integrations ?? [] })
+        }
+        if (req.method === "GET" && url.pathname === "/api/credential") {
+          return Response.json({ data: options.credentials ?? [] })
+        }
+        if (req.method === "GET" && url.pathname === "/api/agent") {
+          if (options.agents) {
+            return Response.json({
+              location: { directory: "/project" },
+              data: options.agents.map((entry) => ({
+                id: entry.id,
+                name: entry.name ?? entry.id,
+                request: { settings: {}, headers: {}, body: {} },
+                mode: "primary",
+                hidden: false,
+                permissions: [],
+              })),
+            })
+          }
+          return Response.json({ message: "Not found" }, { status: 404 })
+        }
         if (req.method === "GET" && url.pathname === "/api/command") {
           return Response.json({
             location: { directory: "/project" },
@@ -229,10 +269,13 @@ class FakeOpenCodeServer {
         }
         const agentMatch = /^\/api\/session\/([^/]+)\/agent$/.exec(url.pathname)
         if (agentMatch && req.method === "POST") {
+          const sid = decodeURIComponent(agentMatch[1]!)
           const payload = (body ?? {}) as { agent?: string }
           if (options.disablePlanAgent && payload.agent === "plan") {
             return Response.json({ _tag: "AgentNotFoundError", message: "Agent plan not found" }, { status: 404 })
           }
+          const existing = this.sessions.get(sid)
+          if (existing && payload.agent) this.sessions.set(sid, { ...existing, agent: payload.agent })
           return new Response(null, { status: 204 })
         }
         if (/^\/api\/session\/[^/]+\/model$/.test(url.pathname) && req.method === "POST") {
@@ -242,7 +285,17 @@ class FakeOpenCodeServer {
         if (promptMatch && req.method === "POST") {
           const sid = decodeURIComponent(promptMatch[1]!)
           const payload = (body ?? {}) as Record<string, unknown>
-          queueMicrotask(() => options.onPrompt?.(sid, payload, this))
+          const current = this.sessions.get(sid)
+          if (options.asyncPlanNotFound && current?.agent === "plan") {
+            queueMicrotask(() => {
+              this.sendEvent({
+                type: "session.execution.failed",
+                data: { sessionID: sid, error: { type: "AgentNotFoundError", message: 'Agent not found: "plan"' } },
+              })
+            })
+          } else {
+            queueMicrotask(() => options.onPrompt?.(sid, payload, this))
+          }
           return Response.json({
             data: { id: payload.id ?? "inb_1", type: "user", time: { created: Date.now() }, delivery: payload.delivery ?? "queue", payload: { text: payload.text ?? "" } },
           })
@@ -392,12 +445,12 @@ describe("OpenCodeDriver helpers", () => {
     expect(parseOpenCodeModel("bad/")).toBeUndefined()
   })
 
-  test("buildOpenCodeEnv sets ephemeral password, strips v1 var, and merges MCP servers safely", () => {
+  test("buildOpenCodeEnv sets ephemeral password, strips v1 var, and merges MCP servers into OpenCode v2 mcp.servers", () => {
     const env = buildOpenCodeEnv({
       password: "secret-password",
       mcpServers: [
         ...SAMPLE_MCP_SERVERS,
-        { type: "remote", name: "mi", url: "http://127.0.0.1:9999/mcp", headers: {}, toolTimeout: 120, builtInMi: true },
+        { type: "remote", name: "mi", url: "http://127.0.0.1:9999/mcp/tok1", headers: {}, toolTimeout: MI_TOOL_TIMEOUT_S, builtInMi: true },
       ],
       baseEnv: {
         PATH: "/usr/bin",
@@ -409,18 +462,48 @@ describe("OpenCodeDriver helpers", () => {
     expect(env.OPENCODE_SERVER_PASSWORD).toBeUndefined()
     const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!)
     expect(config.theme).toBe("dark")
-    expect(config.mcp.existing).toEqual({ type: "local", command: ["foo"] })
-    expect(config.mcp.fs).toEqual({ type: "local", command: ["npx", "-y", "fs-server"], environment: { ROOT: "/p" } })
-    expect(config.mcp.api).toEqual({ type: "remote", url: "https://example.com/mcp", headers: { Authorization: "Bearer t" }, oauth: false })
-    expect(config.mcp.mi).toEqual({ type: "remote", url: "http://127.0.0.1:9999/mcp", oauth: false, timeout: { execution: 120_000 } })
+    expect(config.mcp.existing).toBeUndefined()
+    expect(config.mcp.servers.existing).toEqual({ type: "local", command: ["foo"] })
+    expect(config.mcp.servers.fs).toEqual({ type: "local", command: ["npx", "-y", "fs-server"], environment: { ROOT: "/p" } })
+    expect(config.mcp.servers.api).toEqual({ type: "remote", url: "https://example.com/mcp", headers: { Authorization: "Bearer t" }, oauth: false })
+    expect(config.mcp.servers.mi).toEqual({
+      type: "remote",
+      url: "http://127.0.0.1:9999/mcp/tok1",
+      oauth: false,
+      timeout: { execution: MI_TOOL_TIMEOUT_S * 1000 },
+    })
 
-    // Supports nested `mcp.servers` schema too.
+    // Fresh config with no existing OPENCODE_CONFIG_CONTENT also emits OpenCode v2 `mcp.servers` with `mi`.
+    const freshEnv = buildOpenCodeEnv({
+      password: "p1",
+      mcpServers: [{ type: "remote", name: "mi", url: "http://127.0.0.1:4321/mcp/tok", headers: {}, toolTimeout: MI_TOOL_TIMEOUT_S, builtInMi: true }],
+      baseEnv: {},
+    })
+    expect(JSON.parse(freshEnv.OPENCODE_CONFIG_CONTENT!)).toEqual({
+      mcp: {
+        servers: {
+          mi: {
+            type: "remote",
+            url: "http://127.0.0.1:4321/mcp/tok",
+            oauth: false,
+            timeout: { execution: MI_TOOL_TIMEOUT_S * 1000 },
+          },
+        },
+      },
+    })
+
+    // Preserves `mcp.timeout` and merges existing `mcp.servers`.
     const nestedEnv = buildOpenCodeEnv({
       password: "p2",
       mcpServers: [SAMPLE_MCP_SERVERS[0]!],
-      baseEnv: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ mcp: { servers: { browse: { type: "local", command: ["browse"] } } } }) },
+      baseEnv: {
+        OPENCODE_CONFIG_CONTENT: JSON.stringify({
+          mcp: { timeout: { startup: 5000 }, servers: { browse: { type: "local", command: ["browse"] } } },
+        }),
+      },
     })
     const nested = JSON.parse(nestedEnv.OPENCODE_CONFIG_CONTENT!)
+    expect(nested.mcp.timeout).toEqual({ startup: 5000 })
     expect(nested.mcp.servers.browse).toBeDefined()
     expect(nested.mcp.servers.fs).toBeDefined()
   })
@@ -568,6 +651,109 @@ describe("OpenCodeDriver.status", () => {
     expect(status.installed).toBe(true)
     expect(status.problem).toContain("authentication")
     expect(status.problem).not.toContain(fake.password)
+  })
+
+  test("avoids expired default provider when a healthy provider exists and surfaces a clear warning", async () => {
+    const fake = startFakeServer({
+      defaultModel: DEFAULT_MODELS[1]!, // openai/gpt-5
+      providers: [
+        { id: "openai", name: "OpenAI", activation: "auto", package: "@ai-sdk/openai", integrationID: "openai" },
+        { id: "anthropic", name: "Anthropic", activation: "enabled", package: "@ai-sdk/anthropic", integrationID: "anthropic" },
+      ],
+      integrations: [
+        {
+          id: "openai",
+          name: "OpenAI",
+          methods: [],
+          connections: [{ type: "credential", id: "cred_openai", label: "OpenAI", method: "oauth" }],
+        } as unknown as IntegrationInfo,
+      ],
+      credentials: [
+        {
+          id: "cred_openai",
+          integrationID: "openai",
+          label: "OpenAI",
+          active: true,
+          value: { type: "oauth", methodID: "oauth", access: "tok", refresh: "ref", expires: Date.now() - 60_000 },
+        },
+      ],
+    })
+    const driver = new OpenCodeDriver(fake.runtime())
+    const status = await driver.status()
+    expect(status.signedIn).toBe(true)
+    expect(status.defaultModel).toBe("anthropic/claude-sonnet-4-6")
+    expect(status.warning).toContain("OpenAI")
+    expect(status.warning).toContain("opencode auth login")
+  })
+
+  test("reports signedIn: false when all connected providers require re-authentication", async () => {
+    const fake = startFakeServer({
+      models: [DEFAULT_MODELS[1]!],
+      defaultModel: DEFAULT_MODELS[1]!,
+      providers: [{ id: "openai", name: "OpenAI", activation: "auto", package: "@ai-sdk/openai", integrationID: "openai" }],
+      integrations: [
+        {
+          id: "openai",
+          name: "OpenAI",
+          methods: [],
+          connections: [
+            {
+              type: "credential",
+              id: "cred_openai",
+              label: "OpenAI",
+              method: "oauth",
+              status: { status: "needs_auth", message: "Token expired" },
+            },
+          ],
+        } as unknown as IntegrationInfo,
+      ],
+      credentials: [
+        {
+          id: "cred_openai",
+          integrationID: "openai",
+          label: "OpenAI",
+          active: true,
+          value: { type: "oauth", methodID: "oauth", access: "tok", refresh: "ref", expires: Date.now() - 60_000 },
+        },
+      ],
+    })
+    const driver = new OpenCodeDriver(fake.runtime())
+    const status = await driver.status()
+    expect(status.signedIn).toBe(false)
+    expect(status.models).toEqual([])
+    expect(status.problem).toContain("opencode auth login")
+  })
+
+  test("treats provider as healthy when an active env connection exists despite expired OAuth credential", async () => {
+    const fake = startFakeServer({
+      defaultModel: DEFAULT_MODELS[1]!,
+      providers: [{ id: "openai", name: "OpenAI", activation: "auto", package: "@ai-sdk/openai", integrationID: "openai" }],
+      integrations: [
+        {
+          id: "openai",
+          name: "OpenAI",
+          methods: [],
+          connections: [
+            { type: "env", name: "OPENAI_API_KEY" },
+            { type: "credential", id: "cred_openai", label: "OpenAI", method: "oauth" },
+          ],
+        } as unknown as IntegrationInfo,
+      ],
+      credentials: [
+        {
+          id: "cred_openai",
+          integrationID: "openai",
+          label: "OpenAI",
+          active: true,
+          value: { type: "oauth", methodID: "oauth", access: "tok", refresh: "", expires: Date.now() - 60_000 },
+        },
+      ],
+    })
+    const driver = new OpenCodeDriver(fake.runtime())
+    const status = await driver.status()
+    expect(status.signedIn).toBe(true)
+    expect(status.defaultModel).toBe("openai/gpt-5")
+    expect(status.warning).toBeUndefined()
   })
 })
 
@@ -918,9 +1104,95 @@ describe("OpenCodeSession configuration, lifecycle, and native history", () => {
     const session = driver.start({ directory: "/project", model: "anthropic/claude-sonnet-4-6", agent: "plan", access: "project" }, host)
 
     await session.prompt({ id: "p1", text: "plan", files: [] })
-    expect(events.some((e) => e.type === "notice" && e.level === "warning" && e.text.includes("plan"))).toBe(true)
+    expect(events.filter((e) => e.type === "notice" && e.level === "warning" && e.text.includes("plan"))).toHaveLength(1)
+    expect(session.planFallback).toBe(true)
     expect(session.nativeId).toBe("ses_1")
     await session.close()
+  })
+
+  test("proactively detects disabled plan agent from agent.list and emits fallback notice once", async () => {
+    const fake = startFakeServer({
+      agents: [{ id: "build" }, { id: "explore" }],
+      onPrompt: (sid, _body, srv) => {
+        srv.sendEvent({ type: "session.execution.succeeded", data: { sessionID: sid } })
+      },
+    })
+    const driver = new OpenCodeDriver(fake.runtime())
+    const { host, events } = createTestHost()
+    const session = driver.start({ directory: "/project", model: "anthropic/claude-sonnet-4-6", agent: "plan", access: "project" }, host)
+
+    await session.prompt({ id: "p1", text: "plan 1", files: [] })
+    await waitFor(() => events.some((e) => e.type === "turn.completed"))
+
+    const createReq = fake.requests.find((r) => r.method === "POST" && r.path === "/api/session")
+    expect((createReq?.body as { agent?: string })?.agent).toBe("build")
+    expect(session.planFallback).toBe(true)
+
+    await session.configure({ agent: "build" })
+    expect(session.planFallback).toBe(false)
+    await session.configure({ agent: "plan" })
+    expect(session.planFallback).toBe(true)
+    expect(events.filter((e) => e.type === "notice" && e.level === "warning" && e.text.includes("plan"))).toHaveLength(1)
+    await session.close()
+  })
+
+  test("recovers cleanly when switchAgent('plan') succeeds silently and prompt emits async Agent not found: 'plan'", async () => {
+    const fake = startFakeServer({
+      asyncPlanNotFound: true,
+      onPrompt: (sid, _body, srv) => {
+        srv.sendEvent({ type: "session.execution.started", data: { sessionID: sid } })
+        srv.sendEvent({ type: "session.text.ended", data: { sessionID: sid, assistantMessageID: "m1", ordinal: 0, text: "Planned safely." } })
+        srv.sendEvent({ type: "session.execution.succeeded", data: { sessionID: sid } })
+      },
+    })
+    const driver = new OpenCodeDriver(fake.runtime())
+    const { host, events } = createTestHost()
+    const session = driver.start({ directory: "/project", model: "anthropic/claude-sonnet-4-6", agent: "build", access: "project" }, host)
+
+    await session.prompt({ id: "p1", text: "start", files: [] })
+    await waitFor(() => events.filter((e) => e.type === "turn.completed").length === 1)
+
+    await session.configure({ agent: "plan" })
+    await session.prompt({ id: "p2", text: "plan carefully", files: [] })
+    await waitFor(() => events.filter((e) => e.type === "turn.completed").length === 2)
+
+    expect(events.filter((e) => e.type === "turn.completed").at(-1)).toMatchObject({ outcome: "succeeded" })
+    expect(events.filter((e) => e.type === "notice" && e.level === "warning" && e.text.includes("plan"))).toHaveLength(1)
+    expect(session.planFallback).toBe(true)
+    const switchReqs = fake.requests.filter((r) => r.method === "POST" && r.path.endsWith("/agent")).map((r) => (r.body as { agent?: string })?.agent)
+    expect(switchReqs).toEqual(["plan", "build"])
+    await session.close()
+  })
+
+  test("enforces read-only permissions (denying both edit and mutating shell) in full-access when OpenCode plan agent is disabled", async () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "mi-oc-plan-"))
+    const project = path.join(tmp, "proj")
+    const fake = startFakeServer({
+      agents: [{ id: "build" }],
+      onPrompt: (sid, _body, srv) => {
+        srv.sendEvent({ type: "session.execution.started", data: { sessionID: sid } })
+        srv.sendEvent({ type: "permission.asked", data: { id: "per_edit", sessionID: sid, action: "edit", resources: ["src/a.ts"] } })
+        srv.sendEvent({ type: "permission.asked", data: { id: "per_rm", sessionID: sid, action: "shell", resources: ["rm -rf dist"] } })
+        srv.sendEvent({ type: "permission.asked", data: { id: "per_diff", sessionID: sid, action: "shell", resources: ["git diff"] } })
+        srv.sendEvent({ type: "permission.asked", data: { id: "per_read", sessionID: sid, action: "read", resources: ["src/a.ts"] } })
+      },
+    })
+    const driver = new OpenCodeDriver(fake.runtime())
+    const core = new Core({ dataDir: tmp, configFile: path.join(tmp, "config.json"), log: () => {}, drivers: [driver], flushMs: 0 })
+    try {
+      const info = core.create({ directory: project, harness: "opencode", model: "anthropic/claude-sonnet-4-6", agent: "plan", mode: "full-access" })
+      await core.prompt(info.id, { id: "p1", text: "review", files: [], delivery: "steer" })
+      await waitFor(() => fake.requests.filter((r) => r.path.includes("/permission/")).length === 4)
+
+      const replyFor = (id: string) => fake.requests.find((r) => r.path.endsWith(`/permission/${id}/reply`))?.body
+      expect(replyFor("per_edit")).toMatchObject({ decision: "reject" })
+      expect(replyFor("per_rm")).toMatchObject({ decision: "reject" })
+      expect(replyFor("per_diff")).toEqual({ decision: "once" })
+      expect(replyFor("per_read")).toEqual({ decision: "once" })
+    } finally {
+      await core.close()
+      rmSync(tmp, { recursive: true, force: true })
+    }
   })
 
   test("compacts a session and reports compaction lifecycle", async () => {

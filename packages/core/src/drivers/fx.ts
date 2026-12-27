@@ -24,6 +24,8 @@ const SIGN_IN = "fx is not signed in. Run `fx login`, then try again."
 const DEFAULT_EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const
 const DEFAULT_EFFORT = "medium"
 const SEARCH_GLOB_TOOLS = new Set(["glob", "find_files"])
+const SKILL_DISCOVERY_WARNING_RE = /skill discovery warning:/i
+const SKILL_DISCOVERY_WARNING_LINE_RE = /^\s*skill discovery warning:/i
 
 /** fx's built-in backends in the order its `provider` config option lists them. */
 const BUILT_IN_BACKENDS = [
@@ -274,6 +276,21 @@ class FxSession extends AcpSession<FxDriver> {
 
   protected override reset() {
     this.modeWritten = false
+  }
+
+  /** Strips `skill discovery warning:` lines fx emits on `agent_message_chunk` and logs them instead. */
+  protected override filterMessageChunk(text: string): string | undefined {
+    if (!SKILL_DISCOVERY_WARNING_RE.test(text)) return text
+    const kept: string[] = []
+    const warnings: string[] = []
+    for (const line of text.split(/\r?\n/)) {
+      if (SKILL_DISCOVERY_WARNING_LINE_RE.test(line)) warnings.push(line.trim())
+      else kept.push(line)
+    }
+    if (warnings.length === 0) return text
+    for (const warning of warnings) this.host.log("fx skill discovery warning", { warning })
+    const remaining = kept.join("\n").replace(/^\n+/, "")
+    return remaining.length > 0 ? remaining : undefined
   }
 
   protected override toolResult(state: AcpToolState): AcpToolResult {

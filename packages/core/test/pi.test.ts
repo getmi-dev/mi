@@ -465,13 +465,73 @@ describe("PiSession steering, abort, model/thinking config, and custom agent", (
     await session.configure({ variant: "low" })
     expect(fake.requests).toContainEqual({ type: "set_thinking_level", level: "low" })
 
-    // Switching from plan -> build restarts Pi on the same --session without --tools.
+    // Switching from plan -> build restarts Pi on the same --session with explicit build --tools.
     await session.configure({ agent: "build" })
     expect(fake.closed).toBe(true)
     await session.prompt({ id: "p2", text: "Build", files: [] })
-    expect(connects[1]?.command).toContain("--session")
-    expect(connects[1]?.command).toContain("/tmp/pi-sessions/session-1.jsonl")
-    expect(connects[1]?.command).not.toContain("--tools")
+    expect(connects[1]?.command).toEqual([
+      "/usr/bin/pi",
+      "--mode",
+      "rpc",
+      "--session",
+      "/tmp/pi-sessions/session-1.jsonl",
+      "-e",
+      expect.stringContaining("mi-pi-gate"),
+      "--tools",
+      "+read,+bash,+edit,+write",
+      "--append-system-prompt",
+      SAMPLE_USER_AGENT.prompt,
+    ])
+
+    await session.close()
+  })
+
+  test("toggling plan -> build -> plan always passes explicit --tools so build restores read/bash/edit/write", async () => {
+    const { runtime, connects, lastFake } = makePiRuntime((opts) => new ScriptedPi(opts))
+    const driver = new PiDriver(runtime)
+    const { host } = createTestHost()
+    const session = driver.start({ directory: "/repo", model: "default", agent: "plan", access: "project" }, host)
+
+    await session.prompt({ id: "p1", text: "Plan", files: [] })
+    expect(connects[0]?.command).toEqual([
+      "/usr/bin/pi",
+      "--mode",
+      "rpc",
+      "-e",
+      expect.stringContaining("mi-pi-gate"),
+      "--tools",
+      "read,grep,find,ls",
+    ])
+    lastFake().emit({ type: "agent_end", messages: [] })
+
+    await session.configure({ agent: "build" })
+    await session.prompt({ id: "p2", text: "Build", files: [] })
+    expect(connects[1]?.command).toEqual([
+      "/usr/bin/pi",
+      "--mode",
+      "rpc",
+      "--session",
+      "/tmp/pi-sessions/session-1.jsonl",
+      "-e",
+      expect.stringContaining("mi-pi-gate"),
+      "--tools",
+      "+read,+bash,+edit,+write",
+    ])
+    lastFake().emit({ type: "agent_end", messages: [] })
+
+    await session.configure({ agent: "plan" })
+    await session.prompt({ id: "p3", text: "Plan again", files: [] })
+    expect(connects[2]?.command).toEqual([
+      "/usr/bin/pi",
+      "--mode",
+      "rpc",
+      "--session",
+      "/tmp/pi-sessions/session-1.jsonl",
+      "-e",
+      expect.stringContaining("mi-pi-gate"),
+      "--tools",
+      "read,grep,find,ls",
+    ])
 
     await session.close()
   })
@@ -493,7 +553,7 @@ describe("PiSession steering, abort, model/thinking config, and custom agent", (
 
     await session.prompt({ id: "p1", text: "Hi", files: [] })
     expect(connects[0]?.env?.MI_PI_MCP_URL).toBe("http://127.0.0.1:4321/mcp/tok123")
-    expect(connects[0]?.command).toEqual(["/usr/bin/pi", "--mode", "rpc", "-e", expect.stringContaining("mi-pi-gate")])
+    expect(connects[0]?.command).toEqual(["/usr/bin/pi", "--mode", "rpc", "-e", expect.stringContaining("mi-pi-gate"), "--tools", "+read,+bash,+edit,+write"])
     expect(logs.some((l) => l.message.includes("inline MCP servers"))).toBe(false)
     await session.close()
   })
@@ -505,7 +565,7 @@ describe("PiSession steering, abort, model/thinking config, and custom agent", (
     const session = driver.start({ directory: "/repo", model: "default", agent: "build", access: "project" }, host)
 
     await session.prompt({ id: "p1", text: "Hi", files: [] })
-    expect(connects[0]?.command).toEqual(["/usr/bin/pi", "--mode", "rpc", "-e", expect.stringContaining("mi-pi-gate")])
+    expect(connects[0]?.command).toEqual(["/usr/bin/pi", "--mode", "rpc", "-e", expect.stringContaining("mi-pi-gate"), "--tools", "+read,+bash,+edit,+write"])
     expect(connects[0]?.command).not.toContain("--system-prompt")
     expect(connects[0]?.command).not.toContain("--append-system-prompt")
 
@@ -701,7 +761,7 @@ describe("PiDriver session resume, fork, listNative, and readNative", () => {
     )
 
     await session.prompt({ id: "p1", text: "Continue", files: [] })
-    expect(connects[0]?.command).toEqual(["/usr/bin/pi", "--mode", "rpc", "--session", resumeFile, "-e", expect.stringContaining("mi-pi-gate")])
+    expect(connects[0]?.command).toEqual(["/usr/bin/pi", "--mode", "rpc", "--session", resumeFile, "-e", expect.stringContaining("mi-pi-gate"), "--tools", "+read,+bash,+edit,+write"])
     expect(session.nativeId).toBe(resumeFile)
     await session.close()
   })
