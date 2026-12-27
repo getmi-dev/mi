@@ -19,6 +19,8 @@ export interface BridgeOptions {
   readonly host: HostConnection
   /** The directory Mi was started in: the project. */
   readonly directory: string
+  /** Originating window environment variables forwarded to `!` shell commands. */
+  readonly env?: Readonly<Record<string, string>>
   /** Permission mode of new sessions that don't name one. Default `full-access`. */
   readonly mode?: Mode
   readonly version?: string
@@ -155,6 +157,10 @@ export class Bridge implements Context {
 
   get directory() {
     return this.options.directory
+  }
+
+  get env() {
+    return this.options.env
   }
 
   get mode(): Mode {

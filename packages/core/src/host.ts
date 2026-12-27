@@ -17,6 +17,31 @@ const IDLE_MS = 10_000
 const POLL_MS = 2_000
 const MAX_LOG_BYTES = 5 * 1024 * 1024
 
+/**
+ * Shuts down the host in safe order: close Core (flushing and closing SQLite) BEFORE removing
+ * `host.json` and disconnecting WebSocket clients, so reconnecting windows never spawn a new host
+ * while the old one is still holding or checkpointing `mi.db`.
+ */
+export async function teardownHost(deps: {
+  closeCore: () => Promise<void>
+  unlinkRuntime: () => void
+  stopServer: () => void
+  log: (message: string, extra?: unknown) => void
+}) {
+  await deps.closeCore().catch((error: unknown) => deps.log("close failed", { error: String(error) }))
+  deps.unlinkRuntime()
+  deps.stopServer()
+}
+
+function formatRpcDebugParams(method: string, params: unknown): string {
+  if (method === "sudo.reply" || method === "secret.reply" || method === "secret.set") return "[REDACTED]"
+  if (method === "session.shell" && params && typeof params === "object") {
+    const { env: _, ...rest } = params as Record<string, unknown>
+    return JSON.stringify(rest).slice(0, 300)
+  }
+  return JSON.stringify(params ?? {}).slice(0, 300)
+}
+
 export async function runHost(options: { build: string }) {
   const dirs = miDirs()
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
@@ -44,13 +69,20 @@ export async function runHost(options: { build: string }) {
   /** Per-socket watched session IDs; sockets without an entry receive all events (legacy/unfiltered). */
   const watched = new WeakMap<ServerWebSocket<unknown>, Set<string>>()
   let stopping = false
+  let idleTimer: ReturnType<typeof setInterval> | undefined
   const stop = async (why: string) => {
     if (stopping) return
     stopping = true
+    if (idleTimer) clearInterval(idleTimer)
     log(`host stopping: ${why}`)
-    if (readRuntime(dirs.data)?.pid === process.pid) rmSync(runtimeFile(dirs.data), { force: true })
-    server.stop(true)
-    await core.close().catch((error: unknown) => log("close failed", { error: String(error) }))
+    await teardownHost({
+      closeCore: () => core.close(),
+      unlinkRuntime: () => {
+        if (readRuntime(dirs.data)?.pid === process.pid) rmSync(runtimeFile(dirs.data), { force: true })
+      },
+      stopServer: () => server.stop(true),
+      log,
+    })
     process.exit(0)
   }
   const handlers = methods(core, {
@@ -75,6 +107,7 @@ export async function runHost(options: { build: string }) {
     hostname: "127.0.0.1",
     port: 0,
     fetch(request, server) {
+      if (stopping) return new Response("Host is stopping", { status: 503 })
       const url = new URL(request.url)
       const mcp = /^\/mcp\/([\w-]+)$/.exec(url.pathname)
       if (mcp) {
@@ -101,9 +134,12 @@ export async function runHost(options: { build: string }) {
         } catch {
           return
         }
+        if (stopping) {
+          if (request.id) send(socket, JSON.stringify({ id: request.id, error: { message: "Mi's host is restarting", status: 400 } }))
+          return
+        }
         if (process.env.MI_DEBUG_RPC) {
-          const sensitive = request.method === "sudo.reply" || request.method === "secret.reply" || request.method === "secret.set"
-          log("rpc", { method: request.method, params: sensitive ? "[REDACTED]" : JSON.stringify(request.params ?? {}).slice(0, 300) })
+          log("rpc", { method: request.method, params: formatRpcDebugParams(request.method, request.params) })
         }
         if ((request.method as string) === "client.watch") {
           const sessions = (request.params as { sessions?: unknown } | undefined)?.sessions
@@ -184,7 +220,7 @@ export async function runHost(options: { build: string }) {
   log(`host ${process.pid} listening on ${server.port}`)
 
   let idleSince = Date.now()
-  setInterval(() => {
+  idleTimer = setInterval(() => {
     if (clients.size > 0 || core.working) idleSince = Date.now()
     else if (Date.now() - idleSince > IDLE_MS) void stop("no window is connected")
   }, POLL_MS)

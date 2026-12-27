@@ -123,8 +123,12 @@ const hostCommand = resolveHostCommand(isBuilt, selfBinary)
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────────────────────
 
+const windowEnv = Object.fromEntries(
+  Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+)
+
 const host = new HostClient({ dirs, build: resolveBuildId(isBuilt, pkg.version), command: hostCommand, log })
-const bridge = new Bridge({ host, directory, mode, version: pkg.version, dataDir: dirs.data, log })
+const bridge = new Bridge({ host, directory, env: windowEnv, mode, version: pkg.version, dataDir: dirs.data, log })
 
 let reported = false
 const reportOnExit = (error: unknown) => {

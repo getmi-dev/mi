@@ -51,7 +51,12 @@ export const prompting: Handler = async (context, route) => {
       const input = await body<{ id?: string; command?: unknown }>(session.request)
       if (typeof input.command !== "string" || !input.command.trim()) throw badRequest("command is required")
       context.watchSession(sessionID)
-      await context.host.call("session.shell", { session: sessionID, command: input.command, ...(input.id ? { id: input.id } : {}) })
+      await context.host.call("session.shell", {
+        session: sessionID,
+        command: input.command,
+        ...(input.id ? { id: input.id } : {}),
+        ...(context.env ? { env: { ...context.env } } : {}),
+      })
       return noContent()
     }
     case "POST compact": {

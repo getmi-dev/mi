@@ -9,6 +9,8 @@ export interface Context {
   readonly host: HostConnection
   /** The directory Mi was started in: the project. */
   readonly directory: string
+  /** Originating window environment variables forwarded to `!` shell commands. */
+  readonly env?: Readonly<Record<string, string>>
   readonly events: EventHub
   readonly files: Files
   /** File lookup helper scoped to a specific project or worktree directory. */

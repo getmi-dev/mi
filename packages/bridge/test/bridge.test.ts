@@ -778,4 +778,62 @@ describe("catalog, harness, native and media", () => {
       shared.dispose()
     }
   })
+
+  test("POST /api/session/:id/shell forwards each window Bridge's env to session.shell and mi.host/info routes host.info", async () => {
+    const created = await call("POST", "/api/session", { title: "env test" })
+    const sessionID = created.body.data.id as string
+
+    const win2Calls: Array<{ method: string; params: unknown }> = []
+    const hostProxy: HostConnection = {
+      call: (async (method: string, params?: unknown) => {
+        win2Calls.push({ method, params })
+        if (method === "host.info") return { pid: 4242, build: "test", working: false }
+        return (core as unknown as Record<string, unknown>) && method === "session.shell"
+          ? core.session((params as { session: string }).session).shell(
+              (params as { command: string }).command,
+              (params as { id?: string }).id,
+              (params as { env?: Record<string, string> }).env,
+            )
+          : null
+      }) as HostConnection["call"],
+      onEvents: () => () => true,
+      onReconnect: () => () => true,
+    }
+
+    const win2Bridge = new Bridge({
+      host: hostProxy,
+      directory: project,
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        MI_WINDOW_TAG: "window-two",
+      },
+      dataDir: root,
+    })
+    try {
+      const shellRes = await win2Bridge.fetch(`http://mi.localhost/api/session/${sessionID}/shell`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: "sh_win2", command: 'printf "%s" "$MI_WINDOW_TAG"' }),
+      })
+      expect(shellRes.status).toBe(204)
+      const shellCall = win2Calls.find((entry) => entry.method === "session.shell")
+      expect(shellCall?.params).toMatchObject({
+        session: sessionID,
+        id: "sh_win2",
+        env: { MI_WINDOW_TAG: "window-two" },
+      })
+      const msg = core.view(sessionID).messages.at(-1) as unknown as { output: { output: string } }
+      expect(msg.output.output).toBe("window-two")
+
+      const infoRes = await win2Bridge.fetch("http://mi.localhost/api/rpc/mi.host/info", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ input: {} }),
+      })
+      expect(infoRes.status).toBe(200)
+      expect(await infoRes.json()).toEqual({ output: { pid: 4242, build: "test", working: false } })
+    } finally {
+      win2Bridge.close()
+    }
+  })
 })
