@@ -32,7 +32,7 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 | Check harness sign-in & capabilities | [Harnesses](harnesses.md) |
 | Explore the sidebar, tabs, inspector & prompt tools | [Interface & sidebar](interface.md) |
 | Review diffs and view images or video | [Diffs & media](diffs-media.md) |
-| Use worktrees, `/commit` and `/pr` | [Git & worktrees](git-worktrees.md) |
+| Use worktrees & Git/PR skills | [Git & worktrees](git-worktrees.md) |
 | Control what agents may run | [Permissions](permissions.md) |
 | Hand secrets to agents safely | [Secrets](secrets.md) |
 | Add custom tools and plugins | [Plugins & custom tools](plugins.md) |

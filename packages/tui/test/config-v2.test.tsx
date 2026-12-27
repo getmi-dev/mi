@@ -25,7 +25,8 @@ test("validates unified plugins map, sudo string, subagents boolean/map, mcp env
       mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
       writer: "claude/haiku",
       titles: false,
-      git: { forge: "github" },
+      instructions: { source: "~/.agents/AGENTS.md", claude: true },
+      skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { kiro: false } },
     }),
   ).toEqual({
     plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
@@ -34,7 +35,8 @@ test("validates unified plugins map, sudo string, subagents boolean/map, mcp env
     mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
     writer: "claude/haiku",
     titles: false,
-    git: { forge: "github" },
+    instructions: { source: "~/.agents/AGENTS.md", claude: true },
+    skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { kiro: false } },
   })
   expect(decodeInfo({ subagents: false })).toEqual({ subagents: false })
   expect(decodeInfo({ subagents: true })).toEqual({ subagents: true })

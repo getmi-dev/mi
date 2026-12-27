@@ -53,7 +53,8 @@ if (values.help) {
 mi stats [options]   Where your agent hours and money go (mi stats --help). A directory named stats: mi ./stats
 mi improve [options] Mine local sessions & PR reviews for AGENTS.md, skills, agents, and rules (mi improve --help)
 mi trust [cmd] [dir] Inspect or approve project-local .mi/plugins and .mi/tools (mi trust --help)
-mi instructions [cmd] Sync ~/.config/mi/AGENTS.md across installed harnesses (mi instructions --help)
+mi instructions [cmd] Sync global AGENTS.md across installed harnesses (mi instructions --help)
+mi skills [cmd]      Manage Mi built-in skills and sync ~/.agents/skills across harnesses (mi skills --help)
 mi host              Run the shared background host (normally started automatically). A directory named host: mi ./host
 
 One terminal UI for Claude Code, Codex and other coding agent harnesses.

@@ -101,13 +101,14 @@ export function runInstructions(argv: ReadonlyArray<string>, overrides: RunInstr
     return 0
   }
 
-  const { config, customHarnessNames } = readInstructionsConfigFile(resolveConfigFile(configDir))
+  const { config, source, customHarnessNames } = readInstructionsConfigFile(resolveConfigFile(configDir))
 
   const baseOptions: InstructionsOptions = {
     configDir,
     dataDir,
     home,
     env,
+    ...(source ? { source } : {}),
     config,
     customHarnessNames,
     ...(overrides.which ? { which: overrides.which } : {}),

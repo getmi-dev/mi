@@ -10,7 +10,7 @@ export type CommandOverride = string | false | { readonly name?: string; readonl
 export type CommandOverrides = Readonly<Record<string, CommandOverride>>
 
 export type SlashSource = "mi" | "plugin" | "harness" | "skill" | "mcp"
-export type SkillOrigin = "shared" | "project" | "harness"
+export type SkillOrigin = "builtin" | "shared" | "project" | "harness"
 
 export interface MiSlashCommand {
   readonly id?: string

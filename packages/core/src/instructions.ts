@@ -117,6 +117,8 @@ export interface InstructionsOptions {
   readonly dataDir: string
   readonly home?: string
   readonly env?: NodeJS.ProcessEnv
+  /** Optional explicit source AGENTS.md path (`instructions.source` in `config.json`). */
+  readonly source?: string
   /** Parsed `instructions` map from `config.json`. */
   readonly config?: InstructionsConfig
   /** Optional display names for custom ACP harnesses from `config.json` `harnesses`. */
@@ -229,9 +231,26 @@ export const BUILTIN_INSTRUCTION_HARNESSES: ReadonlyArray<BuiltinInstructionHarn
 
 const BUILTIN_BY_ID = new Map(BUILTIN_INSTRUCTION_HARNESSES.map((item) => [item.id, item]))
 
-/** Resolves `~/.config/mi/AGENTS.md` (or `$MI_HOME/config/AGENTS.md`). */
-export function resolveSourceInstructionsPath(configDir: string): string {
-  return path.join(configDir, "AGENTS.md")
+/**
+ * Resolves the source global `AGENTS.md` path in priority order:
+ * 1. Explicit `options.source` (`instructions.source` in `config.json`)
+ * 2. `~/.config/mi/AGENTS.md` when present (backwards-compatible default)
+ * 3. `~/.agents/AGENTS.md` when present (cross-harness default)
+ * 4. `~/.config/mi/AGENTS.md` otherwise
+ */
+export function resolveSourceInstructionsPath(
+  configDir: string,
+  options?: { readonly source?: string; readonly home?: string },
+): string {
+  const home = options?.home ?? os.homedir()
+  if (options?.source?.trim()) {
+    return path.resolve(expandPath(options.source.trim(), home))
+  }
+  const miPath = path.join(configDir, "AGENTS.md")
+  if (existsSync(miPath)) return miPath
+  const agentsPath = path.join(home, ".agents", "AGENTS.md")
+  if (existsSync(agentsPath)) return agentsPath
+  return miPath
 }
 
 /** Resolves `~/.config/mi/AGENTS.<harness>.md`. */
@@ -244,13 +263,26 @@ export function resolveGeneratedInstructionsDir(dataDir: string): string {
   return path.join(dataDir, "instructions")
 }
 
-/** Parses `instructions` from `~/.config/mi/config.json`. */
-export function parseInstructionsConfig(value: unknown): { entries: Record<string, InstructionConfigEntry>; invalid: number } {
+/** Parses `instructions` from `~/.config/mi/config.json` (`source` plus per-harness overrides). */
+export function parseInstructionsConfig(value: unknown): {
+  entries: Record<string, InstructionConfigEntry>
+  source?: string
+  invalid: number
+} {
   if (value === undefined || value === null) return { entries: {}, invalid: 0 }
   if (typeof value !== "object" || Array.isArray(value)) return { entries: {}, invalid: 1 }
   const entries: Record<string, InstructionConfigEntry> = {}
+  let source: string | undefined
   let invalid = 0
   for (const [id, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (id === "source") {
+      if (typeof raw === "string" && raw.trim().length > 0) {
+        source = raw.trim()
+      } else {
+        invalid++
+      }
+      continue
+    }
     if (!/^[\w-]+$/.test(id)) {
       invalid++
       continue
@@ -265,12 +297,13 @@ export function parseInstructionsConfig(value: unknown): { entries: Record<strin
     }
     invalid++
   }
-  return { entries, invalid }
+  return { entries, ...(source ? { source } : {}), invalid }
 }
 
-/** Reads `instructions` and custom harness display names from a `config.json` path (best-effort). */
+/** Reads `instructions` (including optional `source`) and custom harness display names from a `config.json` path (best-effort). */
 export function readInstructionsConfigFile(configFile: string): {
   readonly config: InstructionsConfig
+  readonly source?: string
   readonly customHarnessNames: Readonly<Record<string, string>>
 } {
   if (!existsSync(configFile)) return { config: {}, customHarnessNames: {} }
@@ -286,7 +319,7 @@ export function readInstructionsConfigFile(configFile: string): {
         }
       }
     }
-    return { config: parsed.entries, customHarnessNames }
+    return { config: parsed.entries, ...(parsed.source ? { source: parsed.source } : {}), customHarnessNames }
   } catch {
     return { config: {}, customHarnessNames: {} }
   }
@@ -309,7 +342,7 @@ export function inspectInstructions(options: InstructionsOptions): InstructionsS
   const config = options.config ?? {}
   const customNames = options.customHarnessNames ?? {}
 
-  const sourcePath = path.resolve(resolveSourceInstructionsPath(options.configDir))
+  const sourcePath = path.resolve(resolveSourceInstructionsPath(options.configDir, { source: options.source, home }))
   const generatedDir = path.resolve(resolveGeneratedInstructionsDir(options.dataDir))
   const state = readState(generatedDir)
 
@@ -319,7 +352,7 @@ export function inspectInstructions(options: InstructionsOptions): InstructionsS
 
   const targetIds: string[] = BUILTIN_INSTRUCTION_HARNESSES.map((item) => item.id)
   for (const id of Object.keys(config)) {
-    if (!BUILTIN_BY_ID.has(id) && typeof config[id] === "string") {
+    if (id !== "source" && !BUILTIN_BY_ID.has(id) && typeof config[id] === "string") {
       targetIds.push(id)
     }
   }
@@ -725,7 +758,11 @@ export function adoptInstructions(sourceRef: string, options: AdoptInstructionsO
     throw new InstructionsArgumentError(`Could not read instructions file at ${fromPath}`)
   }
 
-  if (path.resolve(fromPath) === path.resolve(report.sourcePath)) {
+  const fromStat = lstatSafe(fromPath)
+  const resolvedFrom = fromStat?.isSymbolicLink()
+    ? path.resolve(path.dirname(fromPath), readlinkSync(fromPath))
+    : path.resolve(fromPath)
+  if (resolvedFrom === path.resolve(report.sourcePath)) {
     return { fromPath, sourcePath: report.sourcePath, bytes: Buffer.byteLength(content, "utf8") }
   }
 
@@ -783,7 +820,9 @@ export function formatInstructionsStatus(report: InstructionsStatusReport, home 
   const unlinkedInstalled = report.targets.filter((t) => t.enabled && t.state !== "synced")
   if (!report.sourceExists) {
     out.push("")
-    out.push(`Create ${sourceDisplay} or run \`mi instructions adopt <harness|path>\` to get started.`)
+    out.push(
+      `Create ${sourceDisplay} (or ~/.agents/AGENTS.md, or set instructions.source in config.json) or run \`mi instructions adopt <harness|path>\` to get started.`,
+    )
   } else if (unlinkedInstalled.length > 0) {
     out.push("")
     const needsOverride = unlinkedInstalled.some(

@@ -185,8 +185,6 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
     // Mi: worktree cleanup, run when /worktrees opens (component/dialog-workspaces.tsx).
     if (url.pathname === "/api/rpc/mi.worktree/cleanup")
       return json({ output: { remove: [], kept: [], removed: [], failed: [] } })
-    // Mi: the branch's open PR for the footer indicator (component/pr-indicator.tsx).
-    if (url.pathname === "/api/rpc/mi.host/git.pr") return json({ output: { pr: null } })
     // Mi: built-in blind secrets, sudo & plugin trust status read on startup (app.tsx, plugin/context.tsx).
     if (url.pathname === "/api/rpc/mi.host/secret.pending") return json({ output: [] })
     if (url.pathname === "/api/rpc/mi.host/sudo.pending") return json({ output: [] })
@@ -204,6 +202,22 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
           targets: [],
           driftCount: 0,
           staleCount: 0,
+          managedBrokenOrDrifted: [],
+        },
+      })
+    if (url.pathname === "/api/rpc/mi.host/skills.status")
+      return json({
+        output: {
+          sourceDir: "",
+          sourceExists: false,
+          sourceIsDefaultAgents: true,
+          builtinDir: "",
+          disabledDir: "",
+          skills: [],
+          harnesses: [],
+          driftCount: 0,
+          staleCount: 0,
+          pendingCount: 0,
           managedBrokenOrDrifted: [],
         },
       })

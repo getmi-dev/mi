@@ -33,7 +33,7 @@ import {
   type ImproveSynthesizer,
 } from "./improve"
 import * as gitOps from "./git"
-import { buildPrompt, parseReply, parseWriter, parseWriterConfig, type WriterKind } from "./writer"
+import { buildPrompt, parseReply, parseWriter, parseWriterConfig } from "./writer"
 import { newId } from "./ids"
 import {
   adoptInstructions,
@@ -47,6 +47,20 @@ import {
   type InstructionsOptions,
   type InstructionsStatusReport,
 } from "./instructions"
+import {
+  adoptSkill,
+  inspectSkills,
+  readSkillsConfigFile,
+  refreshManagedSkills,
+  syncSkills,
+  toggleSkill,
+  unlinkSkills,
+  type SkillAdoptResult,
+  type SkillSyncResult,
+  type SkillToggleResult,
+  type SkillsOptions,
+  type SkillsStatusReport,
+} from "./skills"
 import { parseMcp, type McpServer } from "./mcp"
 import { modeOf, parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
 import { parsePeriod } from "./stats"
@@ -211,8 +225,9 @@ export class Core {
     this.statuses = readJson(this.statusFile) ?? {}
     // Utility turns a stopped host left behind.
     for (const id of this.store.utilitySessionIds()) this.store.deleteSession(id)
-    // Refresh already-managed generated instruction files if ~/.config/mi/AGENTS*.md changed.
+    // Refresh already-managed generated instruction files and skill symlinks if sources changed.
     this.refreshManagedInstructionsSafe()
+    this.refreshManagedSkillsSafe()
   }
 
   // ── Events ───────────────────────────────────────────────────────────────────────────────
@@ -675,27 +690,30 @@ export class Core {
   }
 
   /**
-   * Mi's `worktree` tool: the writer names the branch (with `worktrees.branchPrefix`), `git.worktree` is checked, the
-   * worktree is created like `/worktrees` does, and the session moves into it once its current turn ends.
+   * Mi's `worktree` tool: validates the requested branch (with `worktrees.branchPrefix`), checks `git.worktree`,
+   * creates the tracked worktree, and moves the session into it once its current turn ends.
    */
-  private async worktreeFor(session: LiveSession, input: { instructions?: string; base?: string }, signal: AbortSignal) {
+  private async worktreeFor(session: LiveSession, input: { branch: string; base?: string }, signal: AbortSignal) {
     const created = await this.agentWorktree(session, input, signal)
     void this.moveAfterTurn(session, created.directory)
     return `Created worktree ${created.directory} on branch ${created.branch} (from ${created.base}). The session moves into it when this turn ends; uncommitted changes stay where they are. End your turn now.`
   }
 
-  /** A worktree an agent asked for: the writer names the branch, `git.worktree` is checked, and it's tracked for cleanup. */
-  private async agentWorktree(session: LiveSession, input: { instructions?: string; base?: string }, signal: AbortSignal) {
-    const context = await this.gitContext(session.id, true)
+  /** A worktree an agent or subagent asked for: validates the branch name, checks `git.worktree`, and tracks it for cleanup. */
+  private async agentWorktree(session: LiveSession, input: { branch: string; base?: string }, signal: AbortSignal) {
+    const cwd = session.record.directory
     const base = input.base ?? "HEAD"
-    // The base is resolved up front: a bad one fails before the writer runs, and HEAD is the session's own.
-    const from = (await gitOps.run(context.directory, "git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`]).catch(() => "")).trim()
+    const from = (await gitOps.run(cwd, "git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${base}^{commit}`]).catch(() => "")).trim()
     if (!from) throw new Error(input.base ? `Unknown base ${base}` : "Worktrees need a Git repository with at least one commit")
+    const rawBranch = input.branch.trim()
+    if (!rawBranch) throw new Error("`branch` is required")
+    await gitOps.run(cwd, "git", ["check-ref-format", "--branch", rawBranch]).catch(() => {
+      throw new Error(`Invalid git branch name: ${rawBranch}`)
+    })
     const { branchPrefix } = parseWorktreeSettings((await this.readConfig())?.worktrees)
-    const named = await gitOps.branchName(context, input, signal)
-    const name = branchPrefix && named.startsWith(branchPrefix) ? named.slice(branchPrefix.length) : named
+    const name = branchPrefix && rawBranch.startsWith(branchPrefix) ? rawBranch.slice(branchPrefix.length) : rawBranch
     const branch = `${branchPrefix}${name}`
-    await context.authorize?.("git.worktree", [branch], signal)
+    await session.authorize("git.worktree", [branch], signal)
     const created = await this.createWorktree({ project: session.record.project ?? session.record.directory, name, branch, from })
     return { ...created, base, from }
   }
@@ -1062,7 +1080,6 @@ export class Core {
           }
         },
       }))
-      const prEnabled = gitOps.parseGitConfig(config?.git).forge !== "off"
       const delegation: Delegation = {
         harness: session.record.harness,
         harnesses: this.harnesses(),
@@ -1072,20 +1089,9 @@ export class Core {
           ? {
               switchHarness: (input) => session.requestSwitch({ ...input, model: input.model ?? this.defaultModel(input.harness) }),
               readSession: (input) => this.readSessionFor(session, input),
+              worktree: (input, signal) => this.worktreeFor(session, input, signal),
             }
           : {}),
-        git: {
-          commit: async (input, signal) => gitOps.commit(await this.gitContext(session.id, true), input, signal),
-          branch: async (input, signal) => gitOps.branch(await this.gitContext(session.id, true), input, signal),
-          worktree: (input, signal) => this.worktreeFor(session, input, signal),
-          ...(prEnabled
-            ? {
-                pullRequest: async (input, signal) => gitOps.pullRequest(await this.gitContext(session.id, true), input, signal),
-                prComments: async () => gitOps.prComments(await this.gitContext(session.id, true)),
-                prReply: async (input, signal) => gitOps.prReply(await this.gitContext(session.id, true), input, signal),
-              }
-            : {}),
-        },
         secrets: {
           request: async (input, signal) => {
             const stored = await this.requestSecretValue(session, secretSessionId, input, signal)
@@ -1504,10 +1510,11 @@ export class Core {
 
   private instructionsOptions(): InstructionsOptions {
     const configDir = path.dirname(this.options.configFile)
-    const { config, customHarnessNames } = readInstructionsConfigFile(this.options.configFile)
+    const { config, source, customHarnessNames } = readInstructionsConfigFile(this.options.configFile)
     return {
       configDir,
       dataDir: this.options.dataDir,
+      ...(source ? { source } : {}),
       config,
       customHarnessNames,
     }
@@ -1564,6 +1571,95 @@ export class Core {
     return result
   }
 
+  // ── Cross-Harness Shared & Built-in Skills Sync ──────────────────────────────────────────
+
+  private skillsOptions(): SkillsOptions {
+    const configDir = path.dirname(this.options.configFile)
+    const { config, customHarnessNames } = readSkillsConfigFile(this.options.configFile)
+    return {
+      configDir,
+      dataDir: this.options.dataDir,
+      config,
+      customHarnessNames,
+    }
+  }
+
+  refreshManagedSkillsSafe(): void {
+    try {
+      const result = refreshManagedSkills(this.skillsOptions())
+      const changed = result.actions.filter((item) => item.action !== "unchanged")
+      if (changed.length > 0) {
+        this.options.log("refreshed managed skill symlinks", { count: changed.length })
+      }
+    } catch (error) {
+      this.options.log("refreshing managed skills failed", { error: String(error) })
+    }
+  }
+
+  skillsStatus(): SkillsStatusReport {
+    this.refreshManagedSkillsSafe()
+    return inspectSkills(this.skillsOptions())
+  }
+
+  skillsSync(input: {
+    readonly harnesses?: ReadonlyArray<string>
+    readonly force?: boolean
+    readonly backup?: boolean
+    readonly dryRun?: boolean
+  } = {}): SkillSyncResult {
+    const result = syncSkills({
+      ...this.skillsOptions(),
+      ...(input.harnesses ? { harnesses: input.harnesses } : {}),
+      ...(input.force ? { force: input.force } : {}),
+      ...(input.backup ? { backup: input.backup } : {}),
+      ...(input.dryRun ? { dryRun: input.dryRun } : {}),
+    })
+    if (!input.dryRun) this.emit([{ type: "skill.updated", data: {} }])
+    return result
+  }
+
+  skillsToggle(input: { readonly name: string; readonly enabled?: boolean }): SkillToggleResult {
+    const result = toggleSkill(input.name, input.enabled, {
+      ...this.skillsOptions(),
+      configFile: this.options.configFile,
+    })
+    this.jsonFileCache.delete(this.options.configFile)
+    this.emit([{ type: "skill.updated", data: {} }])
+    return result
+  }
+
+  skillsAdopt(input: {
+    readonly from: string
+    readonly force?: boolean
+    readonly backup?: boolean
+    readonly move?: boolean
+  }): SkillAdoptResult[] {
+    const results = adoptSkill(input.from, {
+      ...this.skillsOptions(),
+      ...(input.force ? { force: input.force } : {}),
+      ...(input.backup ? { backup: input.backup } : {}),
+      ...(input.move ? { move: input.move } : {}),
+    })
+    this.refreshManagedSkillsSafe()
+    this.emit([{ type: "skill.updated", data: {} }])
+    return results
+  }
+
+  skillsUnlink(input: {
+    readonly harnesses?: ReadonlyArray<string>
+    readonly includeBuiltins?: boolean
+    readonly dryRun?: boolean
+  } = {}): SkillSyncResult {
+    const result = unlinkSkills({
+      ...this.skillsOptions(),
+      ...(input.harnesses ? { harnesses: input.harnesses } : {}),
+      ...(input.includeBuiltins !== undefined ? { includeBuiltins: input.includeBuiltins } : {}),
+      ...(input.dryRun ? { dryRun: input.dryRun } : {}),
+    })
+    if (!input.dryRun) this.emit([{ type: "skill.updated", data: {} }])
+    return result
+  }
+
   private defaultModel(harness: string) {
     const status = this.statuses[harness] ?? this.requireDriver(harness).known()
     return status.defaultModel ?? status.models[0]?.id ?? "default"
@@ -1571,7 +1667,7 @@ export class Core {
 
   /**
    * A child session (optionally from a subagent preset) runs the task to the end of its turn; its last reply is the
-   * result. With `worktree`, it runs in a new worktree of its own, and uncommitted changes are committed afterwards.
+   * result. With `worktree`, it runs in a new worktree of its own, and any leftover dirty files are reported back.
    */
   private async subagent(parent: LiveSession, input: SubagentInput, signal: AbortSignal): Promise<string> {
     const projectDir = parent.record.project ?? parent.record.directory
@@ -1584,7 +1680,7 @@ export class Core {
     const harness = this.requireDriver(harnessId).name
     if (signal.aborted) throw new Error(`The ${preset ? preset.name : harness} subagent was interrupted`)
     const task = input.description ?? input.prompt.trim().split("\n")[0]!.slice(0, 200)
-    const tree = worktree ? await this.agentWorktree(parent, { instructions: `Name the branch for this task: ${task}` }, signal) : undefined
+    const tree = worktree ? await this.agentWorktree(parent, { branch: subagentBranchSlug(task) }, signal) : undefined
     const project = tree ? projectDir : parent.record.project
     const info = this.create({
       directory: tree?.directory ?? parent.record.directory,
@@ -1613,54 +1709,24 @@ export class Core {
     if (result.outcome === "interrupted") throw new Error(`The ${label} subagent was interrupted${where}`)
     if (result.outcome === "failed") throw new Error(`The ${label} subagent failed${where}: ${result.error ?? "unknown error"}`)
     const reply = result.text || `The ${label} subagent finished without a reply`
-    return tree ? `${reply}\n\n${await this.finishWorktree(info.id, tree, signal)}` : reply
+    return tree ? `${reply}\n\n${await this.finishWorktree(tree)}` : reply
   }
 
-  /** Commits what an isolated subagent left uncommitted (with the writer) and sums up its branch for the parent. */
-  private async finishWorktree(child: string, tree: { directory: string; branch: string; from: string }, signal: AbortSignal) {
+  /** Summarizes an isolated subagent's worktree branch and surfaces any leftover uncommitted changes to the parent. */
+  private async finishWorktree(tree: { directory: string; branch: string; from: string }) {
     const git = (...args: string[]) => gitOps.run(tree.directory, "git", args)
-    let leftover = ""
-    if ((await git("status", "--porcelain")).trim()) {
-      try {
-        const context = await this.gitContext(child, false)
-        await gitOps.applyCommit(tree.directory, await gitOps.draftCommit(context, {}, signal))
-      } catch (error) {
-        leftover = `Some changes are still uncommitted there: ${error instanceof Error ? error.message : String(error)}`
-      }
-    }
-    const commits = (await git("log", "--oneline", `${tree.from}..HEAD`)).trim()
-    const stat = commits ? (await git("diff", "--stat", `${tree.from}..HEAD`)).trimEnd() : ""
+    const dirty = (await git("status", "--short").catch(() => "")).trimEnd()
+    const commits = (await git("log", "--oneline", `${tree.from}..HEAD`).catch(() => "")).trim()
+    const stat = commits ? (await git("diff", "--stat", `${tree.from}..HEAD`).catch(() => "")).trimEnd() : ""
     return [
       `The subagent worked in worktree ${tree.directory}, on branch ${tree.branch} from ${tree.from.slice(0, 7)}.`,
-      commits ? `Commits:\n${commits}\n\n${stat}` : "It committed nothing.",
-      leftover,
+      commits ? `Commits:\n${commits}\n\n${stat}` : "It created no commits.",
+      dirty
+        ? `Uncommitted changes remain in ${tree.directory} (inspect or commit with \`git -C ${tree.directory}\`):\n${dirty}`
+        : "",
     ]
       .filter(Boolean)
       .join("\n\n")
-  }
-
-  // ── Git tools ────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * What Mi's git actions need for a session. The agent's calls go through the session's permission rules; the
-   * user's own `/commit` and `/pr` don't.
-   */
-  async gitContext(id: string, agent: boolean): Promise<gitOps.GitContext> {
-    const session = this.session(id)
-    const rawConfig = await this.readConfig()
-    const config = gitOps.parseGitConfig(rawConfig?.git)
-    const writerSpec = parseWriterConfig(rawConfig?.writer)
-    return {
-      directory: session.record.directory,
-      config,
-      globalInstructionsFile: path.join(path.dirname(this.options.configFile), "AGENTS.md"),
-      write: async (kind: WriterKind, context, instructions, signal) => {
-        const writer = writerSpec ? parseWriter(writerSpec, this.harnesses()) : { harness: session.record.harness, model: session.record.model }
-        const reply = await this.utilityTurn(session, { ...writer, prompt: buildPrompt(kind, context, instructions) }, signal)
-        return parseReply(kind, reply)
-      },
-      ...(agent ? { authorize: (action: gitOps.GitAction, resources: ReadonlyArray<string>, signal?: AbortSignal) => session.authorize(action, resources, signal) } : {}),
-    }
   }
 
   /**
@@ -2317,6 +2383,16 @@ function isExpectedAuthError(error: unknown): boolean {
   if ((error as { code?: number })?.code === -32000) return true
   const msg = error instanceof Error ? error.message : String(error)
   return /authentication required|not (?:logged|signed) in|unauthenticated|unauthorized/i.test(msg)
+}
+
+function subagentBranchSlug(task: string): string {
+  const slug = task
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "")
+  return slug || `subagent-${crypto.randomUUID().slice(0, 8)}`
 }
 
 function readJson<T>(file: string): T | undefined {

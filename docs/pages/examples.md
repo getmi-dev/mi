@@ -26,7 +26,7 @@ Use your favorite reasoning model to plan, hand off cleanly for implementation, 
 
 See [Sessions](sessions.md#switch-harness-mid-session) and [Agents & Subagents](agents.md#built-in-presets).
 
-## 2. Parallel `@worker` in a worktree → inline `/diff` review → `/pr`
+## 2. Parallel `@worker` in a worktree → inline `/diff` review → `/mi-pr`
 
 Offload a bounded task without touching your current checkout, review it line by line, and open a PR cleanly:
 
@@ -35,7 +35,7 @@ Offload a bounded task without touching your current checkout, review it line by
    @worker add pagination tests for src/api/list.ts and run the test suite
    ```
 2. Open `/worktrees` (<kbd>enter</kbd>) to inspect the branch, then press `/diff` (`d` → **All**, `c` or click lines to add review comments, `S` to send all comments back to the agent in one turn).
-3. Run `/pr` to draft the PR title and body with [`writer`](configuration.md#writer), edit if needed, and push via `gh`. Once merged, Mi cleans up the worktree automatically.
+3. Run `/mi-pr` (or your own shared PR skill synced via `mi skills`) to push and open the PR via `gh` or `glab`. Once merged, Mi cleans up the worktree automatically.
 
 See [Git & worktrees](git-worktrees.md) and [Diffs & media](diffs-media.md#diff-viewer).
 

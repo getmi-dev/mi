@@ -25,7 +25,7 @@ mi [directory] [options]
 
 Mode precedence: `--mode`, then `MI_MODE`, then `mode` in `config.json`, then `full-access`. See [Permissions](permissions.md#modes).
 
-To open a directory whose name matches a subcommand (like `stats`, `improve`, `trust`, or `instructions`), pass a relative path such as `mi ./stats`.
+To open a directory whose name matches a subcommand (like `stats`, `improve`, `trust`, `instructions`, or `skills`), pass a relative path such as `mi ./stats`.
 
 ## Examples
 
@@ -97,14 +97,32 @@ Manage SHA-256 hash-pinned repository trust for `.mi/plugins/` and `.mi/tools/` 
 mi instructions [status|sync|adopt|unlink] [--harness <id>] [--backup] [--force] [--dry-run] [--json]
 ```
 
-Sync `~/.config/mi/AGENTS.md` (and optional `~/.config/mi/AGENTS.<harness>.md` sidecars) into each installed harness's default global instructions path. Harnesses without a sidecar symlink directly to `~/.config/mi/AGENTS.md`; harnesses with a sidecar symlink to a generated combined file in `~/.local/share/mi/instructions/<harness>.md`. Existing unmanaged files and foreign symlinks are never overwritten without `--backup` or `--force`. `/instructions` manages the same links interactively inside Mi.
+Sync global `AGENTS.md` (resolved from `instructions.source` in `config.json`, else `~/.config/mi/AGENTS.md` when present, else `~/.agents/AGENTS.md`) and optional `~/.config/mi/AGENTS.<harness>.md` sidecars into each installed harness's default global instructions path. Harnesses without a sidecar symlink directly to the source file; harnesses with a sidecar symlink to a generated combined file in `~/.local/share/mi/instructions/<harness>.md`. Existing unmanaged files and foreign symlinks are never overwritten without `--backup` or `--force`. `/instructions` manages the same links interactively inside Mi.
 
 | Command | Effect |
 |---|---|
 | `status` | Show source, sidecars, and per-harness sync/drift state (default) |
 | `sync` | Link missing/stale targets and render sidecar combinations (`--backup` saves existing files to `*.bak`) |
-| `adopt <harness\|path>` | Copy an existing harness instructions file or path into `~/.config/mi/AGENTS.md` |
+| `adopt <harness\|path>` | Copy an existing harness instructions file or path into the resolved source `AGENTS.md` |
 | `unlink` | Remove Mi-managed symlinks and generated files (leaves unmanaged files untouched) |
+
+## mi skills
+
+```sh
+mi skills [status|sync|toggle|enable|disable|adopt|unlink] [--harness <id>] [--backup] [--force] [--move] [--dry-run] [--json]
+```
+
+Manage built-in Mi skills (`mi-commit`, `mi-pr`, `mi-pr-review`) and sync shared skills from `~/.agents/skills` (configurable via [`skills.source`](configuration.md#harnesses-modes-subagents)) across installed harnesses. Native `~/.agents/skills` readers (Codex, Antigravity, OpenCode, Pi) and `~/.claude/skills` readers (Copilot, Cursor when Claude is synced) avoid duplicate links automatically. Existing unmanaged copies and foreign symlinks are never overwritten without `--backup` or `--force`. `/skills` (<kbd>tab</kbd> or `/skills manage`) provides the same toggling and sync controls inside Mi.
+
+| Command | Effect |
+|---|---|
+| `status` | Show built-in/shared skill toggle states and per-harness sync/drift status (default) |
+| `sync` | Link enabled built-ins into the shared source and mirror to non-native harnesses (`--backup` saves conflicts to `*.bak`) |
+| `toggle <name>` | Toggle a built-in or shared skill on/off and re-sync immediately |
+| `enable <name>` | Enable a built-in or shared skill and re-sync |
+| `disable <name>` | Disable a built-in or shared skill and re-sync |
+| `adopt <harness[:skill]\|path>` | Pull harness-local skill(s) into `~/.agents/skills` (`--move` moves instead of copying) |
+| `unlink` | Remove Mi-managed skill symlinks without touching user skills |
 
 ## Exit codes
 

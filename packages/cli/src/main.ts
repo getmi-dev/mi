@@ -52,6 +52,9 @@ if (process.argv[2] === "host") {
 } else if (process.argv[2] === "instructions") {
   const { runInstructions } = await import("./instructions")
   process.exit(runInstructions(process.argv.slice(3)))
+} else if (process.argv[2] === "skills") {
+  const { runSkills } = await import("./skills")
+  process.exit(runSkills(process.argv.slice(3)))
 } else {
   await import("./index")
 }

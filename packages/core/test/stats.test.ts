@@ -306,7 +306,7 @@ describe("computed from transcripts", () => {
           tools: [
             timedTool("skill", { id: "release-check" }, 50),
             timedTool("mcp__browse__execute", { code: "open()" }, 500),
-            timedTool("mcp__mi__commit", {}, 300),
+            timedTool("mcp__mi__worktree", {}, 300),
             timedTool("bash", { command: 'bash -lc "cd /tmp && git status"' }, 200),
             timedTool("edit", { path: path.join(repoA, "src/app.ts") }, 40),
             timedTool("question", { questions: [] }, 600_000),
@@ -330,7 +330,7 @@ describe("computed from transcripts", () => {
             timedTool("read", { path: "/home/dev/.agents/skills/code-review/SKILL.md" }, 20),
             // Unprefixed MCP tool collapses onto the `browse` server discovered via `mcp__browse__execute`.
             timedTool("browse_execute", { code: "click()" }, 1000, { status: "error", error: { type: "tool", message: "timeout" } }),
-            timedTool("mi_commit", {}, 400, { status: "error", error: { type: "tool", message: "nothing to commit" } }),
+            timedTool("mi_worktree", {}, 400, { status: "error", error: { type: "tool", message: "unknown base" } }),
             timedTool("edit", { path: path.join(repoB, "src/index.ts") }, 30),
           ],
         }) as object),
@@ -358,7 +358,7 @@ describe("computed from transcripts", () => {
       { server: "browse", calls: 2, errors: 1, ms: 1500, tools: 1, sessions: 2 },
     ])
     expect(stats.tools.miTools).toEqual([
-      { name: "commit", calls: 2, errors: 1, ms: 700, timed: 2, sessions: 2 },
+      { name: "worktree", calls: 2, errors: 1, ms: 700, timed: 2, sessions: 2 },
     ])
     expect(stats.tools.topBash).toEqual([
       { prefix: "git status", calls: 1, errors: 0, sessions: 1 },

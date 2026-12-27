@@ -62,7 +62,7 @@ Closing the terminal doesn't stop an active turn—sessions run in a local backg
 
 ## Open a project or session directly
 
-Launch directly into a directory (`mi ~/code/other-project`), continue or fork a session (`mi -c`, `mi -c --fork`, `mi -s <id>`), send an initial prompt (`mi -p "..."`), or override the permission mode (`mi -m ask`). See [CLI](cli.md) for every flag, example, and subcommand (`mi stats`, `mi improve`, `mi trust`, `mi instructions`).
+Launch directly into a directory (`mi ~/code/other-project`), continue or fork a session (`mi -c`, `mi -c --fork`, `mi -s <id>`), send an initial prompt (`mi -p "..."`), or override the permission mode (`mi -m ask`). See [CLI](cli.md) for every flag, example, and subcommand (`mi stats`, `mi improve`, `mi trust`, `mi instructions`, `mi skills`).
 
 ## Next
 
