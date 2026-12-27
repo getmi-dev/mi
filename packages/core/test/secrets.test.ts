@@ -211,15 +211,19 @@ describe("Built-in Blind Secrets MCP tools", () => {
     expect(existsSync(path.join(root, "relative-escape.env"))).toBe(false)
   })
 
-  test("secrets_http scrubs secrets with spaces and + / = \" & across query params, trimmed JSON headers, and Authorization", async () => {
+  test("secrets_http percent-encodes URL query placeholders and scrubs secrets with spaces and + / = \" & across decoded query params, trimmed JSON headers, and Authorization", async () => {
+    const receivedQueries: Array<string | null> = []
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
       fetch(request) {
         const url = new URL(request.url)
+        const q = url.searchParams.get("q")
+        receivedQueries.push(q)
         return Response.json({
           rawUrl: request.url,
           search: url.search,
+          q,
           xSecret: request.headers.get("x-secret"),
           auth: request.headers.get("authorization"),
         })
@@ -239,9 +243,10 @@ describe("Built-in Blind Secrets MCP tools", () => {
         secrets: ["TRICKY"],
       })
       const text = res?.result?.content?.[0]?.text ?? ""
+      expect(receivedQueries).toEqual([tricky])
       expect(text).toContain("status: 200")
       expect(text).toContain("[REDACTED:TRICKY]")
-      for (const fragment of ["tok+a/b", 'a/b="c', "a/b=%22c", tricky.trim()]) {
+      for (const fragment of ["tok+a/b", "tok a/b", 'a/b="c', "a/b=%22c", tricky.trim()]) {
         expect(text).not.toContain(fragment)
       }
     } finally {

@@ -458,15 +458,33 @@ export interface SecretHttpInput {
 
 const PLACEHOLDER_RE = /\{\{secret:([A-Za-z_][A-Za-z0-9_.-]{0,63})(?:\.(username|password))?\}\}/g
 
+function resolvePlaceholder(full: string, name: string, field: "username" | "password" | undefined, byName: Map<string, SecretRecord>): string {
+  const entry = byName.get(name)
+  if (!entry) throw new Error(`Placeholder ${full} references secret "${name}" not listed in \`secrets\``)
+  if (field === "username") {
+    if (!entry.username) throw new Error(`Secret "${name}" has no username`)
+    return entry.username
+  }
+  return entry.value
+}
+
 function interpolateSecrets(text: string, byName: Map<string, SecretRecord>): string {
-  return text.replace(PLACEHOLDER_RE, (full, name: string, field?: "username" | "password") => {
-    const entry = byName.get(name)
-    if (!entry) throw new Error(`Placeholder ${full} references secret "${name}" not listed in \`secrets\``)
-    if (field === "username") {
-      if (!entry.username) throw new Error(`Secret "${name}" has no username`)
-      return entry.username
-    }
-    return entry.value
+  return text.replace(PLACEHOLDER_RE, (full, name: string, field?: "username" | "password") => resolvePlaceholder(full, name, field, byName))
+}
+
+/** Percent-encodes placeholders substituted inside URL userinfo, path, query, or fragment components. */
+function interpolateUrlSecrets(rawUrl: string, byName: Map<string, SecretRecord>): string {
+  return rawUrl.replace(PLACEHOLDER_RE, (full, name: string, field: "username" | "password" | undefined, offset: number) => {
+    const value = resolvePlaceholder(full, name, field, byName)
+    const before = rawUrl.slice(0, offset)
+    const after = rawUrl.slice(offset + full.length)
+    const schemeEnd = before.indexOf("://")
+    const inQueryOrFragment = before.includes("?") || before.includes("#")
+    const inPath = schemeEnd !== -1 && before.indexOf("/", schemeEnd + 3) !== -1
+    const atIndex = after.indexOf("@")
+    const slashIndex = after.indexOf("/")
+    const inUserinfo = schemeEnd !== -1 && !inPath && !inQueryOrFragment && atIndex !== -1 && (slashIndex === -1 || atIndex < slashIndex)
+    return inQueryOrFragment || inPath || inUserinfo ? encodeURIComponent(value) : value
   })
 }
 
@@ -485,7 +503,7 @@ export async function httpWithSecrets(input: SecretHttpInput, ctx: SecretOpConte
   const headers: Record<string, string> = {}
   let body: string | undefined
   try {
-    url = interpolateSecrets(rawUrl, byName)
+    url = interpolateUrlSecrets(rawUrl, byName)
     const parsed = new URL(url)
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       throw new Error(`Unsupported URL protocol: ${parsed.protocol}`)
