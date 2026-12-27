@@ -2,7 +2,6 @@
 // answered with `{ output }`:
 // - `restart` (`/restart`) asks the host to stop when no session is running, answered with `{ restarting }`. The
 //   window's next request starts a new host (HostClient reconnects).
-// - `stats` (`/stats`) reads the local stats for `{ period, project }`; `project` limits them to this window's project.
 // - `sudo.*`: built-in sudo modal pending list and approval/password replies.
 // - `plugin.*`: plugin inventory, project trust approval/revocation, reload, and host↔TUI modal replies.
 import type { Handler } from "../context"
@@ -36,14 +35,6 @@ export const host: Handler = async (context, route) => {
   const method = decodeSegment(route.pathname.slice(HOST_PATH.length))
   if (method === "info") return json({ output: await context.host.call("host.info") })
   if (method === "restart") return json({ output: await context.host.call("host.restart") })
-  if (method === "stats") {
-    const { input } = await body<{ input?: { period?: string; project?: boolean } }>(route.request)
-    const output = await context.host.call("stats.get", {
-      ...(input?.period ? { period: input.period } : {}),
-      ...(input?.project ? { directory: context.directory } : {}),
-    })
-    return json({ output })
-  }
   if (method === "improve.run") {
     const { input } = await body<{
       input?: {

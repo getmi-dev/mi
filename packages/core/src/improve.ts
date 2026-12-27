@@ -12,16 +12,7 @@ import { parseAgent } from "./agents"
 import { miDirs, resolveConfigFile } from "./dirs"
 import { run } from "./git"
 import { matches, parseRules, persistRules, type Rule } from "./permissions"
-import {
-  computeStats,
-  duration,
-  normalizeCommand,
-  sanitizeCommandPrefix,
-  type Stats,
-  type StatsGitRunner,
-  type StatsSource,
-} from "./stats"
-import { Store, type SessionRecord } from "./store"
+import { Store, type SessionRecord, type TurnRecord } from "./store"
 import { buildPrompt } from "./writer"
 
 export type ImproveProposalKind = "agents_md" | "skill" | "agent" | "permission" | "routing"
@@ -172,7 +163,7 @@ export interface ImproveOptions {
   readonly prLimit?: number
   readonly prFetcher?: PrCommentFetcher
   readonly checkDiffKept?: boolean
-  readonly gitRunner?: StatsGitRunner
+  readonly gitRunner?: ImproveGitRunner
   /** Keep proposals whose exact rules/markers/files are already present on disk (used by `--apply` for idempotency). */
   readonly includeApplied?: boolean
   /** Disable Stage 2 LLM writer synthesis even when `synthesizer` is provided. */
@@ -194,9 +185,29 @@ export interface ApplyProposalResult {
 
 export type ImproveFormat = "text" | "md"
 
+/** Synchronous git command runner used for diff-kept checks; returns stdout on exit 0 or undefined on failure. */
+export type ImproveGitRunner = (cwd: string, args: ReadonlyArray<string>) => string | undefined
+
+/** Minimal store surface needed by `mi improve`. */
+export type ImproveSource = Pick<Store, "sessions" | "messages" | "turns" | "events">
+
+interface ImproveMetrics {
+  readonly usage: ReadonlyArray<{ readonly harness: string; readonly model: string; readonly turns: number; readonly cost: number }>
+  readonly time: { readonly looping: number }
+  readonly friction: { readonly rereadFiles: ReadonlyArray<{ readonly key: string; readonly count: number; readonly sessions: number }> }
+  readonly quality: {
+    readonly undoneByModel?: ReadonlyArray<{ readonly harness: string; readonly model: string; readonly undone: number }>
+    readonly diffKept?: {
+      readonly kept: number
+      readonly checked: number
+      readonly byModel: ReadonlyArray<{ readonly harness: string; readonly model: string; readonly kept: number; readonly checked: number }>
+    }
+  }
+}
+
 type Tool = SessionMessageAssistantTool
 type Assistant = SessionMessageAssistant
-type TurnEvent = Extract<ReturnType<StatsSource["events"]>[number], { kind: "turn" }>
+type TurnEvent = Extract<ReturnType<ImproveSource["events"]>[number], { kind: "turn" }>
 
 interface MinedTurn {
   readonly session: SessionRecord
@@ -220,7 +231,7 @@ interface FailedCommandSummary {
   readonly sampleError?: string
 }
 
-const EMPTY_STORE: StatsSource = { sessions: () => [], messages: () => [], turns: () => [], events: () => [] }
+const EMPTY_STORE: ImproveSource = { sessions: () => [], messages: () => [], turns: () => [], events: () => [] }
 const DAY = 86_400_000
 const MONTH_MS = 30 * DAY
 const VALID_KINDS: ReadonlyArray<ImproveProposalKind> = ["agents_md", "skill", "agent", "permission", "routing"]
@@ -239,7 +250,7 @@ export async function readImprove(dataDir: string, options: ImproveOptions = {})
 }
 
 /** Analyzes local sessions (and optional PR review comments), then optionally runs Stage 2 writer synthesis. */
-export async function analyzeImprove(store: StatsSource, options: ImproveOptions = {}): Promise<ImproveReport> {
+export async function analyzeImprove(store: ImproveSource, options: ImproveOptions = {}): Promise<ImproveReport> {
   const checkCancelled = () => {
     if (options.signal?.aborted) throw new ImproveCancelledError()
   }
@@ -251,15 +262,15 @@ export async function analyzeImprove(store: StatsSource, options: ImproveOptions
   const scope: ImproveScope = options.scope ?? "project"
   const homeDir = options.homeDir ?? os.homedir()
 
-  const stats = computeStats(store, {
-    ...(options.since !== undefined ? { since: options.since } : {}),
-    ...(options.directory ? { directory: options.directory } : {}),
-    now: until,
+  const { turns, sessionCount, undoSessions, turnRecordsBySession, undoneByModel, lostTurnEvents } = collectTurns(
+    store,
+    since,
+    options.directory,
+  )
+  const stats = computeImproveMetrics(turns, lostTurnEvents, turnRecordsBySession, undoneByModel, {
     checkDiffKept: options.checkDiffKept ?? true,
     ...(options.gitRunner ? { gitRunner: options.gitRunner } : {}),
   })
-
-  const { turns, sessionCount, undoSessions } = collectTurns(store, since, options.directory)
   checkCancelled()
   const periodMs = options.since !== undefined ? Math.max(DAY, until - options.since) : inferPeriodMs(turns, until)
   const baseDir = options.baseDir ?? options.directory ?? inferMostCommonDirectory(turns)
@@ -384,49 +395,87 @@ export async function analyzeImprove(store: StatsSource, options: ImproveOptions
 // ── Transcript extraction ────────────────────────────────────────────────────────────────────
 
 function collectTurns(
-  store: StatsSource,
+  store: ImproveSource,
   since: number,
   directory?: string,
-): { turns: MinedTurn[]; sessionCount: number; undoSessions: Map<string, number> } {
+): {
+  turns: MinedTurn[]
+  sessionCount: number
+  undoSessions: Map<string, number>
+  turnRecordsBySession: Map<string, Map<string, TurnRecord>>
+  undoneByModel?: Array<{ harness: string; model: string; undone: number }>
+  lostTurnEvents: TurnEvent[]
+} {
   const allSessions = store.sessions()
+  const byId = new Map(allSessions.map((record) => [record.id, record]))
   const inScope = (record: SessionRecord) =>
     !directory || record.directory === directory || record.project === directory
+  const scoped = (sessionId: string) => {
+    const record = byId.get(sessionId)
+    return record ? inScope(record) : !directory
+  }
   const allEvents = store.events(since)
   const turnEvents = allEvents.filter((event): event is TurnEvent => event.kind === "turn")
   const eventsBySession = Map.groupBy(turnEvents, (event) => event.session)
 
   const undoSessions = new Map<string, number>()
+  const undoneByModelMap = new Map<string, { harness: string; model: string; undone: number }>()
   for (const event of allEvents) {
-    if (event.kind === "undo") {
-      undoSessions.set(event.session, (undoSessions.get(event.session) ?? 0) + event.turns)
-    }
+    if (event.kind !== "undo" || !scoped(event.session)) continue
+    undoSessions.set(event.session, (undoSessions.get(event.session) ?? 0) + event.turns)
+    if (event.turns <= 0) continue
+    const model = byId.get(event.session)?.model ?? ""
+    const key = `${event.harness}\0${model}`
+    const row = undoneByModelMap.get(key) ?? { harness: event.harness, model, undone: 0 }
+    row.undone += event.turns
+    undoneByModelMap.set(key, row)
   }
 
   const turns: MinedTurn[] = []
   const seenSessions = new Set<string>()
+  const turnRecordsBySession = new Map<string, Map<string, TurnRecord>>()
+  const matchedEvents = new Set<TurnEvent>()
 
   for (const record of allSessions) {
     if (record.utility || !inScope(record) || record.updated < since) continue
     const messages = store.messages(record.id)
     if (messages.length === 0) continue
     const turnRecords = new Map(store.turns(record.id).map((item) => [item.messageID, item]))
+    turnRecordsBySession.set(record.id, turnRecords)
     const ownEvents = eventsBySession.get(record.id) ?? []
     const eventsByMessage = Map.groupBy(ownEvents, (event) => event.message)
-    const sessionTurns = extractSessionTurns(record, messages, turnRecords, eventsByMessage)
+    const sessionTurns = extractSessionTurns(record, messages, turnRecords, eventsByMessage, matchedEvents)
     const filtered = sessionTurns.filter((turn) => turn.started >= since)
     if (filtered.length > 0) {
       seenSessions.add(record.id)
       turns.push(...filtered)
     }
   }
-  return { turns, sessionCount: seenSessions.size, undoSessions }
+
+  const lostTurnEvents = turnEvents.filter(
+    (event) => !matchedEvents.has(event) && event.started >= since && scoped(event.session),
+  )
+
+  return {
+    turns,
+    sessionCount: seenSessions.size,
+    undoSessions,
+    turnRecordsBySession,
+    ...(undoneByModelMap.size ? { undoneByModel: [...undoneByModelMap.values()] } : {}),
+    lostTurnEvents,
+  }
+}
+
+function effectiveEventCost(event: TurnEvent): number {
+  return event.requests === 0 && event.tokens.input === 0 && event.tokens.output === 0 ? 0 : event.cost
 }
 
 function extractSessionTurns(
   record: SessionRecord,
   messages: ReadonlyArray<SessionMessageInfo>,
-  turnRecords: ReadonlyMap<string, { readonly files?: ReadonlyArray<string> }>,
+  turnRecords: ReadonlyMap<string, TurnRecord>,
   eventsByMessage: Map<string | undefined, Array<TurnEvent>>,
+  matchedEvents: Set<TurnEvent>,
 ): MinedTurn[] {
   const out: MinedTurn[] = []
   let open: { promptId?: string; promptText?: string; started: number; steps: Assistant[] } | undefined
@@ -441,7 +490,10 @@ function extractSessionTurns(
         ...steps.map((step) => step.time.completed ?? step.time.created),
         ...tools.map((tool) => tool.time.completed ?? tool.time.created),
       )
-      const matchedEvent = open.promptId ? eventsByMessage.get(open.promptId)?.[0] : undefined
+      const matchedEvent = open.promptId
+        ? eventsByMessage.get(open.promptId)?.find((event) => !matchedEvents.has(event))
+        : undefined
+      if (matchedEvent) matchedEvents.add(matchedEvent)
       const stepCost = steps.reduce((sum, step) => sum + (step.cost ?? 0), 0)
       const recordedFiles = open.promptId ? turnRecords.get(open.promptId)?.files?.length ?? 0 : 0
       const editToolCalls = tools.filter((tool) => EDIT_TOOLS.has(tool.name.toLowerCase())).length
@@ -454,7 +506,7 @@ function extractSessionTurns(
         harness: first.model.providerID,
         model: first.model.id,
         tools,
-        cost: matchedEvent ? matchedEvent.cost : stepCost,
+        cost: matchedEvent ? effectiveEventCost(matchedEvent) : stepCost,
         editedFiles: Math.max(recordedFiles, editToolCalls),
         ...(matchedEvent ? { outcome: matchedEvent.outcome } : {}),
       })
@@ -825,7 +877,7 @@ function summarizeHotFileFromDisk(relPath: string, baseDir?: string): string | u
 }
 
 function mineRereadAndLoopProposals(
-  stats: Stats,
+  stats: ImproveMetrics,
   turns: ReadonlyArray<MinedTurn>,
   scope: ImproveScope,
   baseDir?: string,
@@ -1279,7 +1331,7 @@ function topStrings(values: ReadonlyArray<string>, limit: number): string[] {
 
 const FRONTIER_MODEL_RE = /\b(opus|gpt-5|o1|o3|pro)\b/i
 
-function cheapestObservedModel(stats: Stats, excludeKey?: string): { harness: string; model?: string; costPerTurn: number } | undefined {
+function cheapestObservedModel(stats: ImproveMetrics, excludeKey?: string): { harness: string; model?: string; costPerTurn: number } | undefined {
   const candidates = stats.usage
     .filter((row) => row.turns >= 2 && row.cost > 0 && `${row.harness}\0${row.model}` !== excludeKey)
     .map((row) => ({
@@ -1291,7 +1343,7 @@ function cheapestObservedModel(stats: Stats, excludeKey?: string): { harness: st
   return candidates[0]
 }
 
-function mineRoutingProposals(stats: Stats, turns: ReadonlyArray<MinedTurn>, scope: ImproveScope): ImproveProposal[] {
+function mineRoutingProposals(stats: ImproveMetrics, turns: ReadonlyArray<MinedTurn>, scope: ImproveScope): ImproveProposal[] {
   const proposals: ImproveProposal[] = []
 
   // 6a: Cheaper model matching frontier diff-kept rate -> executable `@worker` preset with harness/model pinned
@@ -1904,7 +1956,7 @@ function buildSynthesisContext(input: {
   scope: ImproveScope
   baseDir: string
   homeDir: string
-  stats: Stats
+  stats: ImproveMetrics
   sessionCount: number
   turnCount: number
   failedCommands: ReadonlyArray<FailedCommandSummary>
@@ -2671,4 +2723,326 @@ function plural(count: number, word: string): string {
 function fenceLang(proposal: ImproveProposal): string {
   if (proposal.kind === "permission") return "json"
   return "markdown"
+}
+
+// ── Self-contained mining metrics & formatting helpers ───────────────────────────────────────
+
+const READ_TOOLS = new Set(["read", "read_file", "readfile"])
+const LOOP_RUN = 3
+const TOP_REREADS = 5
+
+/** `7d`, `30d`, `all`… → the start of the period, or undefined for all of it. */
+export function parsePeriod(period: string, now = Date.now()): number | undefined {
+  if (period === "all") return undefined
+  const match = /^(\d+)([dw])$/.exec(period)
+  if (!match || Number(match[1]) === 0) throw new Error(`unknown period: ${period} (use 7d, 30d, 4w or all)`)
+  return now - Number(match[1]) * (match[2] === "w" ? 7 : 1) * DAY
+}
+
+function duration(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = minutes / 60
+  return hours < 10 ? `${hours.toFixed(1)}h` : `${Math.round(hours)}h`
+}
+
+function normalizeCommand(command: string): string {
+  const line = command.trim().split("\n")[0]!.replace(/\s+/g, " ").trim()
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line
+}
+
+const WRAPPER_COMMANDS = new Set(["sudo", "env", "time", "nice", "nohup", "command", "exec", "timeout"])
+const SUBCOMMAND_COMMANDS = new Set([
+  "git", "gh", "bun", "npm", "pnpm", "yarn", "uv", "pip", "pip3", "poetry", "cargo", "go",
+  "docker", "kubectl", "helm", "terraform", "mise", "nix", "systemctl", "brew",
+  "apt", "pacman", "dotnet", "swift", "gradle", "mvn", "bazel", "turbo", "nx", "prisma", "aws",
+  "gcloud", "az", "fly", "vercel", "stripe", "supabase",
+])
+const SYSTEM_BIN_PREFIX = /^\/(?:usr|bin|sbin|opt|nix|homebrew)\b/i
+
+function sanitizeCommandPrefix(raw: string): string {
+  const firstSegment = raw.trim().split(/&&|\|\||[;|]/)[0]?.trim() ?? ""
+  if (!firstSegment) return "other"
+  const parts = firstSegment.split(/\s+/).filter(Boolean)
+  let index = 0
+  while (index < parts.length) {
+    const token = parts[index]!
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+      index++
+      continue
+    }
+    if (WRAPPER_COMMANDS.has(token.toLowerCase()) && index + 1 < parts.length) {
+      index++
+      continue
+    }
+    break
+  }
+  const head = parts[index]
+  if (!head) return "other"
+  let cmd = head.replace(/^['"]|['"]$/g, "")
+  if (cmd.includes("@") || cmd.includes("://") || cmd.includes("=") || cmd.startsWith("-")) return "other"
+  if (cmd.includes("/") || cmd.includes("\\")) {
+    if (!SYSTEM_BIN_PREFIX.test(cmd)) return "script"
+    cmd = path.posix.basename(cmd.replaceAll("\\", "/"))
+  }
+  const lower = cmd.toLowerCase()
+  if (!/^[a-z0-9][a-z0-9._+-]{0,31}$/.test(lower)) return "other"
+  if (SUBCOMMAND_COMMANDS.has(lower) && index + 1 < parts.length) {
+    const next = parts[index + 1]!.replace(/^['"]|['"]$/g, "")
+    if (/^[a-z][a-z0-9-]{0,23}$/.test(next)) return `${lower} ${next}`
+  }
+  return lower
+}
+
+function filePathFromInput(input: Record<string, unknown>): string | undefined {
+  const value = input.path ?? input.filePath ?? input.file_path
+  return typeof value === "string" && value ? value : undefined
+}
+
+function relativeToDir(file: string, directory: string): string {
+  if (!path.isAbsolute(file)) return file
+  const inside = path.relative(directory, file)
+  return inside && !inside.startsWith("..") && !path.isAbsolute(inside) ? inside : file
+}
+
+function isSkillFile(file: string): boolean {
+  const normalized = file.replaceAll("\\", "/")
+  return /(?:^|\/)skills\/([^/]+)\/SKILL\.md$/i.test(normalized) || /(?:^|\/)([^/]+)\/SKILL\.md$/i.test(normalized)
+}
+
+interface GitRepoSnapshot {
+  readonly prefix: string
+  readonly dirty: ReadonlySet<string>
+  readonly deletedWorking: ReadonlySet<string>
+  readonly commits: ReadonlyArray<{ readonly timeMs: number; readonly isRevert: boolean; readonly files: ReadonlyMap<string, string> }>
+}
+
+function defaultGitRunner(cwd: string, args: ReadonlyArray<string>): string | undefined {
+  if (!existsSync(cwd)) return undefined
+  try {
+    const proc = Bun.spawnSync(["git", ...args], {
+      cwd,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    })
+    if (proc.exitCode !== 0) return undefined
+    return proc.stdout.toString()
+  } catch {
+    return undefined
+  }
+}
+
+function normalizeGitPath(file: string): string {
+  return file.replaceAll("\\", "/").replace(/^\.\//, "").replace(/^"(.*)"$/, "$1")
+}
+
+function parseStatusPorcelain(output: string): { dirty: Set<string>; deletedWorking: Set<string> } {
+  const dirty = new Set<string>()
+  const deletedWorking = new Set<string>()
+  for (const rawLine of output.split(/\r?\n/)) {
+    if (rawLine.length < 4) continue
+    const x = rawLine[0]!
+    const y = rawLine[1]!
+    const rest = rawLine.slice(3)
+    const file = normalizeGitPath(rest.includes(" -> ") ? rest.slice(rest.indexOf(" -> ") + 4) : rest)
+    if (!file) continue
+    if (x === "D" || y === "D") deletedWorking.add(file)
+    else dirty.add(file)
+  }
+  return { dirty, deletedWorking }
+}
+
+function parseGitLogNameStatus(output: string): GitRepoSnapshot["commits"] {
+  const commits: Array<{ timeMs: number; isRevert: boolean; files: Map<string, string> }> = []
+  let current: { timeMs: number; isRevert: boolean; files: Map<string, string> } | undefined
+  for (const rawLine of output.split(/\r?\n/)) {
+    const line = rawLine.trimEnd()
+    if (!line) continue
+    if (line.startsWith("MI_COMMIT:")) {
+      const rest = line.slice("MI_COMMIT:".length)
+      const sep = rest.indexOf(":")
+      const sec = sep >= 0 ? Number(rest.slice(0, sep)) : Number(rest)
+      const subject = sep >= 0 ? rest.slice(sep + 1).trim() : ""
+      current = {
+        timeMs: Number.isFinite(sec) ? sec * 1000 : 0,
+        isRevert: /^revert\b/i.test(subject),
+        files: new Map(),
+      }
+      commits.push(current)
+      continue
+    }
+    if (!current) continue
+    const parts = line.split("\t")
+    if (parts.length < 2) continue
+    const status = parts[0]!.trim()
+    const file = normalizeGitPath(parts.length >= 3 ? parts[2]! : parts[1]!)
+    if (file) current.files.set(file, status)
+    if (parts.length >= 3 && status.startsWith("R")) {
+      const oldFile = normalizeGitPath(parts[1]!)
+      if (oldFile) current.files.set(oldFile, "D")
+    }
+  }
+  return commits
+}
+
+function loadGitRepoSnapshot(directory: string, gitRunner: ImproveGitRunner): GitRepoSnapshot | undefined {
+  const inside = gitRunner(directory, ["rev-parse", "--is-inside-work-tree"])
+  if (!inside || inside.trim() !== "true") return undefined
+  const prefixRaw = gitRunner(directory, ["rev-parse", "--show-prefix"])
+  const prefix = prefixRaw ? normalizeGitPath(prefixRaw.trim()) : ""
+  const statusOut = gitRunner(directory, ["status", "--porcelain=v1", "--untracked-files=all"])
+  if (statusOut === undefined) return undefined
+  const { dirty, deletedWorking } = parseStatusPorcelain(statusOut)
+  const logOut = gitRunner(directory, ["log", "--name-status", "--format=MI_COMMIT:%ct:%s", "-n", "200"])
+  const commits = logOut ? parseGitLogNameStatus(logOut) : []
+  return { prefix, dirty, deletedWorking, commits }
+}
+
+function isFileDiffKept(snapshot: GitRepoSnapshot, rawFile: string, turnStartedMs: number): boolean {
+  const normalized = normalizeGitPath(rawFile)
+  const candidates = snapshot.prefix && !normalized.startsWith(snapshot.prefix) ? [snapshot.prefix + normalized, normalized] : [normalized]
+  const clockSkewMs = 5_000
+  for (const commit of snapshot.commits) {
+    if (commit.timeMs < turnStartedMs - clockSkewMs) break
+    for (const candidate of candidates) {
+      const status = commit.files.get(candidate)
+      if (!status) continue
+      if (commit.isRevert) return false
+      if (status === "D") return candidates.some((c) => snapshot.dirty.has(c))
+      return !candidates.some((c) => snapshot.deletedWorking.has(c))
+    }
+  }
+  if (candidates.some((c) => snapshot.deletedWorking.has(c))) return false
+  return candidates.some((c) => snapshot.dirty.has(c))
+}
+
+function computeDiffKept(
+  turns: ReadonlyArray<MinedTurn>,
+  turnRecordsBySession: ReadonlyMap<string, ReadonlyMap<string, TurnRecord>>,
+  gitRunner: ImproveGitRunner,
+): NonNullable<ImproveMetrics["quality"]["diffKept"]> | undefined {
+  const repoCache = new Map<string, GitRepoSnapshot | undefined>()
+  const snapshotFor = (dir: string) => {
+    if (!repoCache.has(dir)) repoCache.set(dir, loadGitRepoSnapshot(dir, gitRunner))
+    return repoCache.get(dir)
+  }
+
+  let kept = 0
+  let checked = 0
+  const byModel = new Map<string, { harness: string; model: string; kept: number; checked: number }>()
+
+  for (const turn of turns) {
+    if (!turn.promptId) continue
+    const files = turnRecordsBySession.get(turn.session.id)?.get(turn.promptId)?.files
+    if (!files?.length) continue
+    const snapshot = snapshotFor(turn.session.directory)
+    if (!snapshot) continue
+    let keptFiles = 0
+    for (const file of files) {
+      if (isFileDiffKept(snapshot, file, turn.started)) keptFiles++
+    }
+    const turnKept = keptFiles * 2 >= files.length
+    checked++
+    if (turnKept) kept++
+    const key = `${turn.harness}\0${turn.model}`
+    const row = byModel.get(key) ?? { harness: turn.harness, model: turn.model, kept: 0, checked: 0 }
+    row.checked++
+    if (turnKept) row.kept++
+    byModel.set(key, row)
+  }
+
+  if (checked === 0) return undefined
+  return {
+    kept,
+    checked,
+    byModel: [...byModel.values()].toSorted(
+      (a, b) => b.checked - a.checked || b.kept - a.kept || a.harness.localeCompare(b.harness) || a.model.localeCompare(b.model),
+    ),
+  }
+}
+
+function computeImproveMetrics(
+  turns: ReadonlyArray<MinedTurn>,
+  lostTurnEvents: ReadonlyArray<TurnEvent>,
+  turnRecordsBySession: ReadonlyMap<string, ReadonlyMap<string, TurnRecord>>,
+  undoneByModel: ReadonlyArray<{ readonly harness: string; readonly model: string; readonly undone: number }> | undefined,
+  options: { readonly checkDiffKept: boolean; readonly gitRunner?: ImproveGitRunner },
+): ImproveMetrics {
+  const usageMap = new Map<string, { harness: string; model: string; turns: number; cost: number }>()
+  const addUsage = (harness: string, model: string, cost: number) => {
+    const key = `${harness}\0${model}`
+    const row = usageMap.get(key) ?? { harness, model, turns: 0, cost: 0 }
+    row.turns++
+    row.cost += cost
+    usageMap.set(key, row)
+  }
+
+  let looping = 0
+  const reads = new Map<string, { count: number; sessions: Set<string> }>()
+
+  for (const turn of turns) {
+    addUsage(turn.harness, turn.model, turn.cost)
+    let runLen = 0
+    let prevName: string | undefined
+    let prevInput: unknown
+    let prevSig: string | undefined
+    let loops = false
+
+    for (const tool of turn.tools) {
+      const input = toolInput(tool)
+      if (tool.name === prevName) {
+        prevSig ??= JSON.stringify(prevInput)
+        const sig = JSON.stringify(input)
+        runLen = sig === prevSig ? runLen + 1 : 1
+        prevSig = sig
+      } else {
+        runLen = 1
+        prevName = tool.name
+        prevSig = undefined
+      }
+      prevInput = input
+      if (runLen >= LOOP_RUN) loops = true
+
+      if (READ_TOOLS.has(tool.name.toLowerCase())) {
+        const file = filePathFromInput(input)
+        if (file && !isSkillFile(file)) {
+          const rel = relativeToDir(file, turn.session.directory)
+          const item = reads.get(rel) ?? { count: 0, sessions: new Set<string>() }
+          item.count++
+          item.sessions.add(turn.session.id)
+          reads.set(rel, item)
+        }
+      }
+    }
+    if (loops) looping++
+  }
+
+  for (const event of lostTurnEvents) {
+    addUsage(event.harness, event.model, effectiveEventCost(event))
+  }
+
+  const rereadFiles = [...reads]
+    .map(([key, item]) => ({ key, count: item.count, sessions: item.sessions.size }))
+    .filter((item) => item.count > item.sessions)
+    .toSorted((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+    .slice(0, TOP_REREADS)
+
+  const diffKept = options.checkDiffKept
+    ? computeDiffKept(turns, turnRecordsBySession, options.gitRunner ?? defaultGitRunner)
+    : undefined
+
+  return {
+    usage: [...usageMap.values()].toSorted(
+      (a, b) => b.cost - a.cost || b.turns - a.turns || a.harness.localeCompare(b.harness) || a.model.localeCompare(b.model),
+    ),
+    time: { looping },
+    friction: { rereadFiles },
+    quality: {
+      ...(undoneByModel ? { undoneByModel } : {}),
+      ...(diffKept ? { diffKept } : {}),
+    },
+  }
 }

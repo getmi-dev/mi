@@ -25,7 +25,7 @@ mi [directory] [options]
 
 Mode precedence: `--mode`, then `MI_MODE`, then `mode` in `config.json`, then `full-access`. See [Permissions](permissions.md#modes).
 
-To open a directory whose name matches a subcommand (like `stats`, `improve`, `trust`, `instructions`, or `skills`), pass a relative path such as `mi ./stats`.
+To open a directory whose name matches a subcommand (like `improve`, `trust`, `instructions`, or `skills`), pass a relative path such as `mi ./improve`.
 
 ## Examples
 
@@ -37,22 +37,6 @@ mi -c --fork                          # fork the last session
 mi -s ses_01J... -p "now add tests"   # continue a session with a prompt
 mi -m ask -p "audit the auth flow"    # start in Ask mode
 ```
-
-## mi stats
-
-```sh
-mi stats [--period 30d] [--format text|md|json] [--section all|overview|tools|agents|quality] [--project [dir]] [--no-diff-kept]
-```
-
-Inspect local spend, tokens, prompt cache hit rates, daily activity, top projects, tools/MCP/skills, subagent usage, harness switches, undo and diff-kept rates, wait times, and friction insights. Reads Mi's local SQLite database read-only without starting the host and sends nothing. `/stats` shows the same inside Mi alongside plan limits.
-
-| Option | Default | Effect |
-|---|---|---|
-| `--period <period>` | `30d` | `7d`, `30d`, `4w`, … or `all` |
-| `--format <format>` | `text` | `md` for retros; `json` for scripts |
-| `--section <section>` | `all` | `all`, `overview`, `tools`, `agents`, or `quality` |
-| `--project [dir]` | | Restrict to this directory (default `.`) |
-| `--no-diff-kept` | | Skip git diff-kept checks |
 
 ## mi improve
 

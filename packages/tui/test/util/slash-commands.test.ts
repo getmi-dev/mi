@@ -66,12 +66,11 @@ test("hiding one of Mi's commands lets the harness's show", () => {
   expect(findSlash(catalog.entries, "model")).toMatchObject({ kind: "harness", harnessName: "model" })
 })
 
-test("/stats stands for a harness's own stats command, and /usage for its usage one", () => {
+test("/usage stands for a harness's own usage/cost commands", () => {
   const catalog = slashCatalog({
-    commands: [...mi, { id: "usage.show", title: "View usage", slash: { name: "usage" } }, { id: "stats.show", title: "View stats", slash: { name: "stats" } }],
-    harness: [{ name: "stats" }, { name: "cost" }],
+    commands: [...mi, { id: "usage.show", title: "View usage", slash: { name: "usage" } }],
+    harness: [{ name: "usage" }, { name: "cost" }],
   })
-  expect(findSlash(catalog.entries, "stats")).toMatchObject({ kind: "mi", command: { id: "stats.show" } })
   expect(findSlash(catalog.entries, "usage")).toMatchObject({ kind: "mi", command: { id: "usage.show" } })
   expect(names(catalog).filter((name) => name.startsWith("harness:"))).toEqual([])
   expect(catalog.conflicts).toEqual([])

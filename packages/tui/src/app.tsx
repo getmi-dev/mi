@@ -73,7 +73,6 @@ import { DialogUsage } from "./component/usage"
 import { DialogAlert } from "./ui/dialog-alert"
 import { harnessApi, harnessStatusText } from "./util/harness"
 import { permissionModeLabel } from "./util/permission-mode"
-import { DialogStats } from "./component/dialog-stats"
 import { DialogImprove } from "./component/dialog-improve"
 import { DialogInstructions } from "./component/dialog-instructions"
 import { DialogPlugins } from "./component/dialog-plugins"
@@ -1359,16 +1358,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         run: () => {
           local.agent.set(local.agent.current()?.id === "plan" ? "build" : "plan")
           dialog.clear()
-        },
-      },
-      // Mi: where agent hours and money go, from the local database (`mi stats`).
-      {
-        name: "stats.show",
-        title: "View stats",
-        category: "Agent",
-        slash: { name: "stats" },
-        run: () => {
-          dialog.replace(() => <DialogStats />)
         },
       },
       // Mi: local session mining and PR-review learning (`mi improve`).

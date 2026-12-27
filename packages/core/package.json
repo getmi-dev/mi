@@ -11,8 +11,7 @@
     "./host": "./src/host.ts",
     "./improve": "./src/improve.ts",
     "./instructions": "./src/instructions.ts",
-    "./plugin": "./src/plugins.ts",
-    "./stats": "./src/stats.ts"
+    "./plugin": "./src/plugins.ts"
   },
   "scripts": {
     "typecheck": "tsc6 --noEmit -p .",

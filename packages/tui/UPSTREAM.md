@@ -29,8 +29,7 @@ marked `Mi:` in a comment where it is not a plain deletion.
 - LaTeX and Mermaid Markdown plugins (`@opencode/latex`, `@opencode/merman`, which are not on npm).
 - Features Mi's core host has no counterpart for (the bridge does not serve them):
   - `/btw` (`feature-plugins/prompt/btw.tsx`), the goal pill and dialog (`feature-plugins/prompt/goal.tsx`,
-    `/api/rpc/opencode.goal`), and upstream's stats plugin (`feature-plugins/system/stats.tsx`, `stats-data.ts`;
-    replaced by Mi's own `/stats` dialog in `component/dialog-stats.tsx`, see Added).
+    `/api/rpc/opencode.goal`), and upstream's stats plugin (`feature-plugins/system/stats.tsx`, `stats-data.ts`).
   - Background tools and jobs: the `session.background` command (ctrl+b) and its "move running work to the
     background" hint, the scripts and shell composer tabs (`routes/session/composer/{scripts,shell}-tab.tsx`,
     `component/dialog-shell-output.tsx`), `ownedJobs`, `scriptLabel`, `util/delayed-presence.ts`, and the job sync.
@@ -76,7 +75,7 @@ the `opencode` theme names; `OPENCODE_*` environment variables.
 - `app.tsx`: `TuiInput.server.fetch` injects the fetch used for every request and the event stream (the bridge runs
   in-process). Defaults to `noTimeoutFetch`.
 - Branding: `logo.ts` (the Mi icon from `style/icon.ts`), terminal titles, crash screen and its issue link, epilogue
-  (`mi -s`), stats header, sidebar onboarding copy, permission prompt, docs link, `.opencode` project directories are
+  (`mi -s`), sidebar onboarding copy, permission prompt, docs link, `.opencode` project directories are
   `.mi` (`util/config-directories.ts`,
   `plugin/discovery.ts`). Global directories come from the caller's `Global.Service`.
 - Root workspace: catalog versions pinned as upstream, `overrides` for OpenTUI, Effect and Solid, the
@@ -107,8 +106,6 @@ the `opencode` theme names; `OPENCODE_*` environment variables.
 - Permission rules: `permissions` in the `config.json` schema (`config/index.tsx`), read by the bridge. "Always allow"
   reads "for this session" (`util/permission.ts`), and a tool call whose `metadata.permission.effect` is `deny` shows
   as denied (`routes/session/index.tsx` `InlineTool`).
-- Stats dialog: `component/dialog-stats.tsx` (`stats.show`, `/stats`), reading local usage statistics from Mi's host
-  via the `mi.host` `stats` RPC.
 - Harnesses dialog: `component/dialog-harness.tsx` and `util/harness.ts`. The `provider.connect` command (`/harnesses`,
   `/login`, `/connect`) lists harnesses with their status, checks idle harnesses, and shows CLI sign-in instructions.
   The model picker checks idle harnesses with no loaded models and shows "Checking…". Calls go through OpenCode's

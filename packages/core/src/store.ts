@@ -84,8 +84,8 @@ export interface TurnRecord {
 }
 
 /**
- * What `mi stats` counts that a transcript loses: a finished turn's usage (its messages may be undone later) and an
- * undo. Aggregates only: no prompt or output text.
+ * Turn and undo aggregates kept apart from transcripts (whose messages may be undone later).
+ * Aggregates only: no prompt or output text.
  */
 export type StatsEvent =
   | {

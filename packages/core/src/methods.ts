@@ -4,7 +4,6 @@ import { applyImproveProposal, type ImproveProposal, type ImproveReport, type Im
 import type { Mode } from "./permissions"
 import type { SudoReply } from "./sudo"
 import type { PromptInput } from "./session"
-import { computeStats, formatStats, formatStatsTabs, parsePeriod } from "./stats"
 
 export const methods = (core: Core, host: { stop(why: string): void; pid: number; build: string; clients(): number }) => ({
   "host.info": () => ({ pid: host.pid, build: host.build, working: core.working }),
@@ -19,25 +18,6 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
     if (core.working) return { restarting: false }
     setTimeout(() => host.stop("restarted from a window"), 10)
     return { restarting: true }
-  },
-
-  /** `/stats`: the local stats for a period (`7d`, `30d`, `all`), in every project or one, with the plan windows. */
-  "stats.get": (input: { period?: string; directory?: string }) => {
-    const harnesses = core.harnesses()
-    const stats = computeStats(core.store, {
-      since: parsePeriod(input.period ?? "30d"),
-      ...(input.directory ? { directory: input.directory } : {}),
-      limits: harnesses.flatMap((entry) => (entry.status.limits?.length ? [{ harness: entry.id, windows: entry.status.limits }] : [])),
-    })
-    const name = (id: string) => harnesses.find((entry) => entry.id === id)?.name ?? id
-    const result = {
-      stats,
-      text: formatStats(stats, "text", name),
-      markdown: formatStats(stats, "md", name),
-      tabs: formatStatsTabs(stats, name),
-    }
-    core.store.shrinkMemory()
-    return result
   },
 
   /** `/improve`: fast local session mining + on-demand Stage 2 writer synthesis. */

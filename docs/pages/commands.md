@@ -42,7 +42,6 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/usage` | | Plan usage limits and per-model breakdown |
 | `/status` | | Active harness, model, mode, and directory |
 | `/context` | | Context usage and cost reported by the harness |
-| `/stats` | | Local spend, token, cache, and friction dashboard (like [`mi stats`](cli.md#mi-stats)) |
 | `/improve` | | Mine sessions & PR reviews and apply or refine proposals (like [`mi improve`](cli.md#mi-improve)) |
 
 ## Prompt

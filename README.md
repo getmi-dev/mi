@@ -102,7 +102,7 @@ mi
 2. Type a prompt and press <kbd>Enter</kbd>. Toggle between **build** and **plan** mode with <kbd>Shift+Tab</kbd>.
 3. Review changes in `/diff` (`c` to comment, `S` to send to the agent), roll back turns and files with `/undo`, or switch permission modes with `/mode`.
 
-Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi stats`, `mi improve`, `mi trust`, and `mi instructions` — see [CLI](docs/pages/cli.md).
+Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi improve`, `mi trust`, `mi instructions`, and `mi skills` — see [CLI](docs/pages/cli.md).
 
 ## Harnesses
 
@@ -117,7 +117,7 @@ Mi supports **10 built-in harnesses** plus **any custom ACP CLI**. Sign in with 
 - **Git, PRs & worktrees built in:** Ask in plain words to commit, branch, work in a worktree, open a PR, or reply to review comments—or run `/commit`, `/pr`, and `/worktrees` directly. Open GitHub PRs (`#42`) show next to the branch in the footer.
 - **Shared MCP servers:** Configure an MCP server once under `mcp` in `config.json` to share it across harnesses.
 - **Built-in skills & hash-pinned plugins:** Sync shared skills and built-in workflows (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`) across harnesses via `/skills`; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
-- **Local stats & session mining:** Inspect token spend, cache hit rates, and friction with `/stats` (`mi stats`) and mine fixes for `AGENTS.md`, skills, presets, and permission rules with `/improve` (`mi improve`)—all read-only from local SQLite by default.
+- **Local session mining:** Mine fixes for `AGENTS.md`, skills, presets, and permission rules with `/improve` (`mi improve`)—all read-only from local SQLite by default.
 
 ## Make it yours
 

@@ -8,10 +8,10 @@ import path from "node:path"
 import readline from "node:readline/promises"
 import { parseArgs } from "node:util"
 import { HostClient, miDirs, readInstructionsConfigFile, refreshManagedInstructions, resolveConfigFile } from "@mi-code/core"
-import { parsePeriod } from "@mi-code/core/stats"
 import {
   applyImproveProposal,
   formatImproveReport,
+  parsePeriod,
   readImprove,
   type ImproveReport,
   type ImproveScope,
