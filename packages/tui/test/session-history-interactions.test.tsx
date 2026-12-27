@@ -73,13 +73,10 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
           Number(message.id.split("_")[1]) < 30 ||
           Number(message.id.split("_")[1]) > 40,
       )
-    await mkdir(`${state.path}/test/tui`, { recursive: true })
+    await mkdir(state.path, { recursive: true })
     await Bun.write(
-      `${state.path}/test/tui/tabs.json`,
-      JSON.stringify({
-        global: { tabs: [{ sessionID: session.id }, { sessionID: other.id }], unread: {} },
-        cwd: {},
-      }),
+      `${state.path}/session.json`,
+      JSON.stringify({ pinned: [session.id, other.id] }),
     )
     const release = Promise.withResolvers<void>()
     const requested = Promise.withResolvers<void>()
@@ -94,7 +91,12 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       height: 30,
       state: state.path,
       args: { sessionID: session.id },
-      config: { animations: false, session: { verbosity: "medium" }, tabs: { mode: "on", scope: "global" } },
+      config: {
+        animations: false,
+        session: { verbosity: "medium" },
+        sidebar: { inspector: "off" },
+        keybinds: { "session.quick_switch.1": "ctrl+1", "session.quick_switch.2": "ctrl+2" },
+      },
       fetch: async (url) => {
         if (url.pathname === "/api/session") return json({ data: [session, other], cursor: {} })
         if (url.pathname === `/api/session/${session.id}`) return json({ data: session })

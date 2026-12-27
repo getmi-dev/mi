@@ -1,7 +1,6 @@
 import { createMemo, createSignal } from "solid-js"
 import { useConfig } from "../config"
 import { useThemes } from "../context/theme"
-import { useStyle } from "../style/context"
 import { useDialog, type DialogContext } from "../ui/dialog"
 import { DialogSelect, DialogSelectChoice } from "../ui/dialog-select"
 import { useToast } from "../ui/toast"
@@ -59,22 +58,14 @@ export const settings: Setting[] = [
     keywords: ["motion", "effects"],
   },
   {
-    title: "Sidebar",
-    category: "Session",
-    path: ["layout", "sidebar"],
-    description: "Whether the left sidebar shows when there is room (when hidden, open tabs move to the top bar)",
-    default: "auto",
-    values: ["hide", "auto"],
-    keywords: ["side panel", "left"],
-  },
-  {
     title: "Session inspector",
     category: "Session",
     path: ["sidebar", "inspector"],
-    description: "Whether session info (context, limits, todos, subagents, files) shows in the sidebar or top tab bar",
+    description:
+      "Where to show session info (context, limits, todos, subagents, files); auto hides inside Herdr/Rex/cmux",
     default: "auto",
-    values: ["hide", "show", "auto"],
-    keywords: ["context", "status", "sidebar", "stats"],
+    values: ["auto", "off", "left", "right", "top", "bottom"],
+    keywords: ["context", "status", "sidebar", "bar", "stats", "placement", "position"],
   },
   {
     title: "Scrollbar",
@@ -170,42 +161,6 @@ export const settings: Setting[] = [
     values: ["launch", "inherit"],
     labels: ["launch directory", "active session"],
     keywords: ["directory", "cwd", "inherit"],
-  },
-  {
-    title: "Mode",
-    category: "Tabs",
-    path: ["tabs", "mode"],
-    description: "Whether sessions open in tabs",
-    default: "auto",
-    values: ["off", "on", "auto"],
-  },
-  {
-    title: "Scope",
-    category: "Tabs",
-    path: ["tabs", "scope"],
-    description: "Whether tabs are per directory or shared everywhere",
-    default: "cwd",
-    values: ["cwd", "global"],
-    labels: ["current directory", "global"],
-  },
-  {
-    title: "Layout",
-    category: "Tabs",
-    path: ["tabs", "layout"],
-    description: "Whether tabs and session info live in the left sidebar or along the top",
-    default: "vertical",
-    values: ["vertical", "horizontal"],
-    keywords: ["sidebar", "orientation", "left"],
-  },
-  {
-    title: "Indicators",
-    category: "Tabs",
-    path: ["tabs", "indicators"],
-    description: "Whether tabs show status icons or always numbers",
-    default: "status",
-    values: ["status", "numbers"],
-    labels: ["status icons", "always show numbers"],
-    keywords: ["tab numbers", "number mode", "status icons"],
   },
   {
     title: "Layout",
@@ -400,7 +355,6 @@ export function DialogConfig(props: { current?: string }) {
   const dialog = useDialog()
   const toast = useToast()
   const themes = useThemes()
-  const style = useStyle() // Mi
   const current = Math.max(
     0,
     settings.findIndex((setting) => settingID(setting) === props.current),
@@ -412,9 +366,8 @@ export function DialogConfig(props: { current?: string }) {
     const id = settingID(setting)
     // The theme context resolves aliases and missing themes, so it names what is actually shown.
     if (id === "theme.name") return themes.selected
-    // Mi: theme mode and sidebar visibility live in style.toml rather than config.json.
+    // Mi: theme mode lives in style.toml rather than config.json.
     if (id === "theme.mode") return themes.locked() ? themes.mode() : "system"
-    if (id === "layout.sidebar") return style.style.layout.sidebar
     const current = setting.path.reduce<unknown>((result, key) => {
       if (!result || typeof result !== "object") return undefined
       return (result as Record<string, unknown>)[key]
@@ -458,7 +411,7 @@ export function DialogConfig(props: { current?: string }) {
       : Math.min(setting.max!, Math.max(setting.min!, Number(current) + direction * setting.step!))
     if (next === current) return
     const id = settingID(setting)
-    // Mi: route theme, mode, and sidebar writes to style.toml.
+    // Mi: route theme and mode writes to style.toml.
     if (id === "theme.name") {
       themes.set(String(next))
       return
@@ -466,10 +419,6 @@ export function DialogConfig(props: { current?: string }) {
     if (id === "theme.mode") {
       if (next === "system") themes.unlock()
       else if (next === "dark" || next === "light") themes.setMode(next)
-      return
-    }
-    if (id === "layout.sidebar") {
-      if (next === "auto" || next === "hide") style.setSidebar(next)
       return
     }
     setSaving(true)

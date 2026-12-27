@@ -298,11 +298,11 @@ test("narrow terminals show the panel full screen, then compact, and dock again 
   expect(node(setup, "session-panel")).toBe(panel)
 })
 
-test("split eligibility uses the columns remaining beside vertical session tabs", async () => {
+test("split eligibility uses the columns remaining beside the docked inspector sidebar", async () => {
   await using state = await tmpdir()
   await using setup = await createSessionFixture(state.path, {
     width: 122,
-    tabs: { mode: "on", layout: "vertical" },
+    inspector: "left",
     sidebar: "auto",
   })
   await ready(setup)
@@ -672,7 +672,7 @@ async function createSessionFixture(
   state: string,
   input: {
     width?: number
-    tabs?: Config.Info["tabs"]
+    inspector?: NonNullable<Config.Info["sidebar"]>["inspector"]
     sidebar?: "auto" | "hide"
     diffs?: Config.Info["diffs"]
     keybinds?: Config.Info["keybinds"]
@@ -729,7 +729,7 @@ async function createSessionFixture(
     style: { sidebar: input.sidebar ?? "hide" },
     config: {
       animations: false,
-      tabs: input.tabs ?? { mode: "off" },
+      sidebar: { inspector: input.inspector ?? "off" },
       // Keep patch geometry stable while testing host presentation changes, not split/unified diff layout.
       diffs: { tree: false, view: "unified", ...input.diffs },
       keybinds: { "diff.open": "f6", ...input.keybinds },

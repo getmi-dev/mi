@@ -26,7 +26,7 @@ async function mount(extra?: {
     style: extra?.theme ? { theme: extra.theme } : undefined,
     config: {
       animations: false,
-      tabs: { mode: "off" },
+      sidebar: { inspector: "off" },
     },
     args: { sessionID: session.id },
     fetch: (url) => {
@@ -162,7 +162,7 @@ test("autocomplete does not swallow Enter on No matching popups (@worker.) or co
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: activeSession.id },
     fetch: async (url, request) => {
       if (url.pathname === "/api/session") return json({ data: [activeSession], cursor: {} })
@@ -246,7 +246,7 @@ test.each(["exit", "quit", ":q"])("plain exit word %j clears draft before exitin
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
   })
   await setup.ready
   await setup.waitForFrame((frame) => frame.includes("commands"))

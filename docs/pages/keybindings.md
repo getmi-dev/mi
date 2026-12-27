@@ -44,7 +44,7 @@ In `~/.config/mi/config.json`:
 | `effort.cycle` | `ctrl+t` | Cycle reasoning effort |
 | `terminal.suspend` | `ctrl+z` | Suspend to the shell |
 
-Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `theme.switch`, `theme.switch_mode`, `provider.connect`, `usage.show`, `status.show`, `session.context`, `sidebar.inspector.toggle`, `session.verbosity.cycle`, `mode.plan`, `effort.list`, `help.show`, `diff.open`, `worktrees.open`, `model.cycle_favorite`, `prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`.
+Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `theme.switch`, `theme.switch_mode`, `provider.connect`, `usage.show`, `status.show`, `session.context`, `session.verbosity.cycle`, `mode.plan`, `effort.list`, `help.show`, `diff.open`, `worktrees.open`, `model.cycle_favorite`, `prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`.
 
 ## Sessions
 
@@ -59,25 +59,15 @@ Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `them
 | `session.find` | `<leader>f`, `super+f` | Find in transcript |
 | `session.export` | `<leader>x` | Export |
 | `messages.copy` | `<leader>y` | Copy the last reply |
-| `sidebar.toggle` | `<leader>b` | Left sidebar ([Interface & sidebar](interface.md#left-sidebar)) |
+| `sidebar.toggle` | `<leader>b` | Session inspector ([Interface & inspector](interface.md#session-inspector)) |
+| `session.quick_switch.1`–`9` | `<leader>1`–`9` | Switch to pinned quick-slot session |
 | `session.queued_prompts` | `<leader>q` | Queued prompts |
 | `session.child.first` / `session.parent` | `down` / `up` | Subagent picker / parent session |
 | `session.media.view` | `<leader>i` | Images in the session ([Diffs & media](diffs-media.md#rich-media-viewer)) |
 
-In the session list: <kbd>ctrl+r</kbd> renames, <kbd>ctrl+d</kbd> (twice) deletes, <kbd>ctrl+f</kbd> pins (when tabs are off), <kbd>ctrl+a</kbd> shows all projects.
+In the session list: <kbd>ctrl+r</kbd> renames, <kbd>ctrl+d</kbd> (twice) deletes, <kbd>ctrl+f</kbd> pins to quick slots `<leader>1`–`9`, <kbd>ctrl+a</kbd> shows all projects.
 
 In `/worktrees`: <kbd>ctrl+a</kbd> new worktree, <kbd>ctrl+g</kbd> move session, <kbd>ctrl+d</kbd> (twice) delete, <kbd>ctrl+r</kbd> refresh (rebindable as `dialog.worktrees.*`).
-
-## Tabs
-
-| Action | Default |
-|---|---|
-| `session.tab.next` / `previous` | `ctrl+tab`, `alt+down` / `ctrl+shift+tab`, `alt+up` |
-| `session.tab.next_unread` / `previous_unread` | `alt+shift+down` / `alt+shift+up` |
-| `session.tab.close` / `reopen` | `<leader>w` / `ctrl+shift+t` |
-| `session.tab.select.1`–`10` | `<leader>1`–`0`, `ctrl+1`–`0` |
-
-Tabs are on unless `tabs.mode` is `off`, or `auto` inside Herdr, Rex, or cmux. Without tabs, `<leader>1`–`9` switch between recent sessions.
 
 ## Scrolling the transcript
 

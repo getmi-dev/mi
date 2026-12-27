@@ -71,7 +71,7 @@ test("a call the user stopped shows its output once, clipped like a finished cal
       app: { name: "test", version: "test", channel: "test" },
       server: { endpoint: { url: server.url.toString() } },
       config: {
-        get: async () => ({ animations: false, tabs: { mode: "off" }, session: { verbosity: "high" } }),
+        get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "high" } }),
         update: async () => ({}),
       },
       packages: { prepare: async () => ({ directory: "" }) },

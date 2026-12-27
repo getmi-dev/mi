@@ -64,7 +64,7 @@ import { ClientProvider, useClient } from "./context/client"
 import { StartupLoading } from "./component/startup-loading"
 import { Reconnecting } from "./component/reconnecting"
 import { DataProvider, useData } from "./context/data"
-import { SessionTabsProvider, useSessionTabs } from "./context/session-tabs"
+import { SessionStateProvider } from "./context/session-state"
 import { LocationProvider, useLocation } from "./context/location"
 import { LocalProvider, useLocal } from "./context/local"
 import { PermissionProvider } from "./context/permission"
@@ -83,8 +83,8 @@ import { DialogThemeList } from "./component/dialog-theme-list"
 import { DialogHelp } from "./ui/dialog-help"
 import { DialogAgent } from "./component/dialog-agent"
 import { DialogSessionList } from "./component/dialog-session-list"
-import { SessionTabs } from "./component/session-tabs"
-import { clampSessionTabsWidth, sessionTabsFitVertically, SESSION_SIDEBAR_WIDTH } from "./ui/layout"
+import { SessionStatusBar } from "./component/horizontal-session-status"
+import { clampSidebarWidth, sidebarFitsVertically, SESSION_SIDEBAR_WIDTH } from "./ui/layout"
 import { createPaneResize } from "./ui/pane-resize"
 import { PaneResizeHandle } from "./ui/pane-resize-handle"
 import { clickedLink, openLink } from "./ui/link"
@@ -124,26 +124,7 @@ import { SessionFrame } from "./component/session-frame"
 import { createTuiClipboard } from "./clipboard"
 
 // Stopped while the media viewer is open: it shows one session's media, over that session.
-const appGlobalBindingCommands = ["session.list", "session.new", "sidebar.toggle", "sidebar.inspector.toggle"] as const
-
-const sessionTabBindingCommands = [
-  "session.tab.next",
-  "session.tab.previous",
-  "session.tab.next_unread",
-  "session.tab.previous_unread",
-  "session.tab.close",
-  "session.tab.reopen",
-  "session.tab.select.1",
-  "session.tab.select.2",
-  "session.tab.select.3",
-  "session.tab.select.4",
-  "session.tab.select.5",
-  "session.tab.select.6",
-  "session.tab.select.7",
-  "session.tab.select.8",
-  "session.tab.select.9",
-  "session.tab.select.10",
-] as const
+const appGlobalBindingCommands = ["session.list", "session.new", "sidebar.toggle"] as const
 
 const pinnedSessionBindingCommands = [
   "session.quick_switch.1",
@@ -542,7 +523,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                               <PermissionProvider>
                                                 <DataProvider directory={directory}>
                                                   <LocationProvider>
-                                                    <SessionTabsProvider>
+                                                    <SessionStateProvider>
                                                       <ThemeProvider
                                                         mode={mode}
                                                         source={createThemeSource(global.config, {
@@ -587,7 +568,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                           </PromptStashProvider>
                                                         </LocalProvider>
                                                       </ThemeProvider>
-                                                    </SessionTabsProvider>
+                                                    </SessionStateProvider>
                                                   </LocationProvider>
                                                 </DataProvider>
                                               </PermissionProvider>
@@ -662,7 +643,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   const renderer = useRenderer()
   const dialog = useDialog()
   const local = useLocal()
-  const sessionTabs = useSessionTabs()
   const media = useMedia()
   const panels = usePanel()
   const keymap = Keymap.use()
@@ -717,18 +697,43 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     })
   })
   const defaultSidebarWidth = () => style.style.spacing.sidebar_width ?? SESSION_SIDEBAR_WIDTH
-  const [layout, updateLayout] = useStorage().store<{ verticalTabsWidth?: number }>("layout", {
+  const [layout, updateLayout] = useStorage().store<{ sidebarWidth?: number; verticalTabsWidth?: number }>("layout", {
     initial: {},
   })
-  const tabsResize = createPaneResize({
-    value: () => layout.verticalTabsWidth ?? defaultSidebarWidth(),
+  const [sidebarDrawer, setSidebarDrawer] = createSignal(false)
+  const [inspectorOverride, setInspectorOverride] = createSignal<boolean>()
+  createEffect(
+    on(
+      () => config.data.sidebar.inspector,
+      () => {
+        setInspectorOverride(undefined)
+        setSidebarDrawer(false)
+      },
+      { defer: true },
+    ),
+  )
+  const configuredPlacement = () => config.data.sidebar.placement
+  const preferredSide = (): "left" | "right" => (configuredPlacement() === "right" ? "right" : "left")
+  const effectivePlacement = () => {
+    const configured = configuredPlacement()
+    const override = inspectorOverride()
+    if (override === false) return "off" as const
+    if (override === true) return configured === "off" ? ("left" as const) : configured
+    if (config.data.sidebar.inspector === "auto" && style.style.layout.sidebar === "hide") return "off" as const
+    return configured
+  }
+  const sidebarResize = createPaneResize({
+    value: () => layout.sidebarWidth ?? layout.verticalTabsWidth ?? defaultSidebarWidth(),
     defaultValue: defaultSidebarWidth,
-    clamp: (width) => clampSessionTabsWidth(width, dimensions().width),
-    fromMouse: (event) => event.x + 1,
-    contains: (event, width) => event.x >= width - 1 && event.x <= width,
+    clamp: (width) => clampSidebarWidth(width, dimensions().width),
+    fromMouse: (event) => (effectivePlacement() === "right" ? dimensions().width - event.x : event.x + 1),
+    contains: (event, width) =>
+      effectivePlacement() === "right"
+        ? event.x >= dimensions().width - width - 1 && event.x <= dimensions().width - width
+        : event.x >= width - 1 && event.x <= width,
     onCommit: (width) => {
       void updateLayout((draft) => {
-        draft.verticalTabsWidth = width
+        draft.sidebarWidth = width
       }).catch((error) => console.error("Failed to persist TUI layout", error))
     },
   })
@@ -761,60 +766,71 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   const terminalTitleEnabled = () => config.data.terminal?.title ?? true
   const pasteSummaryEnabled = () => config.data.prompt?.paste !== "full"
   const activeSessionID = () => (route.data.type === "session" ? route.data.sessionID : undefined)
-  const [sidebarDrawer, setSidebarDrawer] = createSignal(false)
-  const sidebarAuto = () => style.style.layout.sidebar === "auto"
-  const inspectorEnabled = () => config.data.sidebar.inspectorEnabled
-  const isVerticalLayout = () => config.data.tabs.layout === "vertical"
-  const fitsVertical = () =>
-    tabsAvailable() ? sessionTabsFitVertically(dimensions().width, tabsResize.size()) : dimensions().width > 120
-  const tabsAvailable = () => sessionTabs.enabled() && sessionTabs.tabs().length > 0 && route.data.type !== "plugin"
-  const hasLeftSidebarContent = () =>
-    tabsAvailable() || (inspectorEnabled() && Boolean(activeSessionID()) && route.data.type !== "plugin")
+  const hasInspectorContent = () => Boolean(activeSessionID()) && route.data.type !== "plugin"
+  const fitsVertical = () => sidebarFitsVertically(dimensions().width, sidebarResize.size())
   const fullscreenPanel = () =>
     route.data.type === "session" &&
     panels.current()?.sessionID === route.data.sessionID &&
     panels.presentation() === "fullscreen"
-  const leftSidebarDocked = () =>
-    !fullscreenPanel() && isVerticalLayout() && hasLeftSidebarContent() && sidebarAuto() && fitsVertical()
-  // Fall back to top tabs whenever vertical tabs are not docked (narrow terminal or `[layout] sidebar = "hide"`).
-  const topTabsVisible = () => !fullscreenPanel() && tabsAvailable() && !leftSidebarDocked()
-  const leftSidebarOverlay = () =>
-    !fullscreenPanel() &&
-    !leftSidebarDocked() &&
-    sidebarDrawer() &&
-    (isVerticalLayout() ? hasLeftSidebarContent() : inspectorEnabled() && Boolean(activeSessionID()))
-  const sidebarVisible = () => leftSidebarDocked() || leftSidebarOverlay()
+  const dockedSide = () => {
+    if (fullscreenPanel() || !hasInspectorContent() || !fitsVertical()) return undefined
+    const placement = effectivePlacement()
+    return placement === "left" || placement === "right" ? placement : undefined
+  }
+  const horizontalBarEdge = () => {
+    if (fullscreenPanel() || !hasInspectorContent()) return undefined
+    const placement = effectivePlacement()
+    return placement === "top" || placement === "bottom" ? placement : undefined
+  }
+  const sidebarOverlay = () => !fullscreenPanel() && !dockedSide() && sidebarDrawer() && hasInspectorContent()
+  const inspectorVisible = () => Boolean(dockedSide() || horizontalBarEdge() || sidebarOverlay())
   const overlaySidebarWidth = () =>
-    Math.max(20, Math.min(tabsResize.size(), Math.max(20, dimensions().width - 4)))
+    Math.max(20, Math.min(sidebarResize.size(), Math.max(20, dimensions().width - 4)))
   const toggleSidebar = () => {
-    if (isVerticalLayout() && fitsVertical()) {
-      const next = sidebarAuto() ? "hide" : "auto"
-      setSidebarDrawer(false)
-      style.setSidebar(next)
+    if (!hasInspectorContent() && !sidebarDrawer()) return
+    const placement = effectivePlacement()
+    if (placement === "top" || placement === "bottom") {
+      setInspectorOverride(false)
       return
     }
-    if ((!isVerticalLayout() ? !inspectorEnabled() || !activeSessionID() : !hasLeftSidebarContent()) && !sidebarDrawer()) return
-    setSidebarDrawer((open) => !open)
-  }
-  const toggleInspector = () => {
-    const next = inspectorEnabled() ? "hide" : "show"
-    void config
-      .update((draft) => {
-        draft.sidebar = { ...draft.sidebar, inspector: next }
-      })
-      .catch(toast.error)
+    if (dockedSide()) {
+      setSidebarDrawer(false)
+      if (config.data.sidebar.inspector === "auto" && inspectorOverride() === undefined) {
+        style.setSidebar("hide")
+      } else {
+        setInspectorOverride(false)
+      }
+      return
+    }
+    if (sidebarOverlay()) {
+      setSidebarDrawer(false)
+      return
+    }
+    const target = configuredPlacement()
+    if (target === "top" || target === "bottom") {
+      setInspectorOverride(true)
+      return
+    }
+    if (fitsVertical()) {
+      if (config.data.sidebar.inspector === "auto" && style.style.layout.sidebar === "hide") {
+        style.setSidebar("auto")
+      }
+      setInspectorOverride(true)
+      return
+    }
+    setSidebarDrawer(true)
   }
 
   createEffect(() => {
-    if (leftSidebarDocked() || fullscreenPanel() || !hasLeftSidebarContent()) setSidebarDrawer(false)
+    if (dockedSide() || fullscreenPanel() || !hasInspectorContent()) setSidebarDrawer(false)
   })
 
-  // Measure the prospective split layout, even while full-screen hides the left sidebar.
-  createEffect(() =>
-    panels.setWidth(
-      dimensions().width - (isVerticalLayout() && hasLeftSidebarContent() && sidebarAuto() && fitsVertical() ? tabsResize.size() : 0),
-    ),
-  )
+  // Measure the prospective split layout, even while full-screen hides the docked sidebar.
+  createEffect(() => {
+    const placement = effectivePlacement()
+    const docked = (placement === "left" || placement === "right") && hasInspectorContent() && fitsVertical()
+    panels.setWidth(dimensions().width - (docked ? sidebarResize.size() : 0))
+  })
   createEffect(() => {
     const current = panels.current()
     if (!current || (route.data.type === "session" && route.data.sessionID === current.sessionID)) return
@@ -1085,19 +1101,10 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       },
       {
         name: "sidebar.toggle",
-        title: sidebarVisible() ? "Hide sidebar" : "Show sidebar",
+        title: inspectorVisible() ? "Hide session inspector" : "Show session inspector",
         category: "Session",
         run: () => {
           toggleSidebar()
-          dialog.clear()
-        },
-      },
-      {
-        name: "sidebar.inspector.toggle",
-        title: inspectorEnabled() ? "Hide session inspector" : "Show session inspector",
-        category: "Session",
-        run: () => {
-          toggleInspector()
           dialog.clear()
         },
       },
@@ -1113,7 +1120,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
             route.data.type === "session"
               ? (data.session.get(route.data.sessionID)?.location ?? location.ref)
               : undefined
-          sessionTabs.close()
           route.navigate({
             type: "home",
             location: newSessionLocation(
@@ -1133,62 +1139,7 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         title: `Switch to session in quick slot ${i + 1}`,
         category: "Session",
         palette: undefined,
-        enabled: () => !sessionTabs.enabled(),
         run: () => local.session.quickSwitch(i + 1),
-      })),
-      {
-        name: "session.tab.next",
-        title: "Next tab",
-        category: "Session",
-        palette: undefined,
-        enabled: sessionTabs.enabled,
-        run: () => sessionTabs.cycle(1),
-      },
-      {
-        name: "session.tab.previous",
-        title: "Previous tab",
-        category: "Session",
-        palette: undefined,
-        enabled: sessionTabs.enabled,
-        run: () => sessionTabs.cycle(-1),
-      },
-      {
-        name: "session.tab.next_unread",
-        title: "Next unread tab",
-        category: "Session",
-        palette: undefined,
-        enabled: sessionTabs.enabled,
-        run: () => sessionTabs.cycleUnread(1),
-      },
-      {
-        name: "session.tab.previous_unread",
-        title: "Previous unread tab",
-        category: "Session",
-        palette: undefined,
-        enabled: sessionTabs.enabled,
-        run: () => sessionTabs.cycleUnread(-1),
-      },
-      {
-        name: "session.tab.close",
-        title: "Close tab",
-        category: "Session",
-        enabled: sessionTabs.enabled,
-        run: () => sessionTabs.close(),
-      },
-      {
-        name: "session.tab.reopen",
-        title: "Reopen closed tab",
-        category: "Session",
-        enabled: sessionTabs.enabled,
-        run: () => sessionTabs.reopen(),
-      },
-      ...Array.from({ length: 10 }, (_, i) => ({
-        name: `session.tab.select.${i + 1}`,
-        title: `Switch to tab ${i + 1}`,
-        category: "Session",
-        palette: undefined,
-        enabled: sessionTabs.enabled,
-        run: () => sessionTabs.selectIndex(i),
       })),
       {
         name: "model.list",
@@ -1687,20 +1638,14 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
 
   Keymap.createLayer(() => ({
     mode: "global",
-    enabled: () => sessionTabs.enabled() && !media.viewer(),
-    bindings: sessionTabBindingCommands,
-  }))
-
-  Keymap.createLayer(() => ({
-    mode: "global",
-    enabled: () => !sessionTabs.enabled() && !media.viewer(),
+    enabled: () => !media.viewer(),
     bindings: pinnedSessionBindingCommands,
   }))
 
   Keymap.createLayer(() => ({
     mode: "global",
     priority: 10,
-    enabled: () => leftSidebarOverlay() && dialog.stack.length === 0 && !media.viewer(),
+    enabled: () => sidebarOverlay() && dialog.stack.length === 0 && !media.viewer(),
     commands: [{ bind: "escape,ctrl+c", title: "Close sidebar", group: "Session", run: () => setSidebarDrawer(false) }],
   }))
 
@@ -1829,31 +1774,18 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         minHeight={0}
         flexDirection="row"
         position="relative"
-        onMouseDrag={tabsResize.onMouseDrag}
-        onMouseDragEnd={tabsResize.onMouseDragEnd}
-        onMouseUp={tabsResize.onMouseUp}
+        onMouseDrag={sidebarResize.onMouseDrag}
+        onMouseDragEnd={sidebarResize.onMouseDragEnd}
+        onMouseUp={sidebarResize.onMouseUp}
       >
-        <Show when={leftSidebarDocked()}>
-          <Show
-            when={tabsAvailable()}
-            fallback={
-              <Show when={plugins.ready() ? activeSessionID() : undefined}>
-                {(sessionID) => <Sidebar sessionID={sessionID()} width={tabsResize.size()} />}
-              </Show>
-            }
-          >
-            <SessionTabs
-              orientation="vertical"
-              width={tabsResize.size()}
-              sessionID={plugins.ready() ? activeSessionID() : undefined}
-            />
-          </Show>
+        <Show when={dockedSide() === "left" && plugins.ready() ? activeSessionID() : undefined}>
+          {(sessionID) => <Sidebar sessionID={sessionID()} width={sidebarResize.size()} side="left" />}
         </Show>
         <box flexGrow={1} minWidth={0} flexDirection="column">
           <Show when={plugins.ready()}>
             <box flexGrow={1} minHeight={0} flexDirection="column">
-              <Show when={topTabsVisible()}>
-                <SessionTabs sessionID={activeSessionID()} />
+              <Show when={horizontalBarEdge() === "top" ? activeSessionID() : undefined}>
+                {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
               </Show>
               <Switch>
                 <Match when={route.data.type === "home"}>
@@ -1864,7 +1796,8 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
                     {(sessionID) => (
                       <SessionFrame
                         sessionID={sessionID}
-                        verticalTabsWidth={leftSidebarDocked() ? tabsResize.size() : 0}
+                        sidebarWidth={dockedSide() ? sidebarResize.size() : 0}
+                        rightSidebarWidth={dockedSide() === "right" ? sidebarResize.size() : 0}
                       />
                     )}
                   </Show>
@@ -1877,14 +1810,27 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
                   />
                 </Match>
               </Switch>
+              <Show when={horizontalBarEdge() === "bottom" ? activeSessionID() : undefined}>
+                {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
+              </Show>
             </box>
             <Slot path="app" />
           </Show>
         </box>
-        <Show when={leftSidebarDocked()}>
-          <PaneResizeHandle resize={tabsResize} left={tabsResize.size() - 1} />
+        <Show when={dockedSide() === "right" && plugins.ready() ? activeSessionID() : undefined}>
+          {(sessionID) => <Sidebar sessionID={sessionID()} width={sidebarResize.size()} side="right" />}
         </Show>
-        <Show when={leftSidebarOverlay()}>
+        <Show when={dockedSide() === "left"}>
+          <PaneResizeHandle resize={sidebarResize} left={sidebarResize.size() - 1} />
+        </Show>
+        <Show when={dockedSide() === "right"}>
+          <PaneResizeHandle
+            resize={sidebarResize}
+            left={dimensions().width - sidebarResize.size()}
+            highlight="right"
+          />
+        </Show>
+        <Show when={sidebarOverlay()}>
           <box
             position="absolute"
             top={0}
@@ -1893,24 +1839,20 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
             bottom={0}
             zIndex={20}
             flexDirection="row"
+            justifyContent={preferredSide() === "right" ? "flex-end" : "flex-start"}
             backgroundColor={RGBA.fromInts(0, 0, 0, 70)}
             onMouseUp={(event) => {
-              if (event.x >= overlaySidebarWidth()) setSidebarDrawer(false)
+              const outside =
+                preferredSide() === "right"
+                  ? event.x < dimensions().width - overlaySidebarWidth()
+                  : event.x >= overlaySidebarWidth()
+              if (outside) setSidebarDrawer(false)
             }}
           >
-            <Show
-              when={isVerticalLayout() && tabsAvailable()}
-              fallback={
-                <Show when={plugins.ready() ? activeSessionID() : undefined}>
-                  {(sessionID) => <Sidebar sessionID={sessionID()} width={overlaySidebarWidth()} />}
-                </Show>
-              }
-            >
-              <SessionTabs
-                orientation="vertical"
-                width={overlaySidebarWidth()}
-                sessionID={plugins.ready() ? activeSessionID() : undefined}
-              />
+            <Show when={plugins.ready() ? activeSessionID() : undefined}>
+              {(sessionID) => (
+                <Sidebar sessionID={sessionID()} width={overlaySidebarWidth()} side={preferredSide()} />
+              )}
             </Show>
           </box>
         </Show>

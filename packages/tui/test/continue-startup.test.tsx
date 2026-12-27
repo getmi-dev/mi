@@ -9,7 +9,7 @@ test("mi -c with no sessions shows a clean info message without looking up dummy
     width: 100,
     height: 30,
     args: { continue: true },
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [], cursor: {} })
       if (url.pathname === "/api/session/active") return json({ data: {} })
@@ -34,7 +34,7 @@ test("mi -c --fork forks the latest session cleanly without a dummy session erro
     width: 100,
     height: 30,
     args: { continue: true, fork: true },
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     fetch: (url, init) => {
       if (url.pathname === "/api/session") return json({ data: [existing], cursor: {} })
       if (url.pathname === `/api/session/${existing.id}/fork` && init?.method === "POST") {

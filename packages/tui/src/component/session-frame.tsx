@@ -20,14 +20,15 @@ import { PaneResizeHandle } from "../ui/pane-resize-handle"
 import { PanelHost } from "./panel-host"
 import { useMedia } from "../context/media"
 
-export function SessionFrame(props: { sessionID: string; verticalTabsWidth: number }) {
+export function SessionFrame(props: { sessionID: string; sidebarWidth: number; rightSidebarWidth?: number }) {
   const prompt = usePromptRef()
   const renderer = useRenderer()
   const dimensions = useTerminalDimensions()
   const panels = usePanel()
   const dialog = useDialog()
   const media = useMedia()
-  const availableWidth = () => Math.max(0, dimensions().width - props.verticalTabsWidth)
+  const rightOffset = () => props.rightSidebarWidth ?? 0
+  const availableWidth = () => Math.max(0, dimensions().width - props.sidebarWidth)
   const defaultPaneWidth = () => Math.max(1, Math.floor(panels.width() / 2))
   const [layout, updateLayout] = useStorage().store<{ paneWidth?: number; terminalWidth?: number }>("layout", {
     initial: {},
@@ -36,8 +37,10 @@ export function SessionFrame(props: { sessionID: string; verticalTabsWidth: numb
     value: () => layout.paneWidth ?? layout.terminalWidth ?? defaultPaneWidth(),
     defaultValue: defaultPaneWidth,
     clamp: (width) => clampSessionPaneWidth(width, panels.width()),
-    fromMouse: (event) => dimensions().width - event.x - 1,
-    contains: (event, width) => event.x >= dimensions().width - width - 1 && event.x <= dimensions().width - width,
+    fromMouse: (event) => dimensions().width - rightOffset() - event.x - 1,
+    contains: (event, width) =>
+      event.x >= dimensions().width - rightOffset() - width - 1 &&
+      event.x <= dimensions().width - rightOffset() - width,
     onCommit: (width) => {
       void updateLayout((draft) => {
         draft.paneWidth = width
@@ -137,7 +140,7 @@ export function SessionFrame(props: { sessionID: string; verticalTabsWidth: numb
         <InteractivityProvider enabled={activePane() === "session" && !fullscreen()}>
           <Session
             scrollRef={(value) => (sessionScroll = value)}
-            verticalTabsWidth={props.verticalTabsWidth}
+            sidebarWidth={props.sidebarWidth}
             promptMuted={activePane() !== "session"}
             width={sessionWidth()}
           />

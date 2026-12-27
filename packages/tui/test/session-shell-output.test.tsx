@@ -73,7 +73,7 @@ test("an expanded background shell keeps its 1 MiB tail on a whole character", a
       app: { name: "test", version: "test", channel: "test" },
       server: { endpoint: { url: server.url.toString() } },
       config: {
-        get: async () => ({ animations: false, tabs: { mode: "off" }, session: { verbosity: "high" } }),
+        get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "high" } }),
         update: async () => ({}),
       },
       packages: { prepare: async () => ({ directory: "" }) },

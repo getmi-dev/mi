@@ -36,7 +36,7 @@ test("a staged revert at a queued prompt keeps the replies delivered before it",
   await using app = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: session.id },
     fetch: async (url) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })

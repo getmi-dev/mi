@@ -14,7 +14,7 @@ import { LocationProvider, useLocation } from "../../../src/context/location"
 import { PermissionProvider } from "../../../src/context/permission"
 import { RouteProvider, useRoute } from "../../../src/context/route"
 import { TuiAppProvider } from "../../../src/context/runtime"
-import { SessionTabsProvider } from "../../../src/context/session-tabs"
+import { SessionStateProvider } from "../../../src/context/session-state"
 import { StorageProvider, useStorage } from "../../../src/context/storage"
 import { ThemeProvider } from "../../../src/context/theme"
 import { DialogProvider, useDialog } from "../../../src/ui/dialog"
@@ -93,7 +93,7 @@ test("scopes sessions to the active session location", async () => {
                         <PermissionProvider>
                           <DataProvider directory={process.cwd()}>
                             <LocationProvider>
-                              <SessionTabsProvider>
+                              <SessionStateProvider>
                                 <ThemeProvider mode="dark" source={emptyThemeSource}>
                                   <LocalProvider>
                                     <DialogProvider>
@@ -101,7 +101,7 @@ test("scopes sessions to the active session location", async () => {
                                     </DialogProvider>
                                   </LocalProvider>
                                 </ThemeProvider>
-                              </SessionTabsProvider>
+                              </SessionStateProvider>
                             </LocationProvider>
                           </DataProvider>
                         </PermissionProvider>
@@ -185,7 +185,7 @@ test("finds and opens a session by exact ID", async () => {
                         <PermissionProvider>
                           <DataProvider directory={process.cwd()}>
                             <LocationProvider>
-                              <SessionTabsProvider>
+                              <SessionStateProvider>
                                 <ThemeProvider mode="dark" source={emptyThemeSource}>
                                   <LocalProvider>
                                     <DialogProvider>
@@ -193,7 +193,7 @@ test("finds and opens a session by exact ID", async () => {
                                     </DialogProvider>
                                   </LocalProvider>
                                 </ThemeProvider>
-                              </SessionTabsProvider>
+                              </SessionStateProvider>
                             </LocationProvider>
                           </DataProvider>
                         </PermissionProvider>
@@ -285,7 +285,7 @@ test("imports a harness's own session and opens it", async () => {
                         <PermissionProvider>
                           <DataProvider directory={process.cwd()}>
                             <LocationProvider>
-                              <SessionTabsProvider>
+                              <SessionStateProvider>
                                 <ThemeProvider mode="dark" source={emptyThemeSource}>
                                   <LocalProvider>
                                     <DialogProvider>
@@ -293,7 +293,7 @@ test("imports a harness's own session and opens it", async () => {
                                     </DialogProvider>
                                   </LocalProvider>
                                 </ThemeProvider>
-                              </SessionTabsProvider>
+                              </SessionStateProvider>
                             </LocationProvider>
                           </DataProvider>
                         </PermissionProvider>

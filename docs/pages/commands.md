@@ -64,7 +64,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/restart` | | Restart the shared host when no session is working |
 | `/exit` | `/quit`, `/q` | Quit (typing `exit`, `quit`, or `:q` also quits) |
 
-Additional actions (`prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`, `sidebar.inspector.toggle`, `session.verbosity.cycle`) are available in the command palette (<kbd>ctrl+p</kbd>).
+Additional actions (`prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`, `session.verbosity.cycle`) are available in the command palette (<kbd>ctrl+p</kbd>).
 
 ## Harness commands
 
