@@ -181,7 +181,6 @@ const appBindingCommands = [
   "theme.mode.lock",
   "help.show",
   "docs.open",
-  "diff.open",
   "app.debug",
   "app.console",
   "terminal.title.toggle",
