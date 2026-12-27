@@ -538,16 +538,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                       >
                                       <Keymap.Provider>
                                         <ToastProvider>
-                                          <RouteProvider
-                                            initialRoute={
-                                              input.args.continue
-                                                ? {
-                                                    type: "session",
-                                                    sessionID: "dummy",
-                                                  }
-                                                : undefined
-                                            }
-                                          >
+                                          <RouteProvider>
                                             <ClientProvider
                                               api={api}
                                               url={input.server.endpoint.url}
@@ -1060,7 +1051,15 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       })
       .then((response) => {
         const match = response.data[0]?.id
-        if (!match) return
+        if (!match) {
+          toast.show({
+            message: "No previous session to continue",
+            variant: "info",
+            duration: 4000,
+          })
+          if (startupPrompt) route.navigate({ type: "home", prompt: startupPrompt })
+          return
+        }
         if (!args.fork) {
           route.navigate({ type: "session", sessionID: match, prompt: startupPrompt })
           return
