@@ -979,11 +979,12 @@ export class Core {
         },
       }))
       const sandbox = await session.resolvedSandbox()
+      const sandboxActive = Boolean(sandbox && sandbox.mode !== "off")
       const readOnlySandbox = sandbox?.mode === "read-only"
       const isPlan = session.record.agent === "plan"
       const sudoEnabled = enabledTools.has("sudo")
       const sudoBlanketDenied = sudoEnabled ? await session.isActionBlanketDenied("sudo") : true
-      const sudoExposed = sudoEnabled && !isPlan && !readOnlySandbox && !sudoBlanketDenied
+      const sudoExposed = sudoEnabled && !isPlan && !sandboxActive && !sudoBlanketDenied
       const worktreeExposed = enabledTools.has("worktree") && !isPlan && !readOnlySandbox
       const delegation: Delegation = {
         harness: session.record.harness,
@@ -1012,6 +1013,7 @@ export class Core {
                     {
                       directory: session.record.directory,
                       harness: session.record.harness,
+                      ...(sandbox ? { sandbox } : {}),
                       authorize: (req, _cwd, sig) => session.authorizeSudo(req, sig),
                     },
                     signal,

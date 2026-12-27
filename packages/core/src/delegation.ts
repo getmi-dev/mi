@@ -459,7 +459,7 @@ const sudoTools = () => [
     name: "sudo",
     title: "Run a command with sudo",
     description:
-      "Runs a shell command with elevated privileges after Mi TUI confirmation and the native OS authentication dialog (Polkit `pkexec` on Linux, SecurityAgent on macOS) outside harness sandboxes. The user reviews and confirms the command in Mi, then authenticates or cancels in the OS prompt, so passwords never enter the session or logs. Do not prefix `command` with `sudo`.",
+      "Runs a shell command with elevated privileges after Mi TUI confirmation and the native OS authentication dialog (Polkit `pkexec` on Linux, SecurityAgent on macOS). Unavailable while an OS sandbox is active. The user reviews and confirms the command in Mi, then authenticates or cancels in the OS prompt, so passwords never enter the session or logs. Do not prefix `command` with `sudo`.",
     inputSchema: {
       type: "object",
       properties: {

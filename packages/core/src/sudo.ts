@@ -1,4 +1,4 @@
-// Native-OS sudo support for Mi's `sudo` MCP tool (runs in `mi host`, outside harness sandboxes):
+// Native-OS sudo support for Mi's `sudo` MCP tool (runs in `mi host`, only when no OS sandbox is active):
 // - Linux: `pkexec --disable-internal-agent` (system Polkit authentication dialog).
 // - macOS: `osascript ... with administrator privileges` (SecurityAgent / Touch ID).
 // Mi never receives, handles, or caches sudo passwords; cancelling the OS dialog aborts execution.
@@ -19,6 +19,8 @@ export interface SudoExecInput {
 export interface SudoOpContext {
   readonly directory: string
   readonly harness?: string
+  /** Active OS sandbox for this session; `sudo` is refused whenever `sandbox.mode !== "off"`. */
+  readonly sandbox?: ResolvedSandbox
   /** Evaluates Mi's permission rules and confirms the command in Mi's TUI before invoking native OS auth. */
   authorize?: (input: SudoExecInput, cwd: string, signal: AbortSignal) => Promise<void>
   /** Returns a block message if Mi's permission rules deny this sudo command (legacy fallback when `authorize` is unset). */
@@ -431,6 +433,11 @@ export function sudoCommandResources(command: string): string[] {
   return parsed.commands.map((item) => item.resource)
 }
 
+/** Error thrown when `sudo` is invoked while any OS sandbox (`workspace-write` or `read-only`) is active. */
+export function sudoSandboxDisabledError(sandbox: Pick<ResolvedSandbox, "mode">): Error {
+  return new Error(`\`sudo\` is disabled while the ${sandbox.mode} sandbox is active`)
+}
+
 /**
  * Builds the permission `Subject` for a `sudo` tool call:
  * - Unwraps simple commands, reads, writes, and external directories (relative to `cwd`).
@@ -440,7 +447,6 @@ export function sudoCommandResources(command: string): string[] {
 export function sudoSubject(
   input: SudoExecInput,
   directory: string,
-  options?: { readonly sandbox?: ResolvedSandbox },
 ): { readonly subject: Subject; readonly cwd: string } {
   const command = input.command.trim()
   const reason = input.reason?.trim() || undefined
@@ -472,11 +478,7 @@ export function sudoSubject(
     unverifiable = shellSubj.unverifiable
   }
 
-  const sandbox = options?.sandbox
-  const baseWarning =
-    sandbox && sandbox.mode !== "off"
-      ? `Runs as root outside the ${sandbox.mode} sandbox${sandbox.network === false ? " (with network access)" : ""}`
-      : "Runs as root via native OS authentication"
+  const baseWarning = "Runs as root via native OS authentication"
   const askReason = unverifiable ? `${baseWarning} — ${unverifiable}` : baseWarning
 
   return {
@@ -494,7 +496,6 @@ export function sudoSubject(
         command,
         ...(reason ? { reason } : {}),
         ...(cwdDiffers ? { cwd } : {}),
-        ...(sandbox && sandbox.mode !== "off" ? { sandbox: sandbox.mode, sandboxNetwork: sandbox.network } : {}),
         ...(unverifiable ? { unverifiable } : {}),
         warning: askReason,
         required: true,
@@ -515,8 +516,14 @@ export async function execSudo(input: SudoExecInput, ctx: SudoOpContext, signal:
   if (ctx.authorize) {
     await ctx.authorize({ ...input, command, ...(reason ? { reason } : {}) }, cwd, signal)
   } else {
+    if (ctx.sandbox && ctx.sandbox.mode !== "off") {
+      throw sudoSandboxDisabledError(ctx.sandbox)
+    }
     const denied = await ctx.checkDeny?.("sudo", sudoCommandResources(command))
     if (denied) throw new Error(denied)
+  }
+  if (ctx.sandbox && ctx.sandbox.mode !== "off") {
+    throw sudoSandboxDisabledError(ctx.sandbox)
   }
 
   const env: Record<string, string | undefined> = { ...(ctx.env ?? process.env) }
