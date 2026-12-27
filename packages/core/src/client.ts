@@ -15,6 +15,8 @@ export interface HostClientOptions {
   readonly build: string
   /** How to start the host: `mi host`, or bun with host.ts from the repository. */
   readonly command: { readonly command: string; readonly args: ReadonlyArray<string>; readonly env?: Record<string, string> }
+  /** Backoff delays (ms) between automatic reconnect retries after a dropped host socket. */
+  readonly reconnectDelaysMs?: ReadonlyArray<number>
   readonly log?: (message: string, extra?: unknown) => void
 }
 
@@ -32,6 +34,7 @@ export class HostError extends Error {
 }
 
 const READY_TIMEOUT_MS = 20_000
+const RECONNECT_BACKOFF_MS = [100, 200, 300] as const
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export class HostClient {
@@ -158,9 +161,30 @@ export class HostClient {
           }
         if (this.socket !== socket) return
         this.socket = undefined
-        if (!this.closed) void this.ensure().catch((error) => this.options.log?.("host reconnect failed", { error: String(error) }))
+        if (!this.closed) void this.reconnect()
       }
     })
+  }
+
+  /** Reconnects after a dropped socket with bounded backoff so transient restart races recover cleanly. */
+  private async reconnect() {
+    const delays = this.options.reconnectDelaysMs ?? RECONNECT_BACKOFF_MS
+    for (let attempt = 0; ; attempt++) {
+      if (this.closed) return
+      try {
+        await this.ensure()
+        return
+      } catch (error) {
+        if (this.closed) return
+        const delay = delays[attempt]
+        if (delay === undefined) {
+          this.options.log?.("host reconnect failed", { attempts: attempt + 1, error: String(error) })
+          return
+        }
+        this.options.log?.("host reconnect attempt failed; retrying", { attempt: attempt + 1, delayMs: delay, error: String(error) })
+        await sleep(delay)
+      }
+    }
   }
 
   private adopt(socket: WebSocket) {

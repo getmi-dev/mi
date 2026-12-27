@@ -1138,4 +1138,131 @@ describe("reliability and diffs", () => {
       await listCore.close()
     }
   })
+
+  test("!shell marks session.busy and core.working while running, blocks waitForIdle, and cleans up on close", async () => {
+    const { id } = create()
+    const session = core.session(id)
+    expect(session.busy).toBe(false)
+    expect(core.working).toBe(false)
+
+    const running = session.shell("sleep 30 & wait", "sh_busy")
+    await waitUntil(() => session.busy)
+    expect(session.busy).toBe(true)
+    expect(core.working).toBe(true)
+    expect(core.active()).toContain(id)
+    await expect(session.waitForIdle(40)).rejects.toThrow("Timed out")
+
+    const waiting = session.waitForIdle(2_000)
+    expect(await session.interrupt()).toBe(true)
+    await Promise.all([running, waiting])
+    expect(session.busy).toBe(false)
+    expect(core.working).toBe(false)
+
+    // Closing core while a shell command is still running kills the shell and does not throw late DB writes.
+    const isolatedRoot = mkdtempSync(path.join(os.tmpdir(), "mi-shell-close-"))
+    const isolatedCore = new Core({
+      dataDir: isolatedRoot,
+      configFile: path.join(isolatedRoot, "config.json"),
+      log: () => {},
+      drivers: [fake, other],
+      idleCloseMs: 60_000,
+      flushMs: 0,
+    })
+    try {
+      const s = isolatedCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      const live = isolatedCore.session(s.id)
+      const activeShell = live.shell("sleep 30 & wait", "sh_shutdown")
+      await waitUntil(() => live.busy)
+      await isolatedCore.close()
+      await activeShell
+      expect(live.busy).toBe(false)
+    } finally {
+      rmSync(isolatedRoot, { recursive: true, force: true })
+    }
+  })
+
+  test("!shell uses the caller-provided window env instead of host process.env and preserves sudo PATH shim", async () => {
+    const previousHostOnly = process.env.MI_TEST_HOST_ONLY_VAR
+    process.env.MI_TEST_HOST_ONLY_VAR = "leaked-from-window-1"
+    const sudoRoot = mkdtempSync(path.join(os.tmpdir(), "mi-shell-env-"))
+    const sudoCore = new Core({
+      dataDir: sudoRoot,
+      configFile: path.join(sudoRoot, "config.json"),
+      log: () => {},
+      drivers: [fake, other],
+      idleCloseMs: 60_000,
+      flushMs: 0,
+    })
+    sudoCore.sudoEndpoint = "http://127.0.0.1:1/sudo/askpass"
+    sudoCore.askpassCommand = [process.execPath, "-e", "process.exit(0)"]
+    try {
+      const { id } = sudoCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      const session = sudoCore.session(id)
+      const windowPath = `/custom/venv/bin${path.delimiter}${process.env.PATH ?? "/usr/bin:/bin"}`
+      await session.shell(
+        'printf "VIRTUAL_ENV=%s\\nAWS_PROFILE=%s\\nHOST_ONLY=%s\\nPATH=%s\\nHAS_ASKPASS=%s\\n" "$VIRTUAL_ENV" "$AWS_PROFILE" "${MI_TEST_HOST_ONLY_VAR:-}" "$PATH" "${SUDO_ASKPASS:+yes}"',
+        "sh_env",
+        {
+          PATH: windowPath,
+          VIRTUAL_ENV: "/work/window2/.venv",
+          AWS_PROFILE: "window2-prod",
+        },
+      )
+      const shellMsg = sudoCore.view(id).messages.at(-1) as unknown as { output: { output: string } }
+      const out = shellMsg.output.output
+      expect(out).toContain("VIRTUAL_ENV=/work/window2/.venv")
+      expect(out).toContain("AWS_PROFILE=window2-prod")
+      expect(out).toContain("HOST_ONLY=\n")
+      expect(out).not.toContain("leaked-from-window-1")
+      if (process.platform !== "win32") {
+        expect(out).toContain("HAS_ASKPASS=yes")
+        const pathLine = out.split("\n").find((line) => line.startsWith("PATH=")) ?? ""
+        expect(pathLine).toContain("/custom/venv/bin")
+        expect(pathLine.startsWith(`PATH=${path.join(sudoRoot, "sudo", "bin")}${path.delimiter}/custom/venv/bin`)).toBe(true)
+      }
+    } finally {
+      if (previousHostOnly === undefined) delete process.env.MI_TEST_HOST_ONLY_VAR
+      else process.env.MI_TEST_HOST_ONLY_VAR = previousHostOnly
+      await sudoCore.close()
+      rmSync(sudoRoot, { recursive: true, force: true })
+    }
+  })
+
+  test("session.diff works after moving a forked session to a non-git directory and handles missing snapshots", async () => {
+    const nonGitDir = mkdtempSync(path.join(os.tmpdir(), "mi-nongit-"))
+    try {
+      writeFileSync(path.join(project, "note.txt"), "before\n")
+      const { id } = create()
+      await prompt(id, "msg_1", "edit note")
+      writeFileSync(path.join(project, "note.txt"), "after\n")
+      fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
+      await core.session(id).settled()
+
+      // Fork the session and move the fork to a non-git directory outside the repo.
+      const forked = await core.fork(id)
+      await core.move(forked.id, nonGitDir)
+
+      const diff = await core.session(forked.id).diff()
+      expect(diff).toContain("note.txt")
+      expect(diff).toContain("-before")
+      expect(diff).toContain("+after")
+
+      // Legacy TurnRecords without a `directory` field also fall back to `record.project` cleanly.
+      for (const turn of core.store.turns(forked.id)) {
+        const { directory: _, ...legacy } = turn
+        core.store.saveTurn(legacy)
+      }
+      const legacyDiff = await core.session(forked.id).diff()
+      expect(legacyDiff).toContain("note.txt")
+      expect(legacyDiff).toContain("+after")
+
+      // If the snapshot object no longer exists anywhere, diff returns "" instead of throwing fatal: bad object.
+      for (const turn of core.store.turns(forked.id)) {
+        core.store.saveTurn({ ...turn, before: "0".repeat(40) })
+      }
+      expect(await core.session(forked.id).diff()).toBe("")
+    } finally {
+      rmSync(nonGitDir, { recursive: true, force: true })
+    }
+  })
 })

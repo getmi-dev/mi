@@ -670,6 +670,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
         const bridge = new Bridge({
           host: connection,
           directory,
+          env: hello.env,
           mode,
           version: pkg.version,
           dataDir: dirs.data,

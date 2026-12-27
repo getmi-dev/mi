@@ -381,7 +381,7 @@ export class Core {
       ...(this.options.titleDelayMs === undefined ? {} : { titleDelayMs: this.options.titleDelayMs }),
       ...(this.options.flushMs === undefined ? {} : { flushMs: this.options.flushMs }),
       mcpServers: () => this.mcpServers(record),
-      sudoEnv: () => this.sudoEnv(record),
+      sudoEnv: (basePath) => this.sudoEnv(record, basePath),
       isSelfAuthorizedTool: async (toolName, directory) => {
         const config = await this.readConfig()
         const tools = await this.plugins.tools(directory, config, { isSubagent: Boolean(record.parent) })
@@ -1126,7 +1126,7 @@ export class Core {
 
   // ── Built-in Sudo Prompt & Transparent SUDO_ASKPASS ─────────────────────────────────────
 
-  private sudoEnv(record: SessionRecord): Record<string, string> | undefined {
+  private sudoEnv(record: SessionRecord, basePath?: string): Record<string, string> | undefined {
     if (record.utility || process.platform === "win32" || !this.sudoEndpoint || !this.askpassCommand?.length) return undefined
     let token = this.sudoTokens.get(record.id)
     if (!token) {
@@ -1162,6 +1162,7 @@ export class Core {
       ...(this.sudoShimDir ? { shimDir: this.sudoShimDir } : {}),
       askpassPath,
       url,
+      ...(basePath !== undefined ? { basePath } : {}),
     })
   }
 
@@ -2197,9 +2198,16 @@ export class Core {
     for (const pending of this.pendingSudo.values()) pending.resolve(undefined)
     this.pendingSudo.clear()
     for (const sessionId of [...this.sudoScripts.keys()]) this.cleanupSudoSession(sessionId)
-    await this.plugins.close()
-    await Promise.all([...this.live.values()].map((session) => session.close()))
-    this.store.close()
+    try {
+      await this.plugins.close().catch((error: unknown) => this.options.log("plugin close failed", { error: String(error) }))
+      await Promise.all(
+        [...this.live.values()].map((session) =>
+          session.close().catch((error: unknown) => this.options.log("session close failed", { session: session.id, error: String(error) })),
+        ),
+      )
+    } finally {
+      this.store.close()
+    }
   }
 }
 

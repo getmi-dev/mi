@@ -74,6 +74,8 @@ export interface TurnRecord {
   /** The prompt that started the turn. */
   readonly messageID: string
   readonly harness: string
+  /** The directory whose shadow snapshot repo owns `before`/`after`. */
+  readonly directory?: string
   readonly before?: string
   after?: string
   files?: string[]
@@ -157,11 +159,11 @@ export class Store {
     }
     mkdirSync(path.dirname(file), { recursive: true })
     this.db = new Database(file, { create: true, strict: true })
+    this.db.run("PRAGMA busy_timeout = 5000")
     this.db.run("PRAGMA journal_mode = WAL")
     this.db.run("PRAGMA synchronous = NORMAL")
     this.db.run("PRAGMA temp_store = MEMORY")
     this.db.run("PRAGMA cache_size = -8000")
-    this.db.run("PRAGMA busy_timeout = 5000")
     initSchema(this.db)
     this.hasEventsTable = true
   }

@@ -179,4 +179,19 @@ describe("Checkpoints", () => {
     const tree = await checkpoints.capture(dir)
     await expect(checkpoints.restore(dir, tree!, ["../escape.txt"])).rejects.toThrow("outside the work tree")
   })
+
+  test("returns false/empty for missing snapshot trees or directories without a shadow repo", async () => {
+    const { checkpoints, dir } = setup()
+    const otherDir = temp()
+    write(dir, "a.txt", "before\n")
+    const tree = await checkpoints.capture(dir)
+    expect(tree).toBeDefined()
+
+    expect(await checkpoints.hasTree(dir, tree!)).toBe(true)
+    expect(await checkpoints.hasTree(dir, "0".repeat(40))).toBe(false)
+    expect(await checkpoints.hasTree(otherDir, tree!)).toBe(false)
+
+    expect(await checkpoints.diff(otherDir, tree!, "working", ["a.txt"])).toBe("")
+    expect(await checkpoints.diff(dir, "0".repeat(40), "working", ["a.txt"])).toBe("")
+  })
 })

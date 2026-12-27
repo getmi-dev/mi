@@ -69,7 +69,7 @@ export interface SessionDeps {
   /** Checks whether a Mi MCP tool name (from a plugin/custom tool) handles its own authorization via `ctx.authorize`. */
   isSelfAuthorizedTool?(toolName: string, directory: string): Promise<boolean> | boolean
   /** Extra environment variables for harness processes and `!` shell commands (transparent SUDO_ASKPASS). */
-  sudoEnv?(): Record<string, string> | undefined
+  sudoEnv?(basePath?: string): Record<string, string> | undefined
   /** Lifecycle notifications for host plugins. */
   onTurnStarted?(input: { sessionId: string; directory: string; harness: string; prompt: string }): void
   onTurnCompleted?(input: { sessionId: string; directory: string; harness: string; outcome: string }): void
@@ -265,6 +265,8 @@ export class LiveSession {
   private switchTo: { harness: string; model: string; prompt?: string } | undefined
   /** `run` callers waiting for the turn to end. */
   private turnWaiters: Array<(result: TurnResult) => void> = []
+  /** Callers waiting for an active `!` shell command to finish. */
+  private shellWaiters: Array<() => void> = []
 
   constructor(
     readonly record: SessionRecord,
@@ -284,7 +286,7 @@ export class LiveSession {
   }
 
   get busy() {
-    return this.turn !== undefined
+    return this.turn !== undefined || this.shellProc !== undefined
   }
 
   // ── View ─────────────────────────────────────────────────────────────────────────────────
@@ -519,21 +521,25 @@ export class LiveSession {
     }
   }
 
-  /** Waits until the current turn finishes and its file checkpoint is recorded. */
+  /** Waits until the current turn or `!` shell command finishes and its file checkpoint is recorded. */
   async waitForIdle(timeoutMs = 15_000): Promise<void> {
-    if (this.turn) {
+    const deadline = Date.now() + timeoutMs
+    while (this.turn || this.shellProc) {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) throw new Error("Timed out waiting for session to become idle")
+      const waiters = this.turn ? this.turnWaiters : this.shellWaiters
       await new Promise<void>((resolve, reject) => {
         const waiter = () => {
           clearTimeout(timer)
           resolve()
         }
         const timer = setTimeout(() => {
-          const index = this.turnWaiters.indexOf(waiter)
-          if (index >= 0) this.turnWaiters.splice(index, 1)
+          const index = waiters.indexOf(waiter)
+          if (index >= 0) waiters.splice(index, 1)
           reject(new Error("Timed out waiting for session to become idle"))
-        }, timeoutMs)
+        }, remaining)
         timer.unref?.()
-        this.turnWaiters.push(waiter)
+        waiters.push(waiter)
       })
     }
     await this.recording
@@ -596,9 +602,11 @@ export class LiveSession {
   }
 
   /** `!command`: runs it in the session's directory, shows it in the transcript, and gives its output to the next prompt. */
-  async shell(command: string, id = newId("prt")) {
+  async shell(command: string, id = newId("prt"), env?: Record<string, string>) {
     if (!command.trim()) throw new Error("Nothing to run")
     if (this.shellProc) throw new Error("A command is running; stop it first")
+    clearTimeout(this.idleTimer)
+    if (!this.turn) this.outcome = undefined
     const created = Date.now()
     const message = { id: `msg_sh_${id}`, type: "shell", shellID: id, command, cwd: this.record.directory, status: "running", time: { created } }
     this.push(message as unknown as SessionMessageInfo)
@@ -614,22 +622,25 @@ export class LiveSession {
       }
     }
     let exit: number | undefined
+    let proc: ChildProcess | undefined
     try {
-      const sudoEnv = this.deps.sudoEnv?.()
-      const proc = spawn(process.env.SHELL || "sh", ["-c", command], {
+      const baseEnv: NodeJS.ProcessEnv = env ? { ...env } : { ...process.env }
+      const sudoEnv = this.deps.sudoEnv?.(env ? (env.PATH ?? "") : undefined)
+      const spawnEnv = sudoEnv ? { ...baseEnv, ...sudoEnv } : baseEnv
+      proc = spawn(spawnEnv.SHELL || process.env.SHELL || "sh", ["-c", command], {
         cwd: this.record.directory,
-        ...(sudoEnv ? { env: { ...process.env, ...sudoEnv } } : {}),
+        env: spawnEnv,
         detached: process.platform !== "win32",
         stdio: ["ignore", "pipe", "pipe"],
       })
       this.shellProc = proc
-      proc.stdout.setEncoding("utf8")
-      proc.stderr.setEncoding("utf8")
-      proc.stdout.on("data", append)
-      proc.stderr.on("data", append)
+      proc.stdout?.setEncoding("utf8")
+      proc.stderr?.setEncoding("utf8")
+      proc.stdout?.on("data", append)
+      proc.stderr?.on("data", append)
       exit = await new Promise<number | undefined>((resolve, reject) => {
-        proc.once("error", reject)
-        proc.once("close", (code) => resolve(code ?? undefined))
+        proc!.once("error", reject)
+        proc!.once("close", (code) => resolve(code ?? undefined))
       })
     } catch (error) {
       if (!this.disposed) {
@@ -646,7 +657,12 @@ export class LiveSession {
       }
       throw error
     } finally {
-      this.shellProc = undefined
+      if (proc && this.shellProc === proc) this.shellProc = undefined
+      for (const resolve of this.shellWaiters.splice(0)) resolve()
+      if (!this.disposed) {
+        this.changed()
+        this.scheduleIdleClose()
+      }
     }
     if (this.disposed) return
     const index = this.messages.findIndex((item) => item.id === message.id)
@@ -735,11 +751,13 @@ export class LiveSession {
     const native = this.native(this.record.harness)
     // The snapshot the turn's changes are measured from: taken before the harness gets the prompt.
     await this.recording
-    const before = await this.deps.checkpoints.capture(this.record.directory).catch(() => undefined)
+    const directory = this.record.directory
+    const before = await this.deps.checkpoints.capture(directory).catch(() => undefined)
     const record: TurnRecord = {
       sessionID: this.id,
       messageID: input.id,
       harness: this.record.harness,
+      directory,
       ...(before ? { before } : {}),
       ...(native?.checkpoint ? { checkpointBefore: native.checkpoint } : {}),
     }
@@ -952,9 +970,14 @@ export class LiveSession {
     await this.driver?.session.close()
     this.driver = undefined
     this.killShell()
+    this.shellProc = undefined
+    for (const resolve of this.shellWaiters.splice(0)) resolve()
     await this.recording
     this.flush()
     this.save(true)
+    this.disposed = true
+    clearTimeout(this.saveTimer)
+    clearTimeout(this.flushTimer)
   }
 
   /** The session is being deleted: stop everything, and never write it again. */
@@ -975,6 +998,8 @@ export class LiveSession {
     for (const resolve of this.turnWaiters.splice(0)) resolve({ outcome: "interrupted", text: "" })
     this.stopNativeMirrors()
     this.killShell()
+    this.shellProc = undefined
+    for (const resolve of this.shellWaiters.splice(0)) resolve()
     await this.driver?.session.close().catch(() => {})
     this.driver = undefined
   }
@@ -1529,10 +1554,11 @@ export class LiveSession {
   /** The files the turn changed, from snapshots before and after it. */
   private async recordFiles(record: TurnRecord | undefined) {
     if (!record?.before) return
-    const after = await this.deps.checkpoints.capture(this.record.directory).catch(() => undefined)
+    const directory = record.directory ?? this.record.directory
+    const after = await this.deps.checkpoints.capture(directory).catch(() => undefined)
     if (!after || this.disposed) return
     record.after = after
-    record.files = await this.deps.checkpoints.changedFiles(this.record.directory, record.before, after).catch(() => [])
+    record.files = await this.deps.checkpoints.changedFiles(directory, record.before, after).catch(() => [])
     if (!this.disposed) this.deps.store.saveTurn(record)
   }
 
@@ -2011,10 +2037,28 @@ export class LiveSession {
   async diff(): Promise<string> {
     await this.recording
     const turns = this.deps.store.turns(this.id).toSorted((a, b) => this.position(a.messageID) - this.position(b.messageID))
-    const first = turns.find((turn) => turn.before)
-    const files = [...new Set(turns.flatMap((turn) => turn.files ?? []))]
-    if (!first?.before || files.length === 0) return ""
-    return this.deps.checkpoints.diff(this.record.directory, first.before, "working", files)
+    const currentTurns = turns.filter((turn) => turn.before && turn.directory === this.record.directory)
+    const scoped = currentTurns.length > 0 ? currentTurns : turns.filter((turn) => turn.before)
+    const first = scoped[0]
+    if (!first?.before) return ""
+    const targetDir = first.directory
+    const matching = targetDir ? scoped.filter((turn) => !turn.directory || turn.directory === targetDir) : scoped
+    const files = [...new Set(matching.flatMap((turn) => turn.files ?? []))]
+    if (files.length === 0) return ""
+    const candidates = [
+      ...(targetDir ? [targetDir] : []),
+      this.record.directory,
+      ...(this.record.project ? [this.record.project] : []),
+    ]
+    const seen = new Set<string>()
+    for (const dir of candidates) {
+      if (seen.has(dir)) continue
+      seen.add(dir)
+      if (await this.deps.checkpoints.hasTree(dir, first.before)) {
+        return this.deps.checkpoints.diff(dir, first.before, "working", files)
+      }
+    }
+    return ""
   }
 }
 

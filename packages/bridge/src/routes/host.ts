@@ -37,6 +37,7 @@ export const host: Handler = async (context, route) => {
 
   if (!route.pathname.startsWith(HOST_PATH)) return undefined
   const method = decodeSegment(route.pathname.slice(HOST_PATH.length))
+  if (method === "info") return json({ output: await context.host.call("host.info") })
   if (method === "restart") return json({ output: await context.host.call("host.restart") })
   if (method === "stats") {
     const { input } = await body<{ input?: { period?: string; project?: boolean } }>(route.request)

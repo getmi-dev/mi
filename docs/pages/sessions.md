@@ -51,7 +51,7 @@ A session starts with the cleaned first line of its first prompt until you `/ren
 
 ## Sessions outlive the window
 
-Every window connects to one shared background host that keeps running turns alive after you close the terminal and stops ~10 s after the last window closes with no active work (idle harness subprocesses close after 5 minutes and resume automatically). See [Development](development.md#layout) for process architecture.
+Every window connects to one shared background host that keeps running turns alive after you close the terminal. Once the last window closes with no active work, the shared UI daemon stops after ~10 s and the host stops ~10 s later (~20 s total; ~10 s when running without the UI daemon). Idle harness subprocesses close after 5 minutes and resume automatically. See [Development](development.md#layout) for process architecture.
 
 | Command | Does |
 |---|---|

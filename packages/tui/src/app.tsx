@@ -1553,29 +1553,73 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         slash: { name: "restart" },
         run: async () => {
           dialog.clear()
-          const result = await client.api.rpc
-            .call({ rpcID: "mi.host", method: "restart", input: {} as never })
-            .then((response) => response.output as { restarting: boolean })
-            .catch((error: unknown) => {
-              toast.show({ title: "Restart failed", message: error instanceof Error ? error.message : String(error), variant: "error" })
-              return undefined
+          let reconnected = false
+          let markReconnected: (() => void) | undefined
+          const reconnectedPromise = new Promise<void>((resolve) => {
+            markReconnected = () => {
+              reconnected = true
+              resolve()
+            }
+          })
+          const waitForReconnectOr = (ms: number) =>
+            new Promise<void>((resolve) => {
+              if (reconnected) return resolve()
+              const timer = setTimeout(resolve, ms)
+              void reconnectedPromise.then(() => {
+                clearTimeout(timer)
+                resolve()
+              })
             })
-          if (!result) return
-          if (!result.restarting)
-            return toast.show({ title: "Not restarted", message: "A session is working. Restart once it's done.", variant: "warning" })
-          toast.show({ message: "Mi's host restarted", variant: "success" })
-          if (!reload) return
-          dialog.replace(() => (
-            <DialogConfirm
-              title="Reload the TUI?"
-              message="The host runs the new mi now. Reload this window too to run its new TUI and settings."
-              label={{ confirm: "reload", cancel: "not now" }}
-              onConfirm={() => {
-                reload(route.data.type === "session" ? route.data.sessionID : undefined)
-                exit()
-              }}
-            />
-          ))
+          const unsubscribe = client.event.on("server.connected", () => markReconnected?.())
+          try {
+            const probeHost = () =>
+              client.api.rpc
+                .call({ rpcID: "mi.host", method: "info", input: {} as never })
+                .then((response) => response.output as { pid?: number })
+            const before = await probeHost().catch(() => undefined)
+            const result = await client.api.rpc
+              .call({ rpcID: "mi.host", method: "restart", input: {} as never })
+              .then((response) => response.output as { restarting: boolean })
+            if (!result.restarting) {
+              toast.show({ title: "Not restarted", message: "A session is working. Restart once it's done.", variant: "warning" })
+              return
+            }
+            toast.show({ message: "Restarting Mi's host...", variant: "info" })
+
+            const deadline = Date.now() + 15_000
+            await waitForReconnectOr(2_000)
+            for (;;) {
+              try {
+                const after = await probeHost()
+                if (reconnected || before?.pid === undefined || after?.pid !== before.pid) break
+              } catch (error) {
+                const message = error instanceof Error ? error.message : String(error)
+                const transient =
+                  message.includes("Mi's host is restarting") || message.includes("Lost the connection to Mi's host")
+                if (!transient || Date.now() >= deadline) throw error
+              }
+              if (Date.now() >= deadline) throw new Error("Timed out waiting for Mi's host to restart")
+              await waitForReconnectOr(200)
+            }
+
+            toast.show({ message: "Mi's host restarted", variant: "success" })
+            if (!reload) return
+            dialog.replace(() => (
+              <DialogConfirm
+                title="Reload the TUI?"
+                message="The host runs the new mi now. Reload this window too to run its new TUI and settings."
+                label={{ confirm: "reload", cancel: "not now" }}
+                onConfirm={() => {
+                  reload(route.data.type === "session" ? route.data.sessionID : undefined)
+                  exit()
+                }}
+              />
+            ))
+          } catch (error) {
+            toast.show({ title: "Restart failed", message: error instanceof Error ? error.message : String(error), variant: "error" })
+          } finally {
+            unsubscribe()
+          }
         },
         category: "System",
       },

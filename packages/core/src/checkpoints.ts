@@ -96,12 +96,31 @@ export class Checkpoints {
     })
   }
 
+  /** Whether `tree` exists in `worktree`'s shadow snapshot repository. */
+  async hasTree(worktree: string, tree: string): Promise<boolean> {
+    const repo = this.repo(worktree)
+    if (!repo || !fs.existsSync(path.join(repo.gitDir, "HEAD"))) return false
+    return this.serial(repo.worktree, async () => {
+      const result = await run(repo, ["cat-file", "-e", `${tree}^{tree}`])
+      return result.code === 0
+    })
+  }
+
   /** Unified patch between two trees, or from a tree to the current work tree with `"working"`. */
   async diff(worktree: string, fromTree: string, toTree: string | "working", files?: string[]): Promise<string> {
     if (files?.length === 0) return ""
-    const to = toTree === "working" ? await this.capture(worktree) : toTree
     const repo = this.repo(worktree)
-    if (!repo || !to) return ""
+    if (!repo || !fs.existsSync(path.join(repo.gitDir, "HEAD"))) return ""
+    if (!(await this.hasTree(worktree, fromTree))) {
+      this.log("checkpoint diff skipped: missing base snapshot tree", { worktree: repo.worktree, fromTree })
+      return ""
+    }
+    const to = toTree === "working" ? await this.capture(worktree) : toTree
+    if (!to) return ""
+    if (toTree !== "working" && !(await this.hasTree(worktree, to))) {
+      this.log("checkpoint diff skipped: missing target snapshot tree", { worktree: repo.worktree, toTree: to })
+      return ""
+    }
     return this.serial(repo.worktree, () =>
       git(repo, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", fromTree, to, "--", ...(files ?? [])]),
     )
