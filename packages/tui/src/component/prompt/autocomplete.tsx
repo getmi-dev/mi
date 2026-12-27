@@ -397,8 +397,6 @@ export function Autocomplete(props: {
 
   const skillOriginLabel = (origin: SkillOrigin | undefined, harnessID: string | undefined) => {
     switch (origin) {
-      case "builtin":
-        return "mi skill"
       case "shared":
         return "shared skill"
       case "project":
@@ -823,8 +821,6 @@ export function Autocomplete(props: {
         return categorical(0)
       case "skill":
         switch (skillOrigin) {
-          case "builtin":
-            return categorical(0)
           case "project":
             return theme.syntax.type
           case "harness":

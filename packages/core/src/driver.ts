@@ -20,7 +20,7 @@ export interface ModelInfo {
 }
 
 export type CommandSource = "harness" | "skill" | "mcp"
-export type SkillOrigin = "builtin" | "shared" | "project" | "harness"
+export type SkillOrigin = "shared" | "project" | "harness"
 
 export interface CommandInfo {
   readonly name: string

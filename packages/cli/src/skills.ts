@@ -1,4 +1,4 @@
-// `mi skills [status|sync|toggle|enable|disable|adopt|unlink]`: manage Mi built-in skills and sync
+// `mi skills [status|sync|toggle|enable|disable|adopt|unlink]`: sync shared skills from
 // `~/.agents/skills` (configurable via `skills.source`) across installed harnesses.
 import os from "node:os"
 import { parseArgs } from "node:util"
@@ -18,15 +18,14 @@ import {
 
 export const SKILLS_HELP = `mi skills [command] [options]
 
-Manage built-in Mi skills (mi-commit, mi-pr, mi-pr-review, mi-1password, mi-improve) and sync shared skills
-from ~/.agents/skills (configurable via skills.source) across installed harnesses.
+Sync and toggle shared skills from ~/.agents/skills (configurable via skills.source) across installed harnesses.
 
 Commands:
-  status                        Show skills, built-ins, and per-harness sync/drift state (default)
-  sync                          Link enabled built-ins and mirror shared skills to harnesses
-  toggle <name>                 Toggle a built-in or shared skill on/off and re-sync
-  enable <name>                 Enable a built-in or shared skill and re-sync
-  disable <name>                Disable a built-in or shared skill and re-sync
+  status                        Show shared skills and per-harness sync/drift state (default)
+  sync                          Mirror enabled shared skills to non-native harnesses
+  toggle <name>                 Toggle a shared skill on/off and re-sync
+  enable <name>                 Enable a shared skill and re-sync
+  disable <name>                Disable a shared skill and re-sync
   adopt <harness[:skill]|path>  Pull harness-local skill(s) into ~/.agents/skills
   unlink                        Remove Mi-managed symlinks without touching user skills
 
@@ -137,15 +136,15 @@ export function runSkills(argv: ReadonlyArray<string>, overrides: RunSkillsOptio
 
     if (command === "toggle" || command === "enable" || command === "disable") {
       if (parsed.positionals.length !== 1) {
-        err(`mi skills ${command}: provide a skill name (e.g. \`mi-pr\`)`)
+        err(`mi skills ${command}: provide a skill name (e.g. \`my-skill\`)`)
         return 2
       }
       const wanted = command === "enable" ? true : command === "disable" ? false : undefined
-      const result = toggleSkill(parsed.positionals[0]!, wanted, { ...baseOptions, configFile })
+      const result = toggleSkill(parsed.positionals[0]!, wanted, baseOptions)
       if (asJson) {
         out(JSON.stringify(result, null, 2))
       } else {
-        out(`${result.enabled ? "Enabled" : "Disabled"} ${result.kind === "builtin" ? "built-in " : ""}skill ${result.name}.`)
+        out(`${result.enabled ? "Enabled" : "Disabled"} skill ${result.name}.`)
       }
       return 0
     }

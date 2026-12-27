@@ -108,7 +108,7 @@ Mi supports **5 built-in harnesses** (Claude Code, Codex, Antigravity, Copilot, 
 - **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code and Codex.
 - **Git worktrees built in:** Create, switch, move sessions across, and auto-clean tracked Git worktrees with `/worktrees` or in plain words—and run isolated subagents in their own worktrees (`@worker`).
 - **Shared MCP servers:** Configure an MCP server once under `mcp` in `config.json` to share it across harnesses.
-- **Built-in skills & hash-pinned plugins:** Sync shared skills and built-in workflows (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`) across harnesses via `/skills` and `mi skills` to handle Git/PR flows, 1Password secrets, and workflow audits; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
+- **Shared skills, instructions & hash-pinned plugins:** Sync shared skills (`~/.agents/skills`) and global `AGENTS.md` across harnesses via `/skills` / `mi skills` and `/instructions` / `mi instructions`; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
 
 ## Make it yours
 

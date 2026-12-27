@@ -1,6 +1,6 @@
 // Classifies where a harness's skills come from: project-local, shared cross-harness (~/.agents/skills),
 // or harness-specific (~/.claude/skills, ~/.gemini/..., etc.).
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { SkillOrigin } from "../driver"
@@ -43,14 +43,13 @@ export function discoverSkillOrigins(sources: ReadonlyArray<SkillDirSource>): Ma
       const skillDir = path.join(dir, entry.name)
       const skillFile = path.join(skillDir, "SKILL.md")
       if (!existsSync(skillFile)) continue
-      const effectiveOrigin = isMiBuiltinPath(skillDir) ? "builtin" : origin
-      if (!origins.has(entry.name)) origins.set(entry.name, effectiveOrigin)
+      if (!origins.has(entry.name)) origins.set(entry.name, origin)
       try {
         const head = readFileSync(skillFile, "utf8").slice(0, 2048)
         const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head)
         const declared = frontmatter && /^\s*name:\s*["']?([^"'\r\n]+?)["']?\s*$/m.exec(frontmatter[1]!)
         const name = declared?.[1]?.trim()
-        if (name && !origins.has(name)) origins.set(name, effectiveOrigin)
+        if (name && !origins.has(name)) origins.set(name, origin)
       } catch {}
     }
   }
@@ -84,16 +83,6 @@ const isWithin = (parent: string, target: string) => {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
 }
 
-const isMiBuiltinPath = (candidate: string): boolean => {
-  try {
-    const real = lstatSync(candidate).isSymbolicLink() ? realpathSync(candidate) : path.resolve(candidate)
-    const normalized = real.split(path.sep).join("/")
-    return /(?:^|\/)mi\/skills\/builtin(?:\/|$)/.test(normalized) || /(?:^|\/)data\/skills\/builtin(?:\/|$)/.test(normalized)
-  } catch {
-    return false
-  }
-}
-
 /** Classifies a skill's origin from its on-disk path (used by drivers whose API already returns `path`). */
 export function classifySkillPath(
   skillPath: string,
@@ -104,9 +93,6 @@ export function classifySkillPath(
   const normalized = resolved.split(path.sep).join("/")
   const home = path.resolve(options?.home ?? os.homedir())
 
-  if (isMiBuiltinPath(resolved)) {
-    return "builtin"
-  }
   if (isWithin(path.join(home, ".agents/skills"), resolved) || isWithin(path.join(home, ".agent/skills"), resolved)) {
     return "shared"
   }

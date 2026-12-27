@@ -101,7 +101,7 @@ export const host: Handler = async (context, route) => {
     })
   }
 
-  // ── Cross-Harness Shared & Built-in Skills Sync ──────────────────────────────────────────
+  // ── Cross-Harness Shared Skills Sync ─────────────────────────────────────────────────────
   if (method === "skills.status") {
     return json({ output: await context.host.call("skills.status") })
   }
@@ -144,14 +144,13 @@ export const host: Handler = async (context, route) => {
     })
   }
   if (method === "skills.unlink") {
-    const { input } = await body<{ input?: { harnesses?: unknown; includeBuiltins?: unknown; dryRun?: unknown } }>(route.request)
+    const { input } = await body<{ input?: { harnesses?: unknown; dryRun?: unknown } }>(route.request)
     const harnesses = Array.isArray(input?.harnesses)
       ? input.harnesses.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
       : undefined
     return json({
       output: await context.host.call("skills.unlink", {
         ...(harnesses && harnesses.length > 0 ? { harnesses } : {}),
-        ...(typeof input?.includeBuiltins === "boolean" ? { includeBuiltins: input.includeBuiltins } : {}),
         ...(input?.dryRun === true ? { dryRun: true } : {}),
       }),
     })

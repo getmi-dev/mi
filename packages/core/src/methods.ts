@@ -98,14 +98,13 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
   "instructions.unlink": (input: { harnesses?: ReadonlyArray<string>; dryRun?: boolean }) => core.instructionsUnlink(input),
   "instructions.adopt": (input: { from: string; force?: boolean; backup?: boolean }) => core.instructionsAdopt(input),
 
-  // ── Cross-Harness Shared & Built-in Skills Sync ──────────────────────────────────────────
+  // ── Cross-Harness Shared Skills Sync ─────────────────────────────────────────────────────
   "skills.status": () => core.skillsStatus(),
   "skills.sync": (input: { harnesses?: ReadonlyArray<string>; force?: boolean; backup?: boolean; dryRun?: boolean }) =>
     core.skillsSync(input),
   "skills.toggle": (input: { name: string; enabled?: boolean }) => core.skillsToggle(input),
   "skills.adopt": (input: { from: string; force?: boolean; backup?: boolean; move?: boolean }) => core.skillsAdopt(input),
-  "skills.unlink": (input: { harnesses?: ReadonlyArray<string>; includeBuiltins?: boolean; dryRun?: boolean }) =>
-    core.skillsUnlink(input),
+  "skills.unlink": (input: { harnesses?: ReadonlyArray<string>; dryRun?: boolean }) => core.skillsUnlink(input),
 })
 
 export type Methods = ReturnType<typeof methods>

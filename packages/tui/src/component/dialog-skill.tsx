@@ -26,13 +26,11 @@ export type DialogSkillProps = {
 
 interface ManagedSkillEntry {
   readonly name: string
-  readonly kind: "builtin" | "user"
   readonly description?: string
   readonly enabled: boolean
   readonly path: string
   readonly sourceLinkPath: string
   readonly state: string
-  readonly managed: boolean
   readonly detail?: string
 }
 
@@ -72,7 +70,6 @@ interface SkillSyncResult {
 
 interface SkillToggleResult {
   readonly name: string
-  readonly kind: "builtin" | "user"
   readonly enabled: boolean
   readonly status: SkillsStatusReport
 }
@@ -86,8 +83,6 @@ function shorten(filePath: string): string {
 
 function originTag(origin: SkillOrigin | undefined): string | undefined {
   switch (origin) {
-    case "builtin":
-      return "mi"
     case "shared":
       return "shared"
     case "project":
@@ -258,7 +253,7 @@ export function DialogSkill(props: DialogSkillProps) {
       const res = await client.api.rpc.call({
         rpcID: "mi.host",
         method: "skills.unlink",
-        input: { harnesses: [harness.id], includeBuiltins: false } as never,
+        input: { harnesses: [harness.id] } as never,
       })
       const result = res.output as SkillSyncResult
       setReport(result.status)
@@ -319,12 +314,9 @@ export function DialogSkill(props: DialogSkillProps) {
   const manageDescription = createMemo(() => {
     const r = report()
     if (!r) return "Loading skills & sync status…"
-    const builtins = r.skills.filter((s) => s.kind === "builtin")
-    const users = r.skills.filter((s) => s.kind === "user")
-    const onBuiltins = builtins.filter((s) => s.enabled).length
-    const onUsers = users.filter((s) => s.enabled).length
+    const enabled = r.skills.filter((s) => s.enabled).length
     const extra = r.pendingCount > 0 || r.staleCount > 0 || r.driftCount > 0 ? " · sync pending" : ""
-    return `${shorten(r.sourceDir)} · ${onBuiltins}/${builtins.length} built-in · ${onUsers}/${users.length} shared${extra}`
+    return `${shorten(r.sourceDir)} · ${enabled}/${r.skills.length} shared enabled${extra}`
   })
 
   const manageSkillOptions = createMemo<DialogSelectOption<ManagedSkillEntry>[]>(() => {
@@ -332,17 +324,13 @@ export function DialogSkill(props: DialogSkillProps) {
     const maxWidth = Math.max(12, ...list.map((s) => s.name.length))
     return list.map((entry) => {
       const flag = entry.enabled ? "[on ]" : "[off]"
-      const kind = entry.kind === "builtin" ? "mi" : "user"
-      const stateSuffix =
-        entry.state === "missing" || entry.state === "stale" || entry.state === "shadowed" ? ` · ${entry.state}` : ""
       return {
         title: `${flag} ${entry.name.padEnd(maxWidth)}`,
         description: entry.description?.replace(/\s+/g, " ").trim(),
-        footer: `${kind}${stateSuffix}`,
+        footer: entry.state,
         footerColor: entry.enabled ? surface.text.formfield.selected : surface.text.muted,
         fg: entry.enabled ? surface.text.base : surface.text.muted,
-        category: entry.kind === "builtin" ? "Built-in Mi skills" : "Shared skills (~/.agents/skills)",
-        searchText: `${entry.name} ${entry.kind} ${entry.enabled ? "enabled on" : "disabled off"} ${entry.description ?? ""}`,
+        searchText: `${entry.name} ${entry.enabled ? "enabled on" : "disabled off"} ${entry.description ?? ""}`,
         value: entry,
         onSelect: () => {
           void runToggle(entry)
@@ -546,7 +534,9 @@ export function DialogSkill(props: DialogSkillProps) {
           ]}
           emptyView={
             <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-              <text fg={theme.text.muted}>{busy() ? "Loading skills…" : "No skills found"}</text>
+              <text fg={theme.text.muted}>
+                {busy() ? "Loading skills…" : `No shared skills found in ${shorten(report()?.sourceDir ?? "~/.agents/skills")}`}
+              </text>
             </box>
           }
           noMatchView={

@@ -24,7 +24,7 @@ Mi uses XDG directories, each with a `mi/` subfolder:
 |---|---|
 | `config/config.json` | [Configuration](configuration.md) |
 | `config/AGENTS.md` | Default shared global developer instructions (falls back to `~/.agents/AGENTS.md` or `instructions.source`), synced via [`mi instructions`](cli.md#mi-instructions) / `/instructions` |
-| `~/.agents/skills/` | Default shared skills directory (`skills.source`), synced alongside Mi built-ins (`data/skills/builtin/`) via [`mi skills`](cli.md#mi-skills) / `/skills` |
+| `~/.agents/skills/` | Default shared skills directory (`skills.source`), synced across harnesses via [`mi skills`](cli.md#mi-skills) / `/skills` |
 | `config/AGENTS.<harness>.md` | Optional per-harness global instruction sidecar appended to `config/AGENTS.md` |
 | `config/style.toml` | [Styling](styling.md), created on first run |
 | `config/presets/*.toml` | [Custom presets](styling.md#custom-presets) |
