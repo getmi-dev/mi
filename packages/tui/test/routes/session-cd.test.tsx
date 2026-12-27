@@ -73,20 +73,24 @@ test("/cd inside an active session expands ~, resolves relative paths against th
     setup.mockInput.pressEnter()
   }
 
+  const hasMovedTo = (frame: string, dir: string) =>
+    frame.split("\n").some((line) => line.trim() === `↳ Moved to ${dir}`)
+
   // `/cd ~` expands to the TUI's home path rather than sending literal "~".
   await runCd("~")
   await setup.waitFor(() => moves.length === 1)
   expect(path.isAbsolute(moves[0]!)).toBe(true)
   expect(path.basename(moves[0]!)).toBe("home")
+  await setup.waitForFrame((frame) => hasMovedTo(frame, moves[0]!))
 
   // `/cd subpkg` resolves against session's current directory; then `/cd ..` resolves back from subpkg.
   emitMoved(worktree)
-  await setup.waitForFrame((frame) => frame.includes(worktree))
+  await setup.waitForFrame((frame) => hasMovedTo(frame, worktree))
 
   await runCd("subpkg")
   await setup.waitFor(() => moves.length === 2)
   expect(moves[1]).toBe(subpkg)
-  await setup.waitForFrame((frame) => frame.includes(subpkg))
+  await setup.waitForFrame((frame) => hasMovedTo(frame, subpkg))
 
   await runCd("..")
   await setup.waitFor(() => moves.length === 3)
