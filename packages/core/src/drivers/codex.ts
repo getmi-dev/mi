@@ -1064,13 +1064,9 @@ class CodexSession implements DriverSession {
     this.approvals.add(controller)
     try {
       if (confirm) {
-        // Only shorten Codex's generic prompt. Keep any extra context verbatim.
-        const commit = request.server === "mi" && request.message === 'Allow the mi MCP server to run tool "commit"?'
-        const title = commit ? "Commit" : "Allow"
-        const description = commit ? "Do you want to commit?" : request.message
         const answer = await this.host.question({
-          title: commit ? "Commit" : form.title,
-          fields: [{ type: "boolean", key: "allow", title, description, required: true }],
+          title: form.title,
+          fields: [{ type: "boolean", key: "allow", title: "Allow", description: request.message, required: true }],
         }, controller.signal)
         return answer?.allow === true ? { action: "accept" as const, content: {} } : { action: "decline" as const }
       }

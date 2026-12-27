@@ -8,22 +8,23 @@ import { TuiKeybind } from "../src/config/keybind"
 
 const decodeInfo = Schema.decodeUnknownSync(Info)
 
-test("validates the explicit diff source defaults", () => {
-  for (const source of ["branch", "committed", "working", "turn"] as const) {
-    expect(decodeInfo({ diffs: { source } })).toEqual({ diffs: { source } })
+test("validates inline diff presentation settings", () => {
+  for (const view of ["auto", "split", "unified"] as const) {
+    expect(decodeInfo({ diffs: { view } })).toEqual({ diffs: { view } })
+  }
+  for (const wrap of ["word", "none"] as const) {
+    expect(decodeInfo({ diffs: { wrap } })).toEqual({ diffs: { wrap } })
   }
   expect(decodeInfo({ diffs: {} })).toEqual({ diffs: {} })
-  expect(() => decodeInfo({ diffs: { source: "auto" } })).toThrow()
+  expect(() => decodeInfo({ diffs: { view: "invalid" } })).toThrow()
 })
 
-test("validates unified plugins map, subagents boolean/map, mcp env, writer, and titles settings", () => {
+test("validates unified plugins map, subagents boolean/map, mcp env, instructions, and skills settings", () => {
   expect(
     decodeInfo({
       plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
       subagents: { worker: false },
       mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
-      writer: "claude/haiku",
-      titles: false,
       instructions: { source: "~/.agents/AGENTS.md", claude: true },
       skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { kiro: false } },
     }),
@@ -31,15 +32,11 @@ test("validates unified plugins map, subagents boolean/map, mcp env, writer, and
     plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
     subagents: { worker: false },
     mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
-    writer: "claude/haiku",
-    titles: false,
     instructions: { source: "~/.agents/AGENTS.md", claude: true },
     skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { kiro: false } },
   })
   expect(decodeInfo({ subagents: false })).toEqual({ subagents: false })
   expect(decodeInfo({ subagents: true })).toEqual({ subagents: true })
-  expect(() => decodeInfo({ titles: "claude/haiku" })).toThrow()
-  expect(() => decodeInfo({ titles: "auto" })).toThrow()
   expect(() => decodeInfo({ subagents: { worker: { enabled: false } } })).toThrow()
   expect(() => decodeInfo({ permissions: [{ action: "shell", resource: "*", effect: "deny" }] })).toThrow()
   expect(TuiKeybind.Definitions["app.exit"].default).toBe("ctrl+c,ctrl+d")
@@ -248,15 +245,6 @@ test("accepts named command IDs", () => {
     "composer.subagent.down",
     "composer.subagent.select",
     "composer.subagent.interrupt",
-    "diff.down",
-    "diff.up",
-    "diff.page.down",
-    "diff.page.up",
-    "diff.half_page.down",
-    "diff.half_page.up",
-    "diff.first",
-    "diff.last",
-    "diff.mark_reviewed",
     "app.settings",
     "session.cd",
   ]
@@ -274,21 +262,6 @@ test("centralizes named command defaults and resolves explicit none", () => {
     "composer.subagent.down": "down",
     "composer.subagent.select": "return",
     "composer.subagent.interrupt": "ctrl+d",
-    "diff.down": "j,down",
-    "diff.up": "k,up",
-    "diff.page.down": "pagedown,ctrl+f",
-    "diff.page.up": "pageup,ctrl+b",
-    "diff.half_page.down": "ctrl+d",
-    "diff.half_page.up": "ctrl+u",
-    "diff.first": "gg,home",
-    "diff.last": "shift+g,end",
-    "diff.next_file": "n,alt+down",
-    "diff.previous_file": "p,alt+up",
-    "diff.next_hunk": "]",
-    "diff.previous_hunk": "[",
-    "diff.mark_reviewed": "m",
-    "diff.toggle_fullscreen": "f",
-    "diff.help": "?,shift+?,shift+/",
   }
   const config = resolve({}, { terminalSuspend: true })
   Object.entries(defaults).forEach(([command, key]) => expect(config.keybinds.get(command)).toMatchObject([{ key }]))

@@ -1,7 +1,6 @@
 export * as Config from "."
 
 import { createBindingLookup } from "@opentui/keymap/extras"
-import { Vcs } from "@opencode/schema/vcs"
 import { Schema } from "effect"
 import { createContext, onCleanup, type JSX, useContext } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
@@ -32,9 +31,6 @@ export const Plugin = Schema.Union([
   Schema.Boolean,
   Schema.Record(Schema.String, Schema.Any),
 ])
-
-export const DiffSource = Schema.Union([Vcs.Mode, Schema.Literal("turn")])
-export type DiffSource = Schema.Schema.Type<typeof DiffSource>
 
 export const Info = Schema.Struct({
   keybinds: Schema.optional(TuiKeybind.KeybindOverrides).annotate({ description: "Custom key bindings" }),
@@ -117,23 +113,14 @@ export const Info = Schema.Struct({
   ).annotate({ description: "System notification and sound settings" }),
   diffs: Schema.optional(
     Schema.Struct({
-      source: Schema.optional(DiffSource).annotate({
-        description:
-          "Initial diff source; defaults to 'branch' (branch and uncommitted changes). 'turn' shows the session's last turn and falls back to 'branch' outside a session",
-      }),
       wrap: Schema.optional(Schema.Literals(["word", "none"])).annotate({
-        description: "Line wrapping behavior in diff output",
-      }),
-      tree: Schema.optional(Schema.Boolean).annotate({ description: "Show the diff file tree" }),
-      single: Schema.optional(Schema.Boolean).annotate({ description: "Show only the selected file patch" }),
-      fullscreen: Schema.optional(Schema.Boolean).annotate({
-        description: "Open the diff side panel full screen; remembers the last full screen toggle",
+        description: "Line wrapping behavior in inline diff output",
       }),
       view: Schema.optional(Schema.Literals(["auto", "split", "unified"])).annotate({
-        description: "Diff layout; 'auto' selects a layout from the available width",
+        description: "Inline diff layout; 'auto' selects a layout from the available width",
       }),
     }),
-  ).annotate({ description: "Diff presentation settings" }),
+  ).annotate({ description: "Inline diff presentation settings" }),
   worktrees: Schema.optional(
     Schema.Struct({
       location: Schema.optional(Schema.String).annotate({
@@ -317,16 +304,6 @@ export const Info = Schema.Struct({
   ).annotate({
     description:
       'Configure Mi subagents: false disables the `subagent` tool; an object enables or disables presets by name (e.g. { "worker": false }); default true',
-  }),
-  // Mi: cheap harness/model for hidden utility turns (fallback session titles).
-  writer: Schema.optional(Schema.String).annotate({
-    description:
-      'harness/model for hidden utility turns (fallback session titles), e.g. "claude/haiku"',
-  }),
-  // Mi: fallback session title generation when a harness does not emit a native title (requires `writer`; default true).
-  titles: Schema.optional(Schema.Boolean).annotate({
-    description:
-      "Generate fallback session titles with `writer` when a harness does not name sessions (default true; requires `writer`)",
   }),
 })
 export type Info = Schema.Schema.Type<typeof Info>

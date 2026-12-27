@@ -8,7 +8,7 @@ export function run(cwd: string, command: string, args: ReadonlyArray<string>, i
     const child = execFile(
       command,
       args,
-      { cwd, maxBuffer: MAX_BUFFER, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" } },
+      { cwd, maxBuffer: MAX_BUFFER, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
       (error, stdout, stderr) => {
         if (!error) return resolve(stdout)
         const missing = (error as NodeJS.ErrnoException).code === "ENOENT"

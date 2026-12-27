@@ -2,41 +2,20 @@
 title: Diffs & media
 section: Use
 order: 4
-description: Built-in diff review viewer with four sources, review tracking, inline review comments and image diffs, plus the fullscreen terminal image viewer.
+description: Inline syntax-highlighted edit diffs in the transcript and the fullscreen terminal image viewer.
 ---
 
 # Diffs & media
 
-Mi includes a built-in diff review viewer and terminal image viewer directly inside the TUI.
+Mi renders syntax-highlighted edit diffs inline in the transcript and includes a terminal image viewer directly inside the TUI.
 
-## Diff viewer
+## Inline diffs
 
-Open `/diff`, run `diff.open` from the palette (<kbd>ctrl+p</kbd>), or click **Files** in the [sidebar inspector](interface.md#session-inspector).
+File edits and permission prompts render inline with syntax highlighting in split or unified layout.
 
-Inside a session it docks on the right (switch focus with <kbd>leader</kbd> <kbd>left</kbd> / <kbd>leader</kbd> <kbd>right</kbd>); press <kbd>f</kbd> for fullscreen. Outside a session it opens fullscreen automatically.
-
-### Four diff sources
-
-Press <kbd>d</kbd> (or click the source label) to switch:
-
-| Source (`diffs.source`) | Label | Compares |
-|---|---|---|
-| `branch` *(default)* | **All** | Branch commits + uncommitted local changes against the base branch |
-| `committed` | **Committed** | Branch commits only against the base branch |
-| `working` | **Uncommitted** | Local working-tree changes against `HEAD` |
-| `turn` | **Last turn** | Per-session snapshot diff for the latest turn (auto-refreshes when a turn finishes) |
-
-In **All** and **Committed** modes, open <kbd>d</kbd> and choose **Base** to pick any local or remote Git branch as the comparison base (remembered per repo/branch until the TUI exits).
-
-### Reviewing files & inline comments
-
-- **Inline review comments (<kbd>c</kbd> or click a line):** Move the cursor with <kbd>j</kbd>/<kbd>k</kbd> (and <kbd>h</kbd>/<kbd>l</kbd> between split sides) and press <kbd>c</kbd>—or click any diff line—to attach a comment with its exact `file:line` and snippet. Manage comments in the **Comments** overview (<kbd>C</kbd>, <kbd>ctrl+d</kbd> to delete), then press <kbd>S</kbd> (or click **send review**) to send all pending comments to the active agent in one structured prompt.
-- **Mark files reviewed (<kbd>m</kbd>):** Press <kbd>m</kbd> (or right-click a file header/tree row) to toggle reviewed state (`✓` badge and `reviewed/total` progress). In single-file mode (<kbd>s</kbd>), marking a file reviewed advances to the next file.
-- **Layouts & file tree:** Toggle the file tree (<kbd>b</kbd>), split/unified view (<kbd>v</kbd>; `auto` splits at ≥100 columns), and single-file mode (<kbd>s</kbd>). Choices persist to [`diffs`](configuration.md#diffs) in `config.json`.
-- **Inline image diffs:** Changed `.png`, `.jpg`, `.jpeg`, `.webp`, and `.gif` files preview inline with dimensions (working-tree modes; click to enlarge).
-- **Large files:** Newly added files over 3,000 lines virtualize into 128-line chunks with fast Tree-sitter highlighting.
-
-Press <kbd>?</kbd> inside the diff viewer for the shortcut overlay, or see the full table in [Keybindings](keybindings.md#diff-viewer).
+- Configure layout (`diffs.view`: `auto`, `split`, or `unified`) and line wrapping (`diffs.wrap`: `word` or `none`) in [`config.json`](configuration.md#diffs) or `/settings`.
+- Toggle wrapping anytime via `app.toggle.diffwrap` in the command palette (<kbd>ctrl+p</kbd>).
+- The [sidebar inspector](interface.md#session-inspector) lists files modified during the session with `+`/`-` line counts.
 
 ---
 
