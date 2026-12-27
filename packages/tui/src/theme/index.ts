@@ -61,13 +61,78 @@ export function isThemeSource(source: unknown): source is ThemeDocumentSource {
   return "theme" in source || "base" in source
 }
 
+import type { ColorValue, ThemeColor } from "./v1"
+
+type HexColor = `#${string}`
+
+const OPTIONAL_V1_KEYS = new Set<string>(["selectedListItemText", "backgroundMenu", "thinkingOpacity"])
+
+let v1Defaults: Record<string, { dark: HexColor; light: HexColor }> | undefined
+
+function rgbaToHex(color: { toInts(): [number, number, number, number] }): HexColor {
+  const [r, g, b, a] = color.toInts()
+  const hex = (n: number) => n.toString(16).padStart(2, "0")
+  return (a < 255 ? `#${hex(r)}${hex(g)}${hex(b)}${hex(a)}` : `#${hex(r)}${hex(g)}${hex(b)}`) as HexColor
+}
+
+function defaultV1Colors(): Record<string, { dark: HexColor; light: HexColor }> {
+  if (v1Defaults) return v1Defaults
+  const base = DEFAULT_THEMES.mi!
+  const dark = resolveThemeColors(base, "dark").theme
+  const light = resolveThemeColors(base, "light").theme
+  const map: Record<string, { dark: HexColor; light: HexColor }> = {}
+  for (const key of Object.keys(base.theme)) {
+    if (OPTIONAL_V1_KEYS.has(key)) continue
+    const token = key as ThemeColor
+    map[key] = {
+      dark: rgbaToHex(dark[token]),
+      light: rgbaToHex(light[token]),
+    }
+  }
+  v1Defaults = map
+  return map
+}
+
+function completeV1Theme(source: ThemeV1Json, name = "theme"): ThemeV1Json {
+  const rawTheme = (source as { theme?: unknown }).theme
+  if (!rawTheme || typeof rawTheme !== "object" || Array.isArray(rawTheme)) {
+    throw new Error(`Invalid theme: ${name}`)
+  }
+  const input = rawTheme as Record<string, unknown>
+  const defaults = defaultV1Colors()
+  let changed = false
+  const completed: Record<string, unknown> = { ...input }
+
+  for (const [key, fallback] of Object.entries(defaults)) {
+    const value = completed[key]
+    if (value === undefined) {
+      completed[key] = fallback
+      changed = true
+      continue
+    }
+    // Fill a partial dark/light variant object so migration never dereferences an undefined mode color.
+    if (value !== null && typeof value === "object" && !Array.isArray(value) && ("dark" in value || "light" in value)) {
+      const variant = value as { dark?: ColorValue; light?: ColorValue }
+      if (variant.dark === undefined || variant.light === undefined) {
+        completed[key] = {
+          dark: variant.dark ?? variant.light ?? fallback.dark,
+          light: variant.light ?? variant.dark ?? fallback.light,
+        }
+        changed = true
+      }
+    }
+  }
+
+  return changed ? ({ ...source, theme: completed } as ThemeV1Json) : source
+}
+
 export function parseTheme(source: ThemeDocumentSource, name = "theme", options: { newDesigns?: boolean } = {}) {
   const cache = options.newDesigns ? parsed.newDesigns : parsed.current
   const cached = cache.get(source)
   if (cached) return cached
 
   const migrate = options.newDesigns ? migrateV1NewDesigns : migrateV1
-  const document = "theme" in source ? migrate(source as ThemeV1Json) : parseThemeDocument(source, name)
+  const document = "theme" in source ? migrate(completeV1Theme(source as ThemeV1Json, name)) : parseThemeDocument(source, name)
 
   cache.set(source, document)
   return document
@@ -100,7 +165,7 @@ export function hasTheme(name: string) {
 }
 
 export function resolveTheme(theme: ThemeV1Json, mode: "dark" | "light"): Theme {
-  const resolved = resolveThemeColors(theme, mode)
+  const resolved = resolveThemeColors(completeV1Theme(theme), mode)
   return {
     ...resolved.theme,
     _hasSelectedListItemText: resolved.hasSelectedListItemText,

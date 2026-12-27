@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { TerminalColors } from "@opentui/core"
+import { resolveThemeDocument } from "@opencode/theme/tui"
 import { allThemes, DEFAULT_THEMES, hasTheme, parseTheme, resolveTheme } from "../src/theme"
 import { discoverThemes } from "../src/theme/discovery"
 import { configDirectories } from "../src/util/config-directories"
@@ -95,6 +96,29 @@ test("resolveTheme preserves full theme numeric color and marker semantics", () 
   expect(theme.primary.intent).toBe("rgb")
   expect(theme.selectedListItemText).toBe(theme.background)
   expect(theme._hasSelectedListItemText).toBe(false)
+})
+
+test("partial V1 json themes default missing tokens instead of throwing TypeError", () => {
+  const partial = {
+    theme: {
+      primary: "#ff5500",
+      background: "#101014",
+      text: "#f0f0f5",
+    },
+  }
+  const doc = parseTheme(partial, "partial-dark", { newDesigns: true })
+  const resolved = resolveThemeDocument(doc, "dark")
+  expect(resolved.background.base.toInts().slice(0, 3)).toEqual([0x10, 0x10, 0x14])
+  expect(resolved.text.base.toInts().slice(0, 3)).toEqual([0xf0, 0xf0, 0xf5])
+
+  const partialVariant = {
+    theme: {
+      primary: { dark: "#112233" },
+      background: "#101014",
+      text: "#f0f0f5",
+    },
+  }
+  expect(() => resolveThemeDocument(parseTheme(partialVariant, "partial-variant", { newDesigns: true }), "dark")).not.toThrow()
 })
 
 function terminalColors(defaultBackground: string | null, palette: Array<string | null> = []): TerminalColors {

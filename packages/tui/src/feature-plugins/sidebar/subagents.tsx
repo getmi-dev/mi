@@ -13,7 +13,7 @@ const MAX_VISIBLE = 5
 type SubagentRow = {
   readonly sessionID: string
   readonly label: string
-  readonly status: "running" | "done"
+  readonly status: "running" | "interrupted" | "done"
   readonly current: boolean
 }
 
@@ -45,7 +45,12 @@ export function SidebarSubagents(props: {
             ? agentMatch[1]!
             : title
       const raw = props.context.data.session.status(session.id)
-      const status = raw === "running" ? "running" : "done"
+      const status: SubagentRow["status"] =
+        raw === "running"
+          ? "running"
+          : session.outcome === "interrupted"
+            ? "interrupted"
+            : "done"
       return {
         sessionID: session.id,
         label,
@@ -63,11 +68,13 @@ export function SidebarSubagents(props: {
 
   const iconColor = (status: SubagentRow["status"], current: boolean) => {
     if (current || status === "running") return theme.hue?.accent?.[200] ?? theme.text.base
+    if (status === "interrupted") return theme.text.feedback?.warning?.base ?? theme.text.muted
     return theme.text.feedback?.success?.base ?? theme.text.muted
   }
 
   const statusColor = (status: SubagentRow["status"]) => {
     if (status === "running") return theme.hue?.accent?.[200] ?? theme.text.base
+    if (status === "interrupted") return theme.text.feedback?.warning?.base ?? theme.text.muted
     return theme.text.feedback?.success?.base ?? theme.text.muted
   }
 
@@ -88,7 +95,7 @@ export function SidebarSubagents(props: {
         </box>
         <For each={visible()}>
           {(entry) => {
-            const badge = entry.status === "running" ? "live" : entry.status
+            const badge = entry.status === "running" ? "live" : entry.status === "interrupted" ? "stopped" : "done"
             const labelWidth = () => Math.max(4, width() - 2 - stringWidth(badge) - 1)
             const isHovered = () => hovered() === entry.sessionID
             return (

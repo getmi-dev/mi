@@ -1307,6 +1307,7 @@ export function Prompt(props: PromptProps) {
       return false
     }
     if (exitWord) {
+      clearPrompt()
       void exit()
       return true
     }

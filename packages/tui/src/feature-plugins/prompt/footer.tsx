@@ -20,6 +20,8 @@ export function PromptFooter(props: {
   mode: "normal" | "shell"
   showDetails: boolean
   hints?: boolean
+  /** Mi: current primary agent ID (e.g. "build" or "plan") for the mode-toggle hint. */
+  agent?: string
   /** Mi: show active model name in the status line. */
   model?: string
   /** Mi: show context usage and cost. */
@@ -103,7 +105,9 @@ export function PromptFooter(props: {
               flexShrink={0}
             >
               {shortcut("mode.cycle")}{" "}
-              <span style={interactive() ? { fg: props.context.theme.text.muted } : {}}>plan</span>
+              <span style={interactive() ? { fg: props.context.theme.text.muted } : {}}>
+                {props.agent === "plan" ? "build" : "plan"}
+              </span>
             </text>
           </Match>
         </Switch>
@@ -148,6 +152,7 @@ export default Plugin.define({
             mode={props.mode}
             showDetails={props.showDetails}
             hints={status().includes("hints")}
+            agent={local.agent.current()?.id}
             model={status().includes("model") ? local.model.parsed().model : undefined}
             usage={status().includes("usage")}
           />

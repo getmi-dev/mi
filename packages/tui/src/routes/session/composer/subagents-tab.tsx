@@ -35,8 +35,34 @@ export function SubagentsTab(props: { sessionID: string }) {
 
   const session = createMemo(() => data.session.get(props.sessionID))
   const [store, setStore] = createStore({ selected: 0 })
-  // The session route remounts on navigation, so the filter lives in TUI memory and only ctrl+a changes it.
-  const [filter, updateFilter] = useStorage().memory("subagents-filter", { initial: { active: true } })
+  // Keep the active/inactive filter while navigating within the same session family,
+  // but reset back to active when switching to a different session family.
+  const [filter, updateFilter] = useStorage().memory("subagents-filter", {
+    initial: { active: true, rootID: undefined as string | undefined },
+  })
+  const familyRootID = createMemo(() => {
+    const list = data.session.list()
+    const byID = new Map(list.map((item) => [item.id, item]))
+    let current = byID.get(props.sessionID) ?? session()
+    const seen = new Set<string>()
+    while (current?.parentID && !seen.has(current.id)) {
+      seen.add(current.id)
+      const parent = byID.get(current.parentID)
+      if (!parent) return current.parentID
+      current = parent
+    }
+    return current?.id ?? props.sessionID
+  })
+  createEffect(() => {
+    const rootID = familyRootID()
+    if (!rootID) return
+    if (filter.rootID !== rootID) {
+      updateFilter((draft) => {
+        draft.rootID = rootID
+        draft.active = true
+      })
+    }
+  })
 
   const entries = createMemo<SubagentEntry[]>(() => {
     if (!composer.active("subagents")) return []

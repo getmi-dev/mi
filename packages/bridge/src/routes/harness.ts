@@ -64,6 +64,7 @@ export function harnessView(entry: HarnessEntry, checking = false) {
     id: entry.id,
     name: entry.name,
     status: state,
+    ...(status?.signedIn ? { signedIn: true } : {}),
     ...(status?.account ? { account: status.account } : {}),
     ...(status?.plan ? { plan: status.plan } : {}),
     ...(status?.problem || baseState === "signed-out"

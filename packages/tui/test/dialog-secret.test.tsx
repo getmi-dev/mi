@@ -130,10 +130,18 @@ test("DialogSecretRequest login collects username and masked password", async ()
     expect(initial).toContain("Login › STAGING_DB")
     expect(initial).toContain("Username")
     expect(initial).toContain("Password")
+    // On Username field, Tab switches fields rather than scope.
+    expect(initial).toContain("next field tab")
+    expect(initial).not.toContain("scope tab")
 
     await ctx.app.mockInput.typeText("deploy")
-    ctx.app.mockInput.pressEnter()
+    ctx.app.mockInput.pressTab()
     await ctx.app.renderOnce()
+    // On Password field, Tab cycles scope.
+    const onPassword = ctx.app.captureCharFrame()
+    expect(onPassword).toContain("scope tab")
+    expect(onPassword).toContain("save enter")
+
     await ctx.app.mockInput.typeText("s3cr3t")
     await ctx.app.renderOnce()
 
@@ -221,6 +229,39 @@ test("DialogSecrets lists session secrets and shows footer actions", async () =>
     expect(frame).toContain("OPENAI_KEY")
     expect(frame).toContain("delete d")
     expect(frame).toContain("add a")
+
+    // Add first secret with non-default scope ("once").
+    app.mockInput.pressKey("a")
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain("next field tab")
+    await app.mockInput.typeText("FIRST_KEY")
+    app.mockInput.pressTab()
+    await app.renderOnce()
+    expect(app.captureCharFrame()).toContain("scope tab")
+    await app.mockInput.typeText("val1")
+    app.mockInput.pressTab() // cycles scope session -> once
+    await app.renderOnce()
+    app.mockInput.pressEnter()
+    await app.renderOnce()
+    await Bun.sleep(20)
+    await app.renderOnce()
+
+    // Reopen Add (`a`) and save without changing scope -> must default back to "session".
+    app.mockInput.pressKey("a")
+    await app.renderOnce()
+    await app.mockInput.typeText("SECOND_KEY")
+    app.mockInput.pressTab()
+    await app.renderOnce()
+    await app.mockInput.typeText("val2")
+    app.mockInput.pressEnter()
+    await app.renderOnce()
+    await Bun.sleep(20)
+
+    const sets = calls.filter((c) => c.method === "secret.set").map((c) => c.input)
+    expect(sets).toEqual([
+      { session: "ses_1", name: "FIRST_KEY", value: "val1", scope: "once" },
+      { session: "ses_1", name: "SECOND_KEY", value: "val2", scope: "session" },
+    ])
   } finally {
     app.renderer.destroy()
     await temporary[Symbol.asyncDispose]()

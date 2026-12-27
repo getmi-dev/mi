@@ -19,6 +19,7 @@ export type Harness = {
   id: string
   name: string
   status: HarnessStatus
+  signedIn?: boolean
   account?: string
   plan?: string
   message?: string
@@ -33,6 +34,25 @@ function checkedTime(iso: string, now = new Date()) {
   return date.toDateString() === now.toDateString()
     ? `${pad(date.getHours())}:${pad(date.getMinutes())}`
     : `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+function signedInText(harness: Harness): string | undefined {
+  if (harness.account) return `Signed in as ${harness.account}`
+  if (harness.plan) return `Signed in · ${harness.plan}`
+  if (harness.signedIn || harness.status === "signed-in") return "Signed in"
+  return undefined
+}
+
+/** Truncates at a word boundary so warning notes never clip awkwardly mid-word. */
+export function truncateWords(text: string, maxLength: number): string {
+  const clean = text.replace(/\s+/g, " ").trim()
+  if (maxLength <= 0) return ""
+  if (clean.length <= maxLength) return clean
+  if (maxLength === 1) return "…"
+  const slice = clean.slice(0, maxLength - 1)
+  const space = slice.lastIndexOf(" ")
+  const cut = space > 0 ? slice.slice(0, space).replace(/[.,;:·-]+$/, "") : slice
+  return `${cut || slice}…`
 }
 
 /** One line for the harness list. */
@@ -50,15 +70,52 @@ export function harnessStatusText(harness: Harness): string {
     case "disabled":
       return "Disabled"
     case "signed-in":
-      return harness.account ? `Signed in as ${harness.account}` : harness.plan ? `Signed in · ${harness.plan}` : "Signed in"
+      return signedInText(harness) ?? "Signed in"
     case "signed-out":
       return "Not signed in"
     case "error":
       return harness.message ?? "Not available"
-    case "warning":
+    case "warning": {
+      const signed = signedInText(harness)
+      if (signed && harness.message) return `${signed} · ${harness.message}`
+      if (signed) return signed
       return harness.message ?? "Not ready"
+    }
     case "ready":
       return harness.models > 0 ? "Ready" : (harness.message ?? "Checking…")
+  }
+}
+
+/** Row description and optional wrapped detail for `/harnesses`, keeping status visible alongside truncated warnings. */
+export function harnessRowDisplay(
+  harness: Harness,
+  maxWidth: number,
+): { description: string; detail?: string } {
+  const full = harnessStatusText(harness)
+  if (full.length <= maxWidth) return { description: full }
+
+  const effectiveStatus = harness.status === "idle" ? harness.idle?.status : harness.status
+  if (effectiveStatus === "warning" && harness.message) {
+    const signed = signedInText(harness)
+    if (signed) {
+      const separator = " · "
+      const remaining = maxWidth - signed.length - separator.length
+      if (remaining >= 10) {
+        return {
+          description: `${signed}${separator}${truncateWords(harness.message, remaining)}`,
+          detail: harness.message,
+        }
+      }
+      return {
+        description: truncateWords(signed, maxWidth),
+        detail: harness.message,
+      }
+    }
+  }
+
+  return {
+    description: truncateWords(full, maxWidth),
+    detail: harness.message ?? full,
   }
 }
 

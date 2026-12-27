@@ -55,8 +55,59 @@ export function sameFindMatch(a: FindMatch | undefined, b: FindMatch | undefined
 }
 
 /**
+ * Approximates the visible text of an unmounted markdown part without invoking OpenTUI/tree-sitter:
+ * strips fenced code delimiters and info strings (keeping code bodies verbatim), link/image URLs,
+ * heading/blockquote markers, and paired emphasis markers so Find matches concealed markdown accurately.
+ */
+export function markdownPlainText(source: string): string {
+  const lines = source.split("\n")
+  const out: string[] = []
+  let fence: { char: string; length: number } | undefined
+  for (const line of lines) {
+    if (fence) {
+      const close = new RegExp(`^ {0,3}${fence.char}{${fence.length},}\\s*$`)
+      if (close.test(line)) {
+        fence = undefined
+        continue
+      }
+      out.push(line)
+      continue
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+    if (open) {
+      const marker = open[1]!
+      fence = { char: marker[0]!, length: marker.length }
+      continue
+    }
+    // Strip markdown table delimiter rows like `| --- | :---: |`
+    if (/^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$/.test(line)) continue
+    let plain = line
+      .replace(/^\s{0,3}#{1,6}\s+/, "")
+      .replace(/^\s{0,3}(?:>\s?)+/, "")
+    // Preserve inline code spans verbatim while stripping their backticks.
+    const codeSpans: string[] = []
+    plain = plain.replace(/(`+)([^`]+?)\1/g, (_m, _ticks: string, body: string) => {
+      const idx = codeSpans.push(body) - 1
+      return `\u0000${idx}\u0000`
+    })
+    plain = plain
+      .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+      .replace(/__([^_\n]+)__/g, "$1")
+      .replace(/~~([^~\n]+)~~/g, "$1")
+      .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "$1")
+      .replace(/(?<![\w\\])_([^_\n]+)_(?!\w)/g, "$1")
+      .replace(/\u0000(\d+)\u0000/g, (_m, idx: string) => codeSpans[Number(idx)] ?? "")
+    out.push(plain)
+  }
+  return out.join("\n")
+}
+
+/**
  * Each part's matches, as many as `shown` says it displays: markdown hides fence info strings, markers and link
- * targets, and joins text the source splits. A part that has not rendered for the pattern counts its source.
+ * targets, and joins text the source splits. An unmounted assistant part counts its plain markdown text directly
+ * without forcing synchronous full-transcript mounting.
  */
 export function findMatches(
   parts: readonly FindPart[],
@@ -64,13 +115,16 @@ export function findMatches(
   shown: (part: FindPart) => number | undefined = () => undefined,
 ) {
   if (!pattern) return []
-  return parts.flatMap((part) =>
-    Array.from({ length: shown(part) ?? findRanges(part.text, pattern).length }, (_, occurrence) => ({
+  return parts.flatMap((part) => {
+    const count =
+      shown(part) ??
+      findRanges(part.partID === "message" ? part.text : markdownPlainText(part.text), pattern).length
+    return Array.from({ length: count }, (_, occurrence) => ({
       messageID: part.messageID,
       partID: part.partID,
       occurrence,
-    })),
-  )
+    }))
+  })
 }
 
 /**

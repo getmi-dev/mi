@@ -219,10 +219,18 @@ export function DialogSecretRequest(props: { request: SecretRequestPayload; onDo
       footer={{
         actions: {
           secondary: [
-            { title: "scope", key: "tab", onTrigger: () => setScope((prev) => nextScope(prev)) },
+            isLogin() && field() === "username"
+              ? { title: "next field", key: "tab", onTrigger: () => setField("secret") }
+              : { title: "scope", key: "tab", onTrigger: () => setScope((prev) => nextScope(prev)) },
             { title: reveal() ? "hide" : "peek", key: "ctrl+r", onTrigger: () => setReveal((prev) => !prev) },
           ],
-          primary: [{ title: "save", key: "enter", onTrigger: () => void submit() }],
+          primary: [
+            {
+              title: isLogin() && field() === "username" ? "next" : "save",
+              key: "enter",
+              onTrigger: () => void submit(),
+            },
+          ],
         },
       }}
     >
@@ -312,9 +320,20 @@ export function DialogSecrets(props: { sessionID?: string }) {
     setReveal(false)
   })
 
+  const openAdd = () => {
+    setAdding(true)
+    setAddField("name")
+    setNewName("")
+    setNewValue("")
+    setNewScope("session")
+    setReveal(false)
+    setError("")
+  }
+
   const closeAdd = () => {
     setAdding(false)
     setNewValue("")
+    setNewScope("session")
     setReveal(false)
     setError("")
   }
@@ -327,18 +346,20 @@ export function DialogSecrets(props: { sessionID?: string }) {
       setError("Name and value are required")
       return
     }
+    const chosenScope = newScope()
     try {
       await client.api.rpc.call({
         rpcID: "mi.host",
         method: "secret.set",
-        input: { session: props.sessionID, name, value: val, scope: newScope() } as never,
+        input: { session: props.sessionID, name, value: val, scope: chosenScope } as never,
       })
       setNewName("")
       setNewValue("")
+      setNewScope("session")
       setReveal(false)
       setAdding(false)
       setError("")
-      toast.show({ title: "Secret stored", message: `${name} (${SCOPE_LABEL[newScope()]})`, variant: "success" })
+      toast.show({ title: "Secret stored", message: `${name} (${SCOPE_LABEL[chosenScope]})`, variant: "success" })
       await refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -408,9 +429,7 @@ export function DialogSecrets(props: { sessionID?: string }) {
     }
     if (event.name === "a" && props.sessionID) {
       event.preventDefault?.()
-      setAdding(true)
-      setAddField("name")
-      setError("")
+      openAdd()
       return
     }
     if (event.name === "d") {
@@ -431,10 +450,18 @@ export function DialogSecrets(props: { sessionID?: string }) {
         actions: adding()
           ? {
               secondary: [
-                { title: "scope", key: "tab", onTrigger: () => setNewScope((prev) => nextScope(prev)) },
+                addField() === "name"
+                  ? { title: "next field", key: "tab", onTrigger: () => setAddField("value") }
+                  : { title: "scope", key: "tab", onTrigger: () => setNewScope((prev) => nextScope(prev)) },
                 { title: reveal() ? "hide" : "peek", key: "ctrl+r", onTrigger: () => setReveal((prev) => !prev) },
               ],
-              primary: [{ title: "save", key: "enter", onTrigger: () => void saveAdded() }],
+              primary: [
+                {
+                  title: addField() === "name" ? "next" : "save",
+                  key: "enter",
+                  onTrigger: () => (addField() === "name" ? setAddField("value") : void saveAdded()),
+                },
+              ],
             }
           : {
               secondary: items().length
@@ -443,7 +470,7 @@ export function DialogSecrets(props: { sessionID?: string }) {
                     { title: "clear", key: "c", onTrigger: () => void clearAll() },
                   ]
                 : [],
-              primary: props.sessionID ? [{ title: "add", key: "a", onTrigger: () => setAdding(true) }] : [],
+              primary: props.sessionID ? [{ title: "add", key: "a", onTrigger: openAdd }] : [],
             },
       }}
     >

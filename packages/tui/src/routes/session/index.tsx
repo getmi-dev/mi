@@ -917,17 +917,16 @@ export function Session(props: {
   )
   // How many matches each rendered part shows, which can differ from its source.
   const [findShown, setFindShown] = createStore<Record<string, { source: string; text: string; count: number }>>({})
+  const findCandidates = createMemo(() =>
+    findOpen() ? findParts(rows, (messageID) => data.session.message.get(route.sessionID, messageID)) : [],
+  )
   const findList = createMemo(() => {
     const pattern = findActivePattern()
     if (!pattern) return []
-    return findMatches(
-      findParts(rows, (messageID) => data.session.message.get(route.sessionID, messageID)),
-      pattern,
-      (part) => {
-        const shown = findShown[`${part.messageID}:${part.partID}`]
-        return shown?.source === pattern.source && shown.text === part.text ? shown.count : undefined
-      },
-    )
+    return findMatches(findCandidates(), pattern, (part) => {
+      const shown = findShown[`${part.messageID}:${part.partID}`]
+      return shown?.source === pattern.source && shown.text === part.text ? shown.count : undefined
+    })
   })
   const findIndex = createMemo(() => Math.max(0, findList().findIndex((match) => sameFindMatch(match, findSelected()))))
   const findCurrent = () => findList()[findIndex()]
@@ -935,10 +934,36 @@ export function Session(props: {
   let findSeek: FindMatch | undefined
   let findSpot: { match: FindMatch; pattern: RegExp; row: () => number | undefined } | undefined
 
-  // Every row mounts, so each part counts what it shows, even when no source has a match.
+  const findRowIndex = (match: FindMatch) =>
+    rows.findIndex((row) =>
+      containsAnchor(row, { type: "part", ref: { messageID: match.messageID, partID: match.partID } }),
+    )
+
+  // Mount only a window around the target match instead of eagerly mounting the entire transcript.
+  const ensureFindRow = (match: FindMatch, continuation: () => void) => {
+    const index = findRowIndex(match)
+    if (index === -1) return
+    if (index >= hidden() && index < visibleEnd()) {
+      afterLayout(continuation)
+      return
+    }
+    const windowRadius = Math.min(TRANSCRIPT_BACKFILL_CHUNK, 30)
+    const start = rowsBefore(weights(), index, windowRadius)
+    const end = rowsAfter(weights(), index, windowRadius)
+    batch(() => {
+      setHiddenRows(start)
+      setVisibleRowsEnd(end === rows.length ? undefined : end)
+    })
+    afterLayout(() => {
+      continuation()
+      updateAwayFromBottom()
+    })
+  }
+
   const revealFind = (match: FindMatch | undefined) => {
     findSeek = match
-    if (findActivePattern()) ensureAllRows(() => match && locateFind(match))
+    if (!match || !findActivePattern()) return
+    ensureFindRow(match, () => locateFind(match))
   }
   const locateFind = (match: FindMatch) => {
     if (findSeek !== match || !scroll || scroll.isDestroyed) return
@@ -951,7 +976,10 @@ export function Session(props: {
       return
     }
     // Until the match's block paints and reports its row, bring the part on screen.
-    const anchor = anchors.get({ type: "part", ref: { messageID: match.messageID, partID: match.partID } })
+    const anchor =
+      match.partID === "message"
+        ? anchors.forMessage(match.messageID)
+        : anchors.get({ type: "part", ref: { messageID: match.messageID, partID: match.partID } })
     if (!anchor) return
     const viewport = scroll.viewport
     if (anchor.node.y + anchor.node.height > viewport.y && anchor.node.y < viewport.y + viewport.height) return
