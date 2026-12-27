@@ -2,12 +2,12 @@
 title: Diffs & media
 section: Use
 order: 4
-description: Built-in diff review viewer with four sources, review tracking, inline review comments and image diffs, plus the fullscreen rich media viewer and Picture-in-Picture video player.
+description: Built-in diff review viewer with four sources, review tracking, inline review comments and image diffs, plus the fullscreen terminal image viewer.
 ---
 
 # Diffs & media
 
-Mi includes a built-in diff review viewer and terminal rich media viewer (images, playable video, and floating Picture-in-Picture) directly inside the TUI.
+Mi includes a built-in diff review viewer and terminal image viewer directly inside the TUI.
 
 ## Diff viewer
 
@@ -42,10 +42,10 @@ Press <kbd>?</kbd> inside the diff viewer for the shortcut overlay, or see the f
 
 ## Rich media viewer
 
-Mi auto-detects your terminal's best graphics protocol (**Kitty**, **Sixel**, or **Unicode blocks**) to render images and playable video (**MP4, MOV, M4V** with H.264/AAC).
+Mi auto-detects your terminal's best graphics protocol (**Kitty**, **Sixel**, or **Unicode blocks**) to render images inline and in a fullscreen viewer. Videos and other local files open in your OS default application when clicked.
 
-- **Inline previews:** Attached images, tool screenshots, and local image/video paths in replies render inline (toggle with `session.imagePreview` and `prompt.imagePreview` in [`config.json`](configuration.md#sidebar-session-view)).
-- **Fullscreen viewer:** Click any inline thumbnail or media link, or press <kbd>leader</kbd> <kbd>i</kbd> to browse all session media in a gallery with a bottom filmstrip.
+- **Inline previews:** Attached images, tool screenshots, and linked local images in replies render inline (toggle with `session.imagePreview` and `prompt.imagePreview` in [`config.json`](configuration.md#sidebar-session-view)).
+- **Fullscreen viewer:** Click any inline thumbnail or local image link, or press <kbd>leader</kbd> <kbd>i</kbd> to browse all session images in a gallery with a bottom filmstrip.
 - **On-the-fly conversion:** Pasting `AVIF`, `BMP`, `HEIC`, `HEIF`, `ICO`, `JXL`, or `TIFF` paths converts them automatically to PNG or JPEG—see [Links and pasted images](sessions.md#links-and-pasted-images).
 
 ### Viewer controls
@@ -53,18 +53,8 @@ Mi auto-detects your terminal's best graphics protocol (**Kitty**, **Sixel**, or
 | Category | Key | Action |
 |---|---|---|
 | **Navigate** | <kbd>←</kbd> / <kbd>→</kbd>, <kbd>[</kbd> / <kbd>]</kbd>, PgUp / PgDn | Previous / next item |
-| | <kbd>p</kbd> | Pop video out to Picture-in-Picture |
 | | <kbd>esc</kbd> / <kbd>q</kbd> | Close viewer |
 | **Zoom & pan** | <kbd>+</kbd> / <kbd>-</kbd> or mouse wheel | Zoom in / out |
 | | <kbd>f</kbd> / <kbd>r</kbd> | Cycle Fit / Fill / Actual size, or reset zoom |
-| | Drag (or <kbd>shift+arrows</kbd> on images) | Pan zoomed media |
-| **Video** | <kbd>space</kbd> or click | Play / pause |
-| | <kbd>shift+←</kbd> / <kbd>shift+→</kbd> | Seek ±5 seconds |
-| | <kbd>,</kbd> / <kbd>.</kbd> | Step one frame backward / forward |
-| | <kbd>0</kbd>–<kbd>9</kbd> | Jump to 0%–90% |
-| | <kbd>↑</kbd> / <kbd>↓</kbd>, <kbd>m</kbd>, <kbd>l</kbd> | Volume, mute, loop (auto-mutes in remote sessions) |
+| | Drag (or <kbd>shift+arrows</kbd>) | Pan zoomed image |
 | **Info** | <kbd>i</kbd>, <kbd>c</kbd>, <kbd>?</kbd> | Toggle metadata overlay, copy path, shortcut help |
-
-## Picture-in-Picture (PiP)
-
-Press <kbd>p</kbd> on any video to pop it into a draggable floating overlay over your session without stealing keyboard focus (Mi also moves playing video to PiP automatically if an agent asks a question or opens a permission prompt). Control it from anywhere with <kbd>leader</kbd> <kbd>p</kbd> (play/pause), <kbd>leader</kbd> <kbd>o</kbd> (reopen fullscreen), or `media.pip.close` in the command palette.

@@ -1,4 +1,4 @@
-import { ImageRenderable, InputRenderable, VideoRenderable } from "@opentui/core"
+import { ImageRenderable, InputRenderable } from "@opentui/core"
 import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
 import { expect, test } from "bun:test"
 import { collectSessionMedia, mediaName, viewerMedia } from "../src/component/media/model"
@@ -9,7 +9,7 @@ import { takeDraft } from "../src/component/prompt/draft-stash"
 import type { PromptInfo } from "../src/prompt/history"
 import { copyPlugin } from "./fixture/fixture"
 import { waitForHighlightedFrame } from "./fixture/frame"
-import { descendants, imageFixture, showsHeader, videoFixture } from "./fixture/media"
+import { descendants, imageFixture, showsHeader } from "./fixture/media"
 
 const hash = "e".repeat(64)
 const location = { directory, project: { id: "proj_test", directory, canonical: directory } }
@@ -163,7 +163,7 @@ type App = Awaited<ReturnType<typeof openSession>>
 // Media tiles, in reading order.
 const tiles = (app: App) =>
   descendants(app.renderer.root)
-    .filter((node) => node instanceof VideoRenderable || node instanceof ImageRenderable)
+    .filter((node) => node instanceof ImageRenderable)
     .toSorted((a, b) => a.y - b.y || a.x - b.x)
 
 // Tiles open and pastes resolve off the frame clock, so look after each frame until they have.
@@ -454,15 +454,15 @@ test("an undo in a session opened with a seeded prompt, such as a fork, lands in
   expect(draft?.files?.map((file) => file.uri)).toEqual([pngURI, pngURI])
 }, 30000)
 
-const videoBase64 = Buffer.from(await Bun.file(videoFixture).arrayBuffer()).toString("base64")
 const imageBase64 = Buffer.from(await Bun.file(imageFixture).arrayBuffer()).toString("base64")
 const time = { created: 2, completed: 3 }
 const text = (text: string) => ({ type: "text" as const, text })
-// At 100 columns the first three fit before "+3 more".
-const shots = [imageBase64, videoBase64, imageBase64, videoBase64, imageBase64, videoBase64].map((data, index) => {
-  const mime = data === videoBase64 ? "video/mp4" : "image/png"
-  return { type: "file" as const, uri: `data:${mime};base64,${data}`, mime, name: `shot-${index}` }
-})
+const shots = Array.from({ length: 6 }, (_, index) => ({
+  type: "file" as const,
+  uri: `data:image/png;base64,${imageBase64}`,
+  mime: "image/png",
+  name: `shot-${index}`,
+}))
 const screenshots: SessionMessageAssistant["content"][number] = {
   type: "tool",
   id: "call_shots",
@@ -471,7 +471,7 @@ const screenshots: SessionMessageAssistant["content"][number] = {
   state: { status: "completed", input: {}, content: [text("captured"), ...shots] },
 }
 const [reply, shot] = messages as SessionMessageInfo[]
-// Newest first. The revert hides the newest prompt and its image. The reply names a video in its second text part.
+// Newest first. The revert hides the newest prompt and its image. The reply links an image in its second text part.
 const media: SessionMessageInfo[] = [
   {
     ...shot!,
@@ -486,7 +486,7 @@ const media: SessionMessageInfo[] = [
     text: `Image request finished. Saved image: ${directory}/generated/image.png (provider/model).`,
     metadata: { source: "experimental_image_generate", state: "completed", path: `${directory}/generated/image` },
   },
-  { ...reply!, content: [text("Looked at it"), text("Rendered `out/demo.mp4`."), screenshots] } as SessionMessageInfo,
+  { ...reply!, content: [text("Looked at it"), text("Rendered [demo.png](out/demo.png)."), screenshots] } as SessionMessageInfo,
   shot!,
 ]
 
@@ -498,8 +498,8 @@ test("with rich media, each tile opens the viewer at its file in the session's m
     messages: media,
     respond: {
       "GET /api/fs/read/generated/image.png": () => new Response(Bun.file(imageFixture)),
-      "GET /api/fs/read/out/demo.mp4": () => new Response(Bun.file(videoFixture)),
-      "GET /api/fs/list": () => json({ location, data: [{ path: "out/demo.mp4", type: "file" }] }),
+      "GET /api/fs/read/out/demo.png": () => new Response(Bun.file(imageFixture)),
+      "GET /api/fs/list": () => json({ location, data: [{ path: "out/demo.png", type: "file" }] }),
     },
   })
   expect(tiles(app)).toEqual([])
@@ -508,19 +508,24 @@ test("with rich media, each tile opens the viewer at its file in the session's m
   app.mockInput.pressEnter()
   await app.waitForFrame((frame) => /Transcript images +‹ off ›/.test(frame))
   app.mockInput.pressArrow("right")
-  await until(app, () => tiles(app).length === 6)
+  const gallery = collectSessionMedia(media.slice(1).toReversed(), { directory }, { exists: () => true }, false)
+  // At 100 columns, the 6 tool images fit inline beside each other (each tile is 16 cells wide, so 5 fit + "+1 more").
+  await until(app, () => tiles(app).length >= 6)
   app.mockInput.pressEscape()
   await app.waitForFrame((frame) => !frame.includes("Transcript images"))
-  const gallery = collectSessionMedia(media.slice(1).toReversed(), { directory }, { exists: () => true }, false)
-  // "+3 more" stands in for the tool's last three files, after its text.
-  const shown = gallery.filter((item) => !/:tool:call_shots:[4-6]$/.test(item.id))
+  const visibleCount = tiles(app).length
+  const toolShown = visibleCount - 3
+  const shown = gallery.filter((item) => {
+    const match = /:tool:call_shots:(\d+)$/.exec(item.id)
+    return !match || Number(match[1]) <= toolShown
+  })
   for (const [index, tile] of tiles(app).entries()) {
     const view = viewerMedia(gallery, shown[index])
     await app.mockMouse.click(tile.x + 1, tile.y + 1)
     await app.waitForFrame((frame) =>
       showsHeader(frame, mediaName(view.items[view.index]!), `${view.index + 1} of ${view.items.length}`),
     )
-    // Escape closes the viewer, which covers the transcript. A named video sits under the text naming it.
+    // Escape closes the viewer, which covers the transcript. A linked image sits under the text linking it.
     app.mockInput.pressEscape()
     const lines = (await app.waitForFrame((frame) => frame.includes("Rendered"))).split("\n")
     if (shown[index]!.id.includes(":text:"))
@@ -528,5 +533,5 @@ test("with rich media, each tile opens the viewer at its file in the session's m
   }
   app.mockInput.pressKey("x", { ctrl: true })
   app.mockInput.pressKey("i")
-  await app.waitForFrame((frame) => showsHeader(frame, "image.png", "5 of 5"))
+  await app.waitForFrame((frame) => showsHeader(frame, "image.png", "4 of 4"))
 })

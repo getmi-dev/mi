@@ -22,7 +22,7 @@ const RETRY_MAX_MS = 60_000
 /**
  * The media of `messages`, in order. Each message has its own memo, so a change to one message, such as a streaming
  * part, collects only that message's media again. Kept items keep their strips' tiles. Finished replies add the existing
- * videos their text names.
+ * images their text links to.
  */
 export function createSessionGallery(
   messages: Accessor<readonly SessionMessageInfo[]>,
@@ -109,5 +109,5 @@ export function galleryMessages(
   )
 }
 
-/** Whether a gallery item lies under part `part` of message `id`: a `text:<n>`'s videos, a `tool:<id>`'s files, `file`s. */
+/** Whether a gallery item lies under part `part` of message `id`: a `text:<n>`'s images, a `tool:<id>`'s files, `file`s. */
 export const inPart = (id: string, part: string) => (item: MediaItem) => item.id.startsWith(`${id}:${part}:`)

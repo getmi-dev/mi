@@ -46,7 +46,7 @@ export const context = createContext<{
     /** A part reports the screen row of the current match, so a pending seek can reach it. */
     located: (match: FindMatch, row: () => number | undefined) => void
   }
-  /** Every image and video in the loaded transcript, in order, while the `rich_media` flag is on. */
+  /** Every image in the loaded transcript, in order. */
   media?: () => readonly MediaItem[]
   /** Mi: shared 30s clock active only while style.messages.timestamps === "relative". */
   now?: () => number

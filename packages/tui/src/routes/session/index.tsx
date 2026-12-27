@@ -263,7 +263,7 @@ export function Session(props: {
     exists: (file, location) => serverFileExists(file, location, mediaSources),
     connected: () => client.connection.status() === "connected",
   })
-  // A click on a local image or video link opens it in the viewer, not the browser.
+  // A click on a local image link opens it in the viewer, not the browser; other local files open in the OS.
   media.setLinkOpener((href) => {
     const location = session()?.location
     const home = mediaSources.localServer ? paths.home : undefined

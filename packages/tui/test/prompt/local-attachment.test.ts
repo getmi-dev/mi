@@ -6,7 +6,6 @@ import { pathToFileURL } from "node:url"
 import {
   MAX_LOCAL_ATTACHMENT_BYTES,
   normalizePastedFilepath,
-  oversizedPastedVideo,
   parsePastedFilepaths,
   promptFilesForServer,
   readKeptAttachments,
@@ -185,56 +184,45 @@ describe("prompt local attachments", () => {
     expect(await resolvePastedAttachments(image, process.platform)).toBeUndefined()
   })
 
-  test("a paste attaches only when every file is attachable and fits the limits, and names the video that does not", async () => {
+  test("a paste attaches only when every file is an attachable image or PDF and fits the limits, leaving videos as plain text", async () => {
     await using tmp = await tmpdir()
     let run = 0
-    // Rich media is on more often, as a paste needs it to hold a video.
-    const video = FastCheck.oneof({ weight: 3, arbitrary: FastCheck.constant(true) }, FastCheck.constant(false))
     await FastCheck.assert(
-      FastCheck.asyncProperty(FastCheck.array(pasted, { minLength: 1, maxLength: 4 }), video, async (items, video) => {
+      FastCheck.asyncProperty(FastCheck.array(pasted, { minLength: 1, maxLength: 4 }), async (items) => {
         const root = path.join(tmp.path, String(run++))
         const files = items.map((item, index) => ({ ...item, path: path.join(root, index + item.name + item.type) }))
         for (const file of files) if (file.exists) await sized(file.path, file.size)
         const text = files.map((file) => `'${file.path}'`).join(" ")
         let total = 0
         const breaking = files.find((file) => (total += file.size) > LIMIT)
-        const attachable = files.every((file) => file.exists && file.type !== ".txt")
-        const attachments = await resolvePastedAttachments(text, process.platform, video)
-        // A video stays its path, read when the prompt is sent; an image or a PDF carries its bytes, an SVG its text.
-        expect([
-          attachments?.map((item) => (item.type === "text" ? item.content.length : bytes(item.uri))),
-          video ? await oversizedPastedVideo(text, process.platform) : undefined,
-        ]).toEqual([
-          attachable && !breaking && (video || !files.some(isVideo))
-            ? files.map((file) => (isVideo(file) ? pathToFileURL(file.path).href : file.size))
-            : undefined,
-          video && attachable && isVideo(breaking) ? breaking!.path : undefined,
-        ])
+        const attachable = files.every((file) => file.exists && ![".txt", ".mp4", ".MOV", ".m4v"].includes(file.type))
+        const attachments = await resolvePastedAttachments(text, process.platform)
+        expect(attachments?.map((item) => (item.type === "text" ? item.content.length : bytes(item.uri)))).toEqual(
+          attachable && !breaking ? files.map((file) => file.size) : undefined,
+        )
       }),
       { numRuns: 300 },
     )
   })
 
-  test("sending reads every kept file again or names it as left out, and never sends another server's file", async () => {
+  test("sending reads every kept image file again or names it as left out, and never sends another server's file", async () => {
     await using tmp = await tmpdir()
-    // A pasted video, the TUI's own copy of a restored one, one too large to send, one that is gone, and a directory.
+    // A kept image, one too large to send, one that is gone, and a directory.
     const local = [
-      { path: path.join(tmp.path, "clip.MOV"), size: 2, uri: "data:video/quicktime;base64,AAA=" },
-      { path: path.join(tmp.path, "0a.x-msvideo"), size: 1, uri: "data:video/x-msvideo;base64,AA==" },
-      { path: path.join(tmp.path, "large.mp4"), size: LIMIT + 1 },
-      { path: path.join(tmp.path, "gone.mp4") },
+      { path: path.join(tmp.path, "shot.png"), size: 2, uri: "data:image/png;base64,AAA=" },
+      { path: path.join(tmp.path, "photo.webp"), size: 1, uri: "data:image/webp;base64,AA==" },
+      { path: path.join(tmp.path, "large.png"), size: LIMIT + 1 },
+      { path: path.join(tmp.path, "gone.png") },
       { path: tmp.path },
     ]
     for (const file of local) if (file.size) await sized(file.path, file.size)
-    // Kept as its local path, pasted with the bytes it captured, a message's media, or a file the server read from its own
-    // machine, maybe recalled from an entry that recorded which server.
     const file = FastCheck.constantFrom(...local).chain((local) =>
       FastCheck.constantFrom<PromptFile>(
-        { uri: pathToFileURL(local.path).href, path: local.path, name: "my clip" },
+        { uri: pathToFileURL(local.path).href, path: local.path, name: "my shot" },
         { uri: pathToFileURL(local.path).href, path: local.path },
         { uri: "data:image/png;base64,AAAA", path: local.path },
         { uri: "media:msg/0" },
-        ...[undefined, "", SERVER, OTHER].map((server) => ({ uri: "file:///srv/clip.webm", server })),
+        ...[undefined, "", SERVER, OTHER].map((server) => ({ uri: "file:///srv/shot.png", server })),
       ),
     )
     const input = FastCheck.tuple(FastCheck.array(file, { maxLength: 6 }), FastCheck.boolean(), servers)
@@ -328,9 +316,9 @@ describe("prompt local attachments", () => {
       mention: mentions[0],
     })
 
-    // The TUI's own copy of a restored video is no source the model should hear about.
-    const restored = { uri: "data:video/mp4;base64,AQID", name: "clip.mp4", path: path.join(kept, "0f.mp4") }
-    expect(promptFilesForServer([restored], true, kept)).toEqual([{ uri: restored.uri, name: "clip.mp4" }])
+    // The TUI's own copy of a restored image is no source the model should hear about.
+    const restored = { uri: "data:image/png;base64,AQID", name: "shot.png", path: path.join(kept, "0f.png") }
+    expect(promptFilesForServer([restored], true, kept)).toEqual([{ uri: restored.uri, name: "shot.png" }])
   })
 
   test("converts pasted HEIC files to JPEG data URIs without retaining the unconverted source path", async () => {
@@ -339,7 +327,7 @@ describe("prompt local attachments", () => {
     await Bun.write(file, new Uint8Array([0, 0, 0, 1]))
     const converted = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
 
-    const result = await resolvePastedAttachments(file, process.platform, false, {
+    const result = await resolvePastedAttachments(file, process.platform, {
       convertImage: async () => ({
         ok: true,
         image: { mime: "image/jpeg", content: converted, extension: ".jpg" },
@@ -362,7 +350,7 @@ describe("prompt local attachments", () => {
     await Bun.write(file, new Uint8Array([0, 0, 0, 1]))
     const warnings: Array<{ file: string; reason: string }> = []
 
-    const result = await resolvePastedAttachments(file, process.platform, false, {
+    const result = await resolvePastedAttachments(file, process.platform, {
       convertImage: async () => ({ ok: false, reason: "no-converter" }),
       onConversionFailure: (warning) => warnings.push(warning),
     })
@@ -380,7 +368,7 @@ describe("prompt local attachments", () => {
     await Promise.all([Bun.write(heic, new Uint8Array([1])), Bun.write(notes, "hello")])
     let called = false
 
-    const result = await resolvePastedAttachments(`'${heic}' '${notes}'`, process.platform, false, {
+    const result = await resolvePastedAttachments(`'${heic}' '${notes}'`, process.platform, {
       convertImage: async () => {
         called = true
         return { ok: false, reason: "failed" }
@@ -396,7 +384,7 @@ describe("prompt local attachments", () => {
     const png = path.join(tmp.path, "other.png")
     await Promise.all([Bun.write(heic, new Uint8Array([1])), Bun.write(png, new Uint8Array([1, 2, 3]))])
 
-    const result = await resolvePastedAttachments(`'${heic}' '${png}'`, process.platform, false, {
+    const result = await resolvePastedAttachments(`'${heic}' '${png}'`, process.platform, {
       convertImage: async () => ({
         ok: true,
         image: { mime: "image/jpeg", content: new Uint8Array(MAX_LOCAL_ATTACHMENT_BYTES - 2), extension: ".jpg" },
@@ -409,26 +397,21 @@ describe("prompt local attachments", () => {
 
 const SERVER = "https://devbox.example:4096"
 const OTHER = "https://other.example"
-// Rich media is off when the server is undefined.
 const servers = FastCheck.constantFrom(undefined, "", SERVER, OTHER)
 const LIMIT = MAX_LOCAL_ATTACHMENT_BYTES
 const sized = (file: string, size: number) => Bun.write(file, "").then(() => truncate(file, size))
 const bytes = (uri: string) => (uri.startsWith("data:") ? Buffer.from(uri.split(",")[1]!, "base64").length : uri)
 const near = (size: number) => FastCheck.integer({ min: size - 1, max: size + 1 })
-const isVideo = (file?: { type: string }) => !!file && /^\.(mp4|mov|m4v)$/i.test(file.type)
 
-// A pasted file: its type, and its size within a byte of a few bytes, of half the limit (more often, so two videos cross
-// it), of the limit beside a few bytes, or of the limit. Only a video is that large within the limit, which keeps reads
-// short. A name the filesystem rejects never exists.
 const pasted = FastCheck.record({
   name: FastCheck.oneof(
-    { weight: 9, arbitrary: FastCheck.constantFrom("a", "my clip") },
-    FastCheck.constantFrom("a".repeat(8192), "clip\0"),
+    { weight: 9, arbitrary: FastCheck.constantFrom("a", "my shot") },
+    FastCheck.constantFrom("a".repeat(8192), "shot\0"),
   ),
-  type: FastCheck.constantFrom(".png", ".svg", ".pdf", ".mp4", ".MOV", ".m4v", ".png", ".mp4", ".txt"),
-  size: FastCheck.oneof(...[2, LIMIT / 2, LIMIT / 2, LIMIT - 2, LIMIT].map(near)),
+  type: FastCheck.constantFrom(".png", ".svg", ".pdf", ".mp4", ".MOV", ".m4v", ".png", ".txt"),
+  size: FastCheck.oneof(...[2, LIMIT].map(near)),
 }).map((file) => ({
   ...file,
   exists: file.name.length < 8 && !file.name.includes("\0"),
-  size: isVideo(file) || file.size <= 3 ? file.size : LIMIT + 1,
+  size: file.size <= 3 ? file.size : LIMIT + 1,
 }))

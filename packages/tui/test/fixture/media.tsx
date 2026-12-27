@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-import { VideoRenderable, type CliRenderer, type Clock, type Renderable } from "@opentui/core"
+import type { CliRenderer, Clock, Renderable } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { afterEach } from "bun:test"
 import path from "node:path"
@@ -15,9 +15,6 @@ import { emptyThemeSource, tmpdir } from "./fixture"
 import { TestTuiContexts } from "./tui-environment"
 import { createTuiResolvedConfig } from "./tui-runtime"
 
-// 2 s and 4 s 160x90 H.264 clips without audio: ffmpeg -f lavfi -i testsrc2=size=160x90:rate=10 -t 2 -c:v libx264 -an
-export const videoFixture = path.join(import.meta.dir, "media", "video-only.mp4")
-export const longVideoFixture = path.join(import.meta.dir, "media", "video-long.mp4")
 /** A 96x48 PNG, the bytes of `diffImageFixture`. */
 export const imageFixture = path.join(import.meta.dir, "media", "image.png")
 
@@ -29,10 +26,7 @@ afterEach(() => {
   rendered.clear()
 })
 
-export function video(id: string, item?: Partial<MediaItem>): MediaItem {
-  return { id, kind: "video", mime: "video/mp4", uri: "", name: `${id}.mp4`, path: videoFixture, ...item }
-}
-/** The viewer's header, its top line, as in `clip.mp4 … 2 of 4  esc`. A toast can cover its right end. */
+/** The viewer's header, its top line, as in `photo.png … 2 of 4  esc`. A toast can cover its right end. */
 export function header(frame: string) {
   return (
     frame
@@ -48,7 +42,7 @@ export function showsHeader(frame: string, name: string, position: string) {
 }
 
 export function image(id: string, item?: Partial<MediaItem>): MediaItem {
-  return video(id, { kind: "image", mime: "image/png", name: `${id}.png`, path: imageFixture, ...item })
+  return { id, kind: "image", mime: "image/png", uri: "", name: `${id}.png`, path: imageFixture, ...item }
 }
 
 const probe = () => ({
@@ -59,11 +53,7 @@ const probe = () => ({
   config: useConfig(),
 })
 
-/**
- * Renders `view` inside the media provider and host, which shows the real viewer and PiP, toasts, and what they need.
- * The `clock` drives the renderer's timers, such as the seek bar's; playback follows the wall clock regardless, so a
- * test that needs a playing video at a time seeks it there.
- */
+/** Renders `view` inside the media provider and host, which shows the real viewer, toasts, and what they need. */
 export async function renderMedia(view: () => JSX.Element, _richMedia = true, clock?: Clock) {
   const temporary = await tmpdir()
   const info: Info = {}
@@ -92,7 +82,7 @@ export async function renderMedia(view: () => JSX.Element, _richMedia = true, cl
             <Keymap.Provider>
               <ToastProvider>
                 <DialogProvider>
-                  <MediaProvider directory={path.join(temporary.path, "media")}>
+                  <MediaProvider>
                     <Probe />
                     {view()}
                     <MediaHost />
@@ -137,8 +127,6 @@ export async function renderMedia(view: () => JSX.Element, _richMedia = true, cl
     copied,
     setRichMedia: async (_enabled: boolean) => info,
     frame: () => app.captureCharFrame(),
-    videos: (id?: string) =>
-      descendants(id ? find(id)! : app.renderer.root).filter((node) => node instanceof VideoRenderable),
     async [Symbol.asyncDispose]() {
       app.renderer.destroy()
       await temporary[Symbol.asyncDispose]()

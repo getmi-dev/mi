@@ -47,13 +47,11 @@ export type ResolvePastedAttachmentsOptions = Readonly<{
 
 type PastedRead =
   | LocalAttachment
-  | Readonly<{ type: "video"; size: number }>
   | Readonly<{ type: "converted"; mime: "image/jpeg" | "image/png"; content: Uint8Array; extension: ".jpg" | ".png" }>
 
 export async function resolvePastedAttachments(
   text: string,
   platform: string,
-  video = false,
   options?: ResolvePastedAttachmentsOptions,
 ) {
   const pastedContent = text.trim()
@@ -66,28 +64,22 @@ export async function resolvePastedAttachments(
     failure ??= warning
   }
 
-  const attachment = await readPastedAttachment(
-    filepath,
-    MAX_LOCAL_ATTACHMENT_BYTES,
-    video,
-    convertImage,
-    recordFailure,
-  )
+  const attachment = await readPastedAttachment(filepath, MAX_LOCAL_ATTACHMENT_BYTES, convertImage, recordFailure)
   const attachments = attachment ? [{ filepath, attachment }] : []
   if (!attachment) {
     const filepaths = parsePastedFilepaths(pastedContent, platform)
-    if (filepaths.length <= 1 || !filepaths.every((candidate) => isAttachablePath(candidate, video))) {
+    if (filepaths.length <= 1 || !filepaths.every(isAttachablePath)) {
       if (failure) options?.onConversionFailure?.(failure)
       return undefined
     }
     let remaining = MAX_LOCAL_ATTACHMENT_BYTES
     for (const candidate of filepaths) {
-      const next = await readPastedAttachment(candidate, remaining, video, convertImage, recordFailure)
+      const next = await readPastedAttachment(candidate, remaining, convertImage, recordFailure)
       if (!next) {
         if (failure) options?.onConversionFailure?.(failure)
         return undefined
       }
-      remaining -= next.type === "video" ? next.size : Buffer.byteLength(next.content)
+      remaining -= Buffer.byteLength(next.content)
       attachments.push({ filepath: candidate, attachment: next })
     }
   }
@@ -109,28 +101,20 @@ export async function resolvePastedAttachments(
     const file = path.resolve(item.filepath)
     return {
       type: "file" as const,
-      uri:
-        item.attachment.type === "video"
-          ? pathToFileURL(file).href
-          : `data:${item.attachment.mime};base64,${Buffer.from(item.attachment.content).toString("base64")}`,
+      uri: `data:${item.attachment.mime};base64,${Buffer.from(item.attachment.content).toString("base64")}`,
       filename,
       path: file,
     }
   })
 }
 
-function isAttachablePath(file: string, video: boolean) {
-  if (isConvertibleImagePath(file)) return true
-  const mime = mimeTypes[path.extname(file).toLowerCase()]
-  if (!mime) return false
-  return video || !mime.startsWith("video/")
+function isAttachablePath(file: string) {
+  return isConvertibleImagePath(file) || Boolean(mimeTypes[path.extname(file).toLowerCase()])
 }
 
-// A video stays a path, read when the prompt is sent, so pasting one does not stall typing while it is encoded.
 async function readPastedAttachment(
   file: string,
   maxBytes: number,
-  video: boolean,
   convertImage: (file: string, maxBytes: number) => Promise<ConvertImageResult>,
   onConversionFailure?: (warning: PastedAttachmentWarning) => void,
 ): Promise<PastedRead | undefined> {
@@ -142,30 +126,7 @@ async function readPastedAttachment(
     onConversionFailure?.({ file, reason: result.reason })
     return undefined
   }
-  const mime = mimeTypes[path.extname(file).toLowerCase()]
-  if (!video || !mime?.startsWith("video/")) return readLocalAttachment(file, maxBytes)
-  const info = await stat(file).catch(() => undefined)
-  if (!info?.isFile() || info.size > maxBytes) return undefined
-  return { type: "video" as const, size: info.size }
-}
-
-/** The video that takes a paste of otherwise attachable files over the attachment limit, so the paste stays text. */
-export async function oversizedPastedVideo(text: string, platform: string) {
-  const pasted = text.trim()
-  for (const files of [[normalizePastedFilepath(pasted, platform)], parsePastedFilepaths(pasted, platform)]) {
-    const sizes = await Promise.all(
-      files.map(async (file) => {
-        if (!mimeTypes[path.extname(file).toLowerCase()] && !isConvertibleImagePath(file)) return undefined
-        const info = await stat(file).catch(() => undefined)
-        return info?.isFile() ? info.size : undefined
-      }),
-    )
-    if (files.length === 0 || sizes.includes(undefined)) continue
-    const isVideo = (file: string) => Boolean(mimeTypes[path.extname(file).toLowerCase()]?.startsWith("video/"))
-    let total = 0
-    const file = files.find((_, index) => (total += sizes[index]!) > MAX_LOCAL_ATTACHMENT_BYTES)
-    return file && isVideo(file) ? file : undefined
-  }
+  return readLocalAttachment(file, maxBytes)
 }
 
 type KeptFile = { uri: string; path?: string; name?: string; server?: string }
@@ -195,7 +156,7 @@ export async function readKeptAttachments<T extends KeptFile>(
       const content = await readFileBounded(file.path, MAX_LOCAL_ATTACHMENT_BYTES).catch(() => undefined)
       if (!content) return name
       const type = Bun.file(file.path).type
-      const mime = /^(video|image)\//.test(type) ? type : `video/${path.extname(file.path).slice(1).toLowerCase()}`
+      const mime = type.startsWith("image/") ? type : `image/${path.extname(file.path).slice(1).toLowerCase()}`
       return { ...file, uri: `data:${mime};base64,${content.toString("base64")}` }
     }),
   )
@@ -206,7 +167,7 @@ export async function readKeptAttachments<T extends KeptFile>(
 }
 
 // Keep the captured bytes: a local server may not have the terminal's access to the source file. A file under
-// `keptDirectory` is the TUI's own copy of a restored video, not a source, so it goes without one.
+// `keptDirectory` is the TUI's own copy of a restored image, not a source, so it goes without one.
 export function promptFilesForServer<T extends KeptFile>(
   files: readonly T[] | undefined,
   localServer: boolean,
@@ -219,30 +180,21 @@ export function promptFilesForServer<T extends KeptFile>(
   )
 }
 
-/** The local path of a `file://` uri whose extension names a video of any type. */
-export function videoFilePath(uri: string) {
-  const file = decodeFileURL(uri, process.platform)
-  return file && Bun.file(file).type.startsWith("video/") ? file : undefined
-}
-
 const mimeTypes: Record<string, string> = {
   ".gif": "image/gif",
   ".jpeg": "image/jpeg",
   ".jpg": "image/jpeg",
-  ".m4v": "video/x-m4v",
-  ".mov": "video/quicktime",
-  ".mp4": "video/mp4",
   ".pdf": "application/pdf",
   ".png": "image/png",
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
 }
 
-/** The extension history and the stash name a kept image's or video's file with; `readKeptAttachments` reads the type back. */
-export function keptVideoExtension(mime: string) {
+/** The extension history and the stash name a kept image's file with; `readKeptAttachments` reads the type back. */
+export function keptImageExtension(mime: string) {
   const type = mime.toLowerCase()
   const known = Object.keys(mimeTypes).find((key) => mimeTypes[key] === type)
-  return known ?? `.${type.slice("video/".length).replace(/[^\w+-]/g, "")}`
+  return known ?? `.${type.slice("image/".length).replace(/[^\w+-]/g, "")}`
 }
 
 async function readFileBounded(file: string, maxBytes: number) {

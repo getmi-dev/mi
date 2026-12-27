@@ -13,7 +13,7 @@ import { createSimpleContext } from "../context/helper"
 import { useTuiPaths } from "../context/runtime"
 import { appendText, readText, writeText } from "../util/persistence"
 import { promptOffsetIndex } from "./display"
-import { keptVideoExtension } from "../component/prompt/local-attachment"
+import { keptImageExtension } from "../component/prompt/local-attachment"
 
 export type PastedText = {
   text: string
@@ -135,7 +135,7 @@ export function removePrompt(
   }
 }
 
-/** Where history and the stash keep the videos they were given as bytes. */
+/** Where history and the stash keep the images they were given as bytes. */
 export function promptMediaDirectory(state: string) {
   return path.join(state, "prompt-media")
 }
@@ -145,7 +145,7 @@ export function promptServer(url: string | undefined) {
   return (url && URL.parse(url)?.origin) || ""
 }
 
-// History and the stash never keep an image's or a video's bytes. One keeps its local file as a `file://` uri, and one
+// History and the stash never keep an image's bytes. One keeps its local file as a `file://` uri, and one
 // without a file gets one under `state` now, so an entry written right after a restore has it too. Sending reads it again. A
 // server's own file keeps the server it came from, `server` unless it was recalled from another.
 export function persistablePrompt(prompt: PromptInfo, state: string, server: string): PromptInfo {
@@ -153,13 +153,13 @@ export function persistablePrompt(prompt: PromptInfo, state: string, server: str
     ...prompt,
     files: prompt.files?.map((file) => {
       if (isServerFile(file)) return { ...file, server: file.server ?? server }
-      const video = /^data:((?:video|image)\/[^;,]+);base64,/.exec(file.uri)
-      if (!video) return file
+      const image = /^data:(image\/[^;,]+);base64,/.exec(file.uri)
+      if (!image) return file
       // A kept file pruned since the bytes were read back is written again from them.
       const gone = file.path && path.dirname(file.path) === promptMediaDirectory(state) && !existsSync(file.path)
       const local =
         (gone ? undefined : file.path) ??
-        writeVideo(promptMediaDirectory(state), file.uri.slice(video[0].length), video[1]!)
+        writeImage(promptMediaDirectory(state), file.uri.slice(image[0].length), image[1]!)
       return local ? { ...file, uri: pathToFileURL(local).href, path: local } : file
     }),
   }
@@ -171,9 +171,9 @@ function isServerFile(file: PromptFile) {
 }
 
 // Named for its content, written once. A file that cannot be written keeps its bytes rather than being dropped.
-function writeVideo(directory: string, base64: string, mime: string) {
+function writeImage(directory: string, base64: string, mime: string) {
   const bytes = Buffer.from(base64, "base64")
-  const file = path.join(directory, Bun.SHA256.hash(bytes, "hex") + keptVideoExtension(mime))
+  const file = path.join(directory, Bun.SHA256.hash(bytes, "hex") + keptImageExtension(mime))
   const temporary = `${file}.${crypto.randomUUID()}.tmp`
   try {
     if (existsSync(file)) {
@@ -191,7 +191,7 @@ function writeVideo(directory: string, base64: string, mime: string) {
 }
 
 /**
- * Restarts the grace window of each kept video `prompt` names, for a prompt put back in the composer: the stash entry
+ * Restarts the grace window of each kept image `prompt` names, for a prompt put back in the composer: the stash entry
  * it came from may have been the last to name them.
  */
 export function keepPromptMedia(prompt: PromptInfo, state: string) {
@@ -211,7 +211,7 @@ function touch(file: string) {
 }
 
 /**
- * Deletes the kept videos that no history or stash entry names. A file is named for its content, so its name in either
+ * Deletes the kept images that no history or stash entry names. A file is named for its content, so its name in either
  * file's text is a reference. A file written within the grace window may belong to another window's draft and stays,
  * and nothing is deleted when either file cannot be read.
  */
@@ -311,12 +311,12 @@ const { use: useHistoryEntries, provider: PromptHistoryProvider } = createSimple
     const [store, setStore] = createStore({ history: [] as PromptInfo[] })
 
     return {
-      /** Settles once the entries are read and the kept videos none of them name are pruned. */
+      /** Settles once the entries are read and the kept images none of them name are pruned. */
       loaded: loaded.promise,
       get entries() {
         return store.history
       },
-      /** Returns once the entry is written, and the kept videos it no longer names are pruned. */
+      /** Returns once the entry is written, and the kept images it no longer names are pruned. */
       append(item: PromptInfo) {
         const entry = structuredClone(persistablePrompt(unwrap(item), paths.state, promptServer(client?.url)))
         if (isDuplicateEntry(store.history.at(-1), entry)) return Promise.resolve()

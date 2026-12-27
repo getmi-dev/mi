@@ -9,9 +9,10 @@ import { groupRefs } from "../../../src/routes/session/grouping/session"
 import { reduceSessionRows, resolvePart } from "../../../src/routes/session/rows"
 
 const location = { directory: "/work" }
-const files = ["/work/a.mp4", "/work/clips/b.mov", "/work/c.m4v"]
+const files = ["/work/a.png", "/work/shots/b.jpg", "/work/c.webp"]
 const mentions = FastCheck.array(FastCheck.nat(files.length - 1), { maxLength: 3 })
-const saved = (mentions: number[]) => `Saved ${mentions.map((file) => files[file]).join(" and ") || "nothing"}.`
+const saved = (mentions: number[]) =>
+  `Saved ${mentions.map((file) => `[img](${files[file]})`).join(" and ") || "nothing"}.`
 const reply = (id: string, finished: boolean, content: SessionMessageAssistant["content"]): SessionMessageAssistant => {
   const time = finished ? { created: 0, completed: 1 } : { created: 0 }
   return { type: "assistant", id, time, agent: "build", model: { id: "model", providerID: "provider" }, content }
@@ -161,7 +162,7 @@ test("checks each named file once at a time, retries with backoff, and shows exa
   )
 })
 
-test("each video a reply names shows once, under the first of its text parts naming it", () => {
+test("each linked image a reply names shows once, under the first of its text parts linking it", () => {
   const part = FastCheck.record({
     type: FastCheck.constantFrom(..."text text blank reasoning tool".split(" ")),
     mentions,
@@ -173,7 +174,7 @@ test("each video a reply names shows once, under the first of its text parts nam
       const content = parts.map((part, index): SessionMessageAssistant["content"][number] => {
         if (part.type === "text") return { type: "text", text: saved(part.mentions) }
         if (part.type === "blank") return { type: "text", text: " \n" }
-        if (part.type === "reasoning") return { type: "reasoning", text: "Rendering a.mp4" }
+        if (part.type === "reasoning") return { type: "reasoning", text: "Rendering [a](/work/a.png)" }
         const state = { status: "completed" as const, input: {}, content: [file] as [typeof file] }
         return { type: "tool", id: `call_${index}`, name: "screenshot", time: { created: 0 }, state }
       })

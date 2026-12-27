@@ -259,10 +259,6 @@ export const Definitions = {
 
   "terminal.suspend": keybind("ctrl+z", "Suspend terminal"),
   "terminal.title.toggle": keybind("none", "Toggle terminal title"),
-
-  "media.pip.toggle": keybind("<leader>p", "Play or pause the picture-in-picture video"),
-  "media.pip.expand": keybind("<leader>o", "Open the picture-in-picture video in the media viewer"),
-  "media.pip.close": keybind("none", "Close the picture-in-picture video"),
 } satisfies Record<string, Definition>
 
 type KeybindName = keyof typeof Definitions

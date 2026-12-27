@@ -113,10 +113,10 @@ async function waitForHistory(history: ReturnType<typeof usePromptHistory>) {
   }
 }
 
-test("history and the stash save each entry for the client's server, and prune old videos when they load and drop one", async () => {
+test("history and the stash save each entry for the client's server, and prune old images when they load and drop one", async () => {
   await using tmp = await tmpdir()
   let run = 0
-  // Nearly full files whose entries each name an old kept video or not; then prompts for the stash or history.
+  // Nearly full files whose entries each name an old kept image or not; then prompts for the stash or history.
   const seeded = FastCheck.array(FastCheck.boolean(), { minLength: 45, maxLength: 50 })
   const added = FastCheck.array(FastCheck.tuple(FastCheck.boolean(), FastCheck.base64String({ maxLength: 8 })), {
     maxLength: 8,
@@ -129,7 +129,7 @@ test("history and the stash save each entry for the client's server, and prune o
       const day = new Date(Date.now() - 25 * 3_600_000)
       for (const [list, seed] of Object.entries({ history: historySeed, stash: stashSeed })) {
         const lines = seed.map(async (named, index) => {
-          const file = path.join(media, `${list}-${index}.mp4`)
+          const file = path.join(media, `${list}-${index}.png`)
           await Bun.write(file, "").then(() => utimes(file, day, day))
           const prompt = entry(...(named ? [{ uri: pathToFileURL(file).href, path: file }] : []))
           return JSON.stringify(list === "history" ? prompt : { prompt, timestamp: 1 }) + "\n"
@@ -137,7 +137,7 @@ test("history and the stash save each entry for the client's server, and prune o
         await Bun.write(path.join(state, `prompt-${list}.jsonl`), (await Promise.all(lines)).join(""))
       }
       const old = await readdir(media)
-      // An old video is on disk exactly when an entry names it.
+      // An old image is on disk exactly when an entry names it.
       const pruned = async () => {
         const [listed, text] = [await readdir(media), (await read("history")) + (await read("stash"))]
         expect(old.filter((name) => listed.includes(name) !== text.includes(name))).toEqual([])
@@ -164,7 +164,7 @@ test("history and the stash save each entry for the client's server, and prune o
         await Promise.all([history!.loaded, stash!.loaded])
         await pruned()
         for (const [toStash, data] of prompts) {
-          const prompt = entry({ uri: `data:video/mp4;base64,${data}` }, { uri: "file:///srv/a" })
+          const prompt = entry({ uri: `data:image/png;base64,${data}` }, { uri: "file:///srv/a" })
           await (toStash ? stash!.push({ prompt }) : history!.append(prompt))
           const last = JSON.parse((await read(toStash ? "stash" : "history")).trimEnd().split("\n").at(-1)!)
           expect(toStash ? last.prompt : last).toEqual(persistablePrompt(prompt, state, SERVER))
