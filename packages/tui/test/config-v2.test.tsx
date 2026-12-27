@@ -37,6 +37,12 @@ test("validates unified plugins map, subagents boolean/map, mcp env, instruction
   })
   expect(decodeInfo({ subagents: false })).toEqual({ subagents: false })
   expect(decodeInfo({ subagents: true })).toEqual({ subagents: true })
+  expect(decodeInfo({ builtinTools: false })).toEqual({ builtinTools: false })
+  expect(decodeInfo({ builtinTools: true })).toEqual({ builtinTools: true })
+  expect(decodeInfo({ builtinTools: { sudo: false, worktree: false } })).toEqual({
+    builtinTools: { sudo: false, worktree: false },
+  })
+  expect(() => decodeInfo({ builtinTools: { sudo: "no" } })).toThrow()
   expect(() => decodeInfo({ subagents: { worker: { enabled: false } } })).toThrow()
   expect(() => decodeInfo({ permissions: [{ action: "shell", resource: "*", effect: "deny" }] })).toThrow()
   expect(TuiKeybind.Definitions["app.exit"].default).toBe("ctrl+c,ctrl+d")

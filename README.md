@@ -30,7 +30,7 @@
 > [!WARNING]
 > **Early alpha.** Mi is under active development—expect rough edges, breaking changes, and bugs. If you run into something unexpected, please [open an issue](https://github.com/getmi-dev/mi/issues).
 
-Mi drives each vendor's official coding harness directly on your machine, so every harness keeps its own tools, settings, `CLAUDE.md` / `AGENTS.md`, skills, sign-in, and subscription. Mi adds **no system prompt**, resells **no tokens**, and collects **no telemetry**, while giving every harness one terminal workspace with shared sessions, cross-harness handoff, file-restoring undo, unified permission rules, and inline edit diffs & rich media previews.
+Mi drives each vendor's official coding harness directly on your machine, so every harness keeps its own tools, settings, `CLAUDE.md` / `AGENTS.md`, skills, sign-in, and subscription. Mi adds **no system prompt** (its optional built-in MCP tools carry no server instructions and can be disabled completely in `config.json`), resells **no tokens**, and collects **no telemetry**, while giving every harness one terminal workspace with shared sessions, cross-harness handoff, file-restoring undo, unified permission rules, and inline edit diffs & rich media previews.
 
 ## See it in action
 

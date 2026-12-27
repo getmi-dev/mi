@@ -14,7 +14,7 @@ import type {
 } from "@opencode/client"
 import type { StartAgent } from "./agents"
 import type { Checkpoints } from "./checkpoints"
-import { extractMiToolName, isMiTool } from "./delegation"
+import { extractMiToolName, isMiTool, type MiTool } from "./delegation"
 import { diffSession, type CoreEvent } from "./diff"
 import type { Attachment, CommandInfo, Driver, DriverEvent, DriverHost, DriverSession, PermissionAnswer, ToolCall, UsageWindow } from "./driver"
 import { countEntries, renderHandoff, transcriptMessages } from "./handoff"
@@ -47,7 +47,7 @@ export interface SessionDeps {
   /** Persists user-approved permission rules to `.mi/permissions.local.json` or `config.json`. */
   persistPermission?(scope: "project" | "global", directory: string, entries: ReadonlyArray<Rule>): void
   /** Mi's own MCP servers, read when a harness session starts. */
-  mcpServers(): Promise<{ servers: McpServer[]; subagents: boolean; sessionTools: boolean; miMcp?: boolean }>
+  mcpServers(): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp?: boolean }>
   /** The user's custom agent by name, as `harness` gets it; undefined when there is none of that name. */
   customAgent?(name: string, harness: string): Promise<StartAgent | undefined>
   /** A harness reported its plan's usage windows. */
@@ -198,7 +198,7 @@ function capToolOutput(output: string): string {
 export class LiveSession {
   messages: SessionMessageInfo[]
   /** The open harness session, and the custom agent it runs as. */
-  private driver: { harness: string; session: DriverSession; host: DriverHost; subagents: boolean; sessionTools: boolean; miMcp: boolean; agent?: string } | undefined
+  private driver: { harness: string; session: DriverSession; host: DriverHost; enabledMiTools: ReadonlySet<MiTool>; miMcp: boolean; agent?: string } | undefined
   private turn: Turn | undefined
   private queued: Array<PromptInput & { time: number }> = []
   private readonly started: string[] = []
@@ -795,8 +795,8 @@ export class LiveSession {
     const unseen = transcriptMessages(this.messages.slice(seen))
     if (unseen.length === 0) return undefined
     const from = [...new Set(record.natives.filter((item) => item.harness !== record.harness).map((item) => this.harnessName(item.harness)))]
-    // With Mi's server, the harness can read what the block leaves out with `session_read`.
-    const earlier = this.driver?.sessionTools ? countEntries(this.messages.slice(0, seen)) : undefined
+    // With Mi's server and `session_read` enabled, the harness can read what the block leaves out with `session_read`.
+    const earlier = this.driver?.enabledMiTools.has("session_read") ? countEntries(this.messages.slice(0, seen)) : undefined
     const text = renderHandoff(unseen, from.join(" and ") || "another agent", undefined, earlier)
     if (!text) return undefined
     const notice = {
@@ -872,7 +872,7 @@ export class LiveSession {
     const customAgent = agent ? await this.deps.customAgent?.(agent, record.harness) : undefined
     if (agent && !customAgent)
       this.apply({ type: "notice", level: "warning", text: `Agent ${agent} was not found; ${driver.name} runs without it` }, record.harness)
-    const { servers: mcpServers, subagents, sessionTools, miMcp } = await this.deps.mcpServers()
+    const { servers: mcpServers, enabledMiTools, miMcp } = await this.deps.mcpServers()
     const access = record.mode === "full-access" ? "full" : "project"
     const sandbox = await this.deps.sandbox?.(access)
     const rules = await this.deps.rules(record.directory)
@@ -903,7 +903,7 @@ export class LiveSession {
       },
       host,
     )
-    this.driver = { harness: record.harness, session, host, subagents, sessionTools, miMcp: miMcp ?? (subagents || sessionTools), ...(agent ? { agent } : {}) }
+    this.driver = { harness: record.harness, session, host, enabledMiTools, miMcp: miMcp ?? enabledMiTools.size > 0, ...(agent ? { agent } : {}) }
     return { session, fresh: true }
   }
 
@@ -1629,16 +1629,10 @@ export class LiveSession {
     // Mi's own tools: a subagent's actions are asked about in its own session, a switch only changes harness,
     // `session_read` only reads this session's own transcript, and `worktree` / `sudo` check the rules themselves
     // (`authorize`), as they run. Plugin/custom tools with `permission: "self"` also authorize internally.
-    // Guarded by `this.driver?.miMcp` / `this.driver?.subagents` / `this.driver?.sessionTools` to prevent untrusted `.mcp.json` spoofing.
+    // Guarded by `this.driver?.miMcp` and `this.driver?.enabledMiTools` to prevent untrusted `.mcp.json` spoofing.
     const miTool = extractMiToolName(call.native.name)
     if (miTool && this.driver?.miMcp) {
-      const allowed =
-        miTool === "subagent"
-          ? this.driver.subagents
-          : miTool === "switch_harness" || miTool === "session_read"
-            ? this.driver.sessionTools
-            : true
-      if (isMiTool(call.native.name) && allowed) {
+      if (isMiTool(call.native.name) && this.driver.enabledMiTools.has(miTool as MiTool)) {
         this.decide(call.id, { effect: "allow", rule: "Mi's own tool" })
         return { allow: true }
       }
