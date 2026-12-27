@@ -55,7 +55,9 @@ describe("mi skills CLI", () => {
     const synced = env.run(["sync", "--backup"])
     expect(synced.code).toBe(0)
     expect(lstatSync(path.join(env.home, ".agents", "skills", "mi-commit")).isSymbolicLink()).toBe(true)
+    expect(lstatSync(path.join(env.home, ".agents", "skills", "mi-improve")).isSymbolicLink()).toBe(true)
     expect(lstatSync(path.join(env.home, ".claude", "skills", "mi-commit")).isSymbolicLink()).toBe(true)
+    expect(lstatSync(path.join(env.home, ".claude", "skills", "mi-improve")).isSymbolicLink()).toBe(true)
     expect(lstatSync(path.join(env.home, ".claude", "skills", "local-review")).isSymbolicLink()).toBe(true)
 
     // Disable a built-in skill

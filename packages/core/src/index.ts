@@ -7,7 +7,6 @@ export { miDirs, resolveConfigFile, type Dirs } from "./dirs"
 export { parsePatch } from "./patch"
 export { MODES, modeOf, type Mode } from "./permissions"
 export type { SessionView } from "./view"
-export type { ImproveProposal, ImproveReport, ImproveScope, ImproveFormat } from "./improve"
 export type { Method, Params, Result } from "./methods"
 export {
   TrustStore,

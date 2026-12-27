@@ -102,6 +102,7 @@ describe("built-in skills & deduplicated cross-harness sync", () => {
     // discoverSkillOrigins recognizes Mi built-ins even through ~/.agents/skills symlinks
     const origins = discoverSkillOrigins([{ dir: sharedDir, origin: "shared" }])
     expect(origins.get("mi-commit")).toBe("builtin")
+    expect(origins.get("mi-improve")).toBe("builtin")
     expect(origins.get("deploy-app")).toBe("shared")
 
     // Isolated harnesses (claude, kiro) receive per-skill symlinks for built-ins + user skills
@@ -111,6 +112,7 @@ describe("built-in skills & deduplicated cross-harness sync", () => {
       expect(lstatSync(path.join(dir, "mi-pr")).isSymbolicLink()).toBe(true)
       expect(lstatSync(path.join(dir, "mi-pr-review")).isSymbolicLink()).toBe(true)
       expect(lstatSync(path.join(dir, "mi-1password")).isSymbolicLink()).toBe(true)
+      expect(lstatSync(path.join(dir, "mi-improve")).isSymbolicLink()).toBe(true)
     }
 
     // Native ~/.agents/skills readers (codex, antigravity, opencode) do NOT get duplicate symlinks

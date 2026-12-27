@@ -297,35 +297,6 @@ describe("session_read", () => {
     const blocked = await callTool(a.token, "session_read", { session_id: otherId })
     expect(blocked.result.isError).toBe(true)
     expect(blocked.result.content[0].text).toContain("another project")
-
-    // With `allowCrossProjectRead: true` (e.g. developer-scoped `/improve`), cross-project list & read succeed.
-    const { id: globalId } = core.create({
-      directory: project,
-      title: "Global improve",
-      harness: "fake",
-      model: "m1",
-      mode: "full-access",
-      allowCrossProjectRead: true,
-    })
-    await core.prompt(globalId, { id: "msg_g", text: "investigate", files: [], delivery: "steer" })
-    const gToken = (fake.last.input.mcpServers?.find((server) => server.name === "mi") as Extract<McpServer, { type: "remote" }>).url.split("/").at(-1)!
-    expect(await read(gToken, { list: true })).toContain(otherId)
-    expect(await read(gToken, { session_id: otherId })).toContain("secret other project")
-  })
-
-  test("improve.investigate launches a real session on the chosen harness/model with evidence dossier", async () => {
-    const res = await core.investigateImprove({
-      directory: project,
-      harness: "other",
-      model: "m1",
-      scope: "developer",
-      projectOnly: false,
-    })
-    expect(res.harness).toBe("other")
-    expect(res.model).toBe("m1")
-    await waitUntil(() => Boolean(other.sessions.at(-1)?.prompts.length))
-    expect(other.last.prompts[0]!.text).toContain("session_read")
-    expect(other.last.prompts[0]!.text).toContain("Cross-project `session_read` is enabled")
   })
 })
 

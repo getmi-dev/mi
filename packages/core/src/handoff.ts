@@ -101,7 +101,7 @@ const READ_CHARS = 32_000
 /** Formats a list of sessions in scope for `session_read({ list: true })`. */
 export function formatSessionList(
   sessions: ReadonlyArray<SessionListEntry>,
-  options: { readonly query?: string; readonly limit?: number; readonly crossProject?: boolean } = {},
+  options: { readonly query?: string; readonly limit?: number } = {},
 ): string {
   const query = options.query?.toLowerCase()
   const limit = Math.min(Math.max(1, Math.floor(options.limit ?? READ_LIMIT)), READ_MAX)
@@ -120,13 +120,11 @@ export function formatSessionList(
   const lines = page.map((s) => {
     const when = new Date(s.updated).toISOString().slice(0, 16).replace("T", " ")
     const cost = s.cost > 0 ? `, $${s.cost.toFixed(2)}` : ""
-    const dir = options.crossProject ? ` [${s.project ?? s.directory}]` : ""
-    return `- ${s.id} | "${s.title}" | ${s.harness}/${s.model}${cost} | updated ${when}${dir}`
+    return `- ${s.id} | "${s.title}" | ${s.harness}/${s.model}${cost} | updated ${when}`
   })
-  const scopeNote = options.crossProject ? "all projects" : "this project"
   return [
-    `<mi-sessions count="${sorted.length}" scope="${scopeNote}">`,
-    `Recent sessions in ${scopeNote}${query ? ` matching "${options.query}"` : ""}, newest first. Pass \`session_id\` to \`session_read\` to inspect a transcript.`,
+    `<mi-sessions count="${sorted.length}" scope="this project">`,
+    `Recent sessions in this project${query ? ` matching "${options.query}"` : ""}, newest first. Pass \`session_id\` to \`session_read\` to inspect a transcript.`,
     "",
     ...(lines.length ? lines : ["No matching sessions found."]),
     "</mi-sessions>",

@@ -64,8 +64,6 @@ export interface SessionRecord {
   parent?: string
   /** A hidden one-shot utility turn (Mi's writer): never shown, deleted when done. */
   utility?: boolean
-  /** Allows cross-project `session_read` (set for developer-scoped / all-project `/improve` investigations). */
-  allowCrossProjectRead?: boolean
 }
 
 /** The files a turn changed, between the snapshots before and after it. */

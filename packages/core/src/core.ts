@@ -7,7 +7,7 @@ import type { SessionInfo, SessionMessageAssistant, SessionMessageInfo } from "@
 import { BUILT_IN_AGENTS, loadAgents, parseSubagentsConfig, projectAgentsDir, type CustomAgent, type StartAgent } from "./agents"
 import { Checkpoints } from "./checkpoints"
 import type { CoreEvent } from "./diff"
-import type { CommandInfo, Driver, DriverEvent, HarnessStatus, NativeMessage, UsageWindow } from "./driver"
+import type { CommandInfo, Driver, HarnessStatus, NativeMessage, UsageWindow } from "./driver"
 import { AntigravityDriver } from "./drivers/antigravity"
 import { ClaudeDriver } from "./drivers/claude"
 import { CodexDriver } from "./drivers/codex"
@@ -21,17 +21,6 @@ import { OpenCodeDriver } from "./drivers/opencode"
 import { PiDriver } from "./drivers/pi"
 import { MI_SERVER, MI_TOOL_TIMEOUT_S, serveMcp, usable, type CustomMcpTool, type Delegation, type SubagentInput } from "./delegation"
 import { formatSessionList, readTranscript, type ReadInput } from "./handoff"
-import {
-  analyzeImprove,
-  buildInvestigationPrompt,
-  extractStreamingProposalTitles,
-  formatImproveReport,
-  ImproveCancelledError,
-  type ImproveProgressEvent,
-  type ImproveReport,
-  type ImproveScope,
-  type ImproveSynthesizer,
-} from "./improve"
 import * as gitOps from "./git"
 import { buildPrompt, parseReply, parseWriter, parseWriterConfig } from "./writer"
 import { newId } from "./ids"
@@ -62,8 +51,7 @@ import {
   type SkillsStatusReport,
 } from "./skills"
 import { parseMcp, type McpServer } from "./mcp"
-import { modeOf, parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
-import { parsePeriod } from "./improve"
+import { parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
 import { PluginManager, type MiToolContext, type PluginInventory, type PluginUiRequest } from "./plugins"
 import { execSudo } from "./sudo"
 import { LiveSession, type PromptInput } from "./session"
@@ -114,8 +102,6 @@ export interface CreateInput {
   readonly title?: string
   /** The session whose agent starts this one as a subagent. */
   readonly parent?: string
-  /** Allows cross-project `session_read` (used by developer-scoped / all-project `/improve` investigations). */
-  readonly allowCrossProjectRead?: boolean
 }
 
 /** Events about sessions carry the project they belong to, so each TUI follows its own. */
@@ -145,10 +131,6 @@ export class Core {
     string,
     { readonly payload: PluginUiRequest; readonly resolve: (result: unknown) => void }
   >()
-  /** In-flight `/improve` runs that can be cancelled by `runId`. */
-  private readonly improveRuns = new Map<string, AbortController>()
-  /** Optional live driver event observers for hidden utility turns (e.g. `/improve` synthesis progress). */
-  private readonly utilityObservers = new Map<string, (event: DriverEvent) => void>()
   /** mtime/size-keyed JSON cache for `config.json` and `.mi/permissions*.json` to avoid re-reading on every tool call. */
   private readonly jsonFileCache = new Map<string, { mtimeMs: number; size: number; value: unknown }>()
 
@@ -327,20 +309,7 @@ export class Core {
       checkpoints: this.checkpoints,
       driver: (harness) => {
         this.syncCustomHarnesses()
-        const raw = this.drivers.get(harness)
-        const observer = this.utilityObservers.get(id)
-        if (!raw || !observer) return raw
-        return {
-          ...raw,
-          start: (startInput, host) =>
-            raw.start(startInput, {
-              ...host,
-              emit: (event) => {
-                observer(event)
-                host.emit(event)
-              },
-            }),
-        }
+        return this.drivers.get(harness)
       },
       rules: (directory) => this.rules(directory),
       sandbox: (access) => this.sandbox(access),
@@ -534,7 +503,6 @@ export class Core {
       ...(input.variant ? { variant: input.variant } : {}),
       agent: input.agent ?? "build",
       ...(input.customAgent ? { customAgent: input.customAgent } : {}),
-      ...(input.allowCrossProjectRead ? { allowCrossProjectRead: true } : {}),
       mode: input.mode,
       created: now,
       updated: now,
@@ -1359,20 +1327,18 @@ export class Core {
 
   /**
    * Project-scoped `session_read`: reads this session's transcript by default, or lists/reads other non-utility
-   * sessions in the same project directory (or across all projects only when `session.record.allowCrossProjectRead`).
+   * sessions in the same project directory.
    */
   private readSessionFor(session: LiveSession, input: ReadInput): string {
     const projectScope = session.record.project ?? session.record.directory
-    const crossProject = session.record.allowCrossProjectRead === true
 
     if (input.list) {
       const visible = this.store
         .sessions()
-        .filter((record) => !record.utility && (crossProject || (record.project ?? record.directory) === projectScope))
+        .filter((record) => !record.utility && (record.project ?? record.directory) === projectScope)
       return formatSessionList(visible, {
         ...(input.query ? { query: input.query } : {}),
         ...(input.limit !== undefined ? { limit: input.limit } : {}),
-        crossProject,
       })
     }
 
@@ -1380,9 +1346,9 @@ export class Core {
       const target = this.store.session(input.session_id)
       if (!target || target.utility) throw new Error(`Session not found: ${input.session_id}`)
       const targetProject = target.project ?? target.directory
-      if (!crossProject && targetProject !== projectScope) {
+      if (targetProject !== projectScope) {
         throw new Error(
-          `Session "${input.session_id}" belongs to another project (${targetProject}); cross-project session_read is disabled for this session.`,
+          `Session "${input.session_id}" belongs to another project (${targetProject}); cross-project session_read is disabled.`,
         )
       }
       const messages = this.live.get(target.id)?.messages ?? this.store.messages(target.id)
@@ -1425,417 +1391,20 @@ export class Core {
     return first ? { harness: first.id } : undefined
   }
 
-  /** Resolves the harness/model to use for `mi improve` writer synthesis, or returns undefined if none is usable. */
-  private async resolveImproveWriter(explicit?: string, directory?: string): Promise<{ harness: string; model?: string } | undefined> {
-    const harnesses = this.harnesses()
-    if (explicit?.trim()) {
-      const parsed = parseWriter(explicit.trim(), harnesses, "writer")
-      const entry = harnesses.find((h) => h.id === parsed.harness)
-      if (!entry || !usable(entry)) throw new Error(`writer: harness "${parsed.harness}" is not usable`)
-      return parsed
-    }
-    const config = await this.readConfig()
-    const configured = parseWriterConfig(config?.writer)
-    if (configured) {
-      try {
-        const parsed = parseWriter(configured, harnesses, "writer")
-        const entry = harnesses.find((h) => h.id === parsed.harness)
-        if (entry && usable(entry)) return parsed
-      } catch {
-        // Fall through to default usable agent.
-      }
-    }
-    return this.defaultUsableAgent(directory)
-  }
-
-  /** Cancels an in-flight `/improve` run by its `runId`. */
-  cancelImprove(runId: string): { cancelled: boolean } {
-    const controller = this.improveRuns.get(runId)
-    if (!controller) return { cancelled: false }
-    controller.abort()
-    return { cancelled: true }
-  }
-
-  /** Runs Stage 1 deterministic mining, plus on-demand Stage 2 writer synthesis only when requested (`synthesize` or `writer`). */
-  async runImprove(input: {
-    runId?: string
-    period?: string
-    directory?: string
-    baseDir?: string
-    includePr?: boolean
-    scope?: ImproveScope
-    synthesize?: boolean
-    offline?: boolean
-    writer?: string
-    includeApplied?: boolean
-  }) {
-    const wantSynthesis = !input.offline && (input.synthesize === true || Boolean(input.writer?.trim()))
-    const runId = input.runId?.trim() || undefined
-    const controller = runId ? new AbortController() : undefined
-    if (runId && controller) this.improveRuns.set(runId, controller)
-
-    const locationDir = input.baseDir ?? input.directory
-    let pendingTimer: ReturnType<typeof setTimeout> | undefined
-    let pendingEvent: Omit<ImproveProgressEvent, "runId" | "timestamp"> | undefined
-    let lastEmitAt = 0
-
-    const flushProgress = (event: Omit<ImproveProgressEvent, "runId" | "timestamp">) => {
-      if (!runId) return
-      clearTimeout(pendingTimer)
-      pendingTimer = undefined
-      pendingEvent = undefined
-      lastEmitAt = Date.now()
-      this.emit([
-        {
-          type: "mi.improve.progress",
-          data: { runId, timestamp: lastEmitAt, ...event },
-          ...(locationDir ? { location: { directory: locationDir }, project: locationDir } : {}),
-        },
-      ])
-    }
-
-    const emitProgress = (event: Omit<ImproveProgressEvent, "runId" | "timestamp">, immediate = true) => {
-      if (!runId) return
-      if (immediate) {
-        flushProgress(event)
-        return
-      }
-      pendingEvent = event
-      const elapsed = Date.now() - lastEmitAt
-      if (elapsed >= 80) {
-        flushProgress(event)
-        return
-      }
-      pendingTimer ??= setTimeout(() => {
-        if (pendingEvent) flushProgress(pendingEvent)
-      }, 80 - elapsed)
-      pendingTimer.unref?.()
-    }
-
-    let synthesizer: ImproveSynthesizer | undefined
-    let unavailableNote: string | undefined
-
-    try {
-      if (wantSynthesis) {
-        try {
-          const resolved = await this.resolveImproveWriter(input.writer, input.baseDir ?? input.directory)
-          if (resolved) {
-            synthesizer = async ({ prompt, baseDir, signal }) => {
-              const model = resolved.model ?? this.defaultModel(resolved.harness)
-              const harnessName = this.drivers.get(resolved.harness)?.name ?? resolved.harness
-              let reasoning = ""
-              let output = ""
-              let chars = 0
-              let tokens: { input: number; output: number; reasoning?: number } | undefined
-              let activeTool: string | undefined
-              let detail: string | undefined
-              let detectedTitles: string[] = []
-              let phase: "starting" | "thinking" | "streaming" = "starting"
-
-              const tail = (text: string, max = 1400) => (text.length > max ? text.slice(-max) : text)
-              const publish = (message: string, immediate: boolean) => {
-                emitProgress(
-                  {
-                    phase,
-                    message,
-                    harness: resolved.harness,
-                    ...(model ? { model } : {}),
-                    ...(reasoning ? { reasoning: tail(reasoning) } : {}),
-                    ...(output ? { output: tail(output) } : {}),
-                    ...(detectedTitles.length > 0 ? { detectedTitles } : {}),
-                    ...(activeTool ? { tool: activeTool } : {}),
-                    ...(chars > 0 ? { chars } : {}),
-                    ...(tokens ? { tokens } : {}),
-                    ...(detail ? { detail } : {}),
-                  },
-                  immediate,
-                )
-              }
-
-              publish(`Connecting to ${harnessName}${model ? ` · ${model}` : ""}…`, true)
-
-              const reply = await this.standaloneUtilityTurn(
-                {
-                  directory: baseDir,
-                  harness: resolved.harness,
-                  model,
-                  prompt,
-                },
-                signal,
-                (event) => {
-                  switch (event.type) {
-                    case "turn.started":
-                      if (phase === "starting") {
-                        phase = "thinking"
-                        publish(`Connected · waiting for ${harnessName}…`, true)
-                      }
-                      return
-                    case "reasoning.delta":
-                      if (!event.delta) return
-                      reasoning += event.delta
-                      chars += event.delta.length
-                      if (phase !== "streaming") phase = "thinking"
-                      publish(`Thinking (${harnessName})…`, false)
-                      return
-                    case "reasoning.done":
-                      if (event.text) reasoning = event.text
-                      if (phase !== "streaming") phase = "thinking"
-                      publish(`Thinking (${harnessName})…`, true)
-                      return
-                    case "tool.started":
-                      activeTool = event.call.name
-                      if (phase === "starting") phase = "thinking"
-                      publish(`Running ${event.call.name}…`, true)
-                      return
-                    case "tool.done":
-                      activeTool = undefined
-                      publish(
-                        phase === "streaming"
-                          ? detectedTitles.length > 0
-                            ? `Drafting proposals (${detectedTitles.length} found)…`
-                            : `Streaming response (${harnessName})…`
-                          : `Thinking (${harnessName})…`,
-                        true,
-                      )
-                      return
-                    case "text.delta":
-                      if (!event.delta) return
-                      output += event.delta
-                      chars += event.delta.length
-                      phase = "streaming"
-                      detectedTitles = extractStreamingProposalTitles(output)
-                      publish(
-                        detectedTitles.length > 0
-                          ? `Drafting proposals (${detectedTitles.length} found)…`
-                          : `Streaming response (${harnessName})…`,
-                        false,
-                      )
-                      return
-                    case "text.done":
-                      if (event.text) {
-                        output = event.text
-                        detectedTitles = extractStreamingProposalTitles(output)
-                      }
-                      phase = "streaming"
-                      publish(
-                        detectedTitles.length > 0
-                          ? `Drafted ${detectedTitles.length} proposal(s)…`
-                          : `Received response from ${harnessName}…`,
-                        true,
-                      )
-                      return
-                    case "usage":
-                      if (event.context) {
-                        tokens = {
-                          input: event.context.input + event.context.cache.read + event.context.cache.write,
-                          output: event.context.output,
-                          ...(event.context.reasoning ? { reasoning: event.context.reasoning } : {}),
-                        }
-                        publish(
-                          phase === "streaming"
-                            ? detectedTitles.length > 0
-                              ? `Drafting proposals (${detectedTitles.length} found)…`
-                              : `Streaming response (${harnessName})…`
-                            : phase === "thinking"
-                              ? `Thinking (${harnessName})…`
-                              : `Connecting to ${harnessName}…`,
-                          false,
-                        )
-                      }
-                      return
-                    case "notice":
-                      detail = event.text
-                      publish(
-                        phase === "streaming" ? `Streaming response (${harnessName})…` : `Notice from ${harnessName}`,
-                        true,
-                      )
-                      return
-                  }
-                },
-              )
-              if (signal?.aborted) throw new ImproveCancelledError()
-              return { reply, harness: resolved.harness, model }
-            }
-          } else {
-            unavailableNote = "No usable harness available for writer synthesis; showing deterministic findings."
-          }
-        } catch (error) {
-          if (input.writer) throw error
-          const msg = error instanceof Error ? error.message : String(error)
-          unavailableNote = `Writer synthesis skipped (${msg}); showing deterministic findings.`
-        }
-      }
-
-      const report = await analyzeImprove(this.store, {
-        since: parsePeriod(input.period ?? "30d"),
-        ...(input.directory ? { directory: input.directory } : {}),
-        ...(input.baseDir ? { baseDir: input.baseDir } : {}),
-        includePr: input.includePr ?? false,
-        scope: input.scope ?? "project",
-        ...(input.includeApplied ? { includeApplied: true } : {}),
-        ...(!wantSynthesis ? { offline: true } : {}),
-        ...(input.writer ? { writer: input.writer } : {}),
-        ...(synthesizer ? { synthesizer } : {}),
-        ...(runId ? { onProgress: (event) => emitProgress(event, true) } : {}),
-        ...(controller ? { signal: controller.signal } : {}),
-      })
-
-      const finalReport: ImproveReport =
-        !report.synthesisNote && unavailableNote ? { ...report, synthesisNote: unavailableNote } : report
-
-      emitProgress(
-        {
-          phase: "done",
-          message: `Ready · ${finalReport.proposals.length} proposal(s)`,
-          ...(finalReport.synthesizedBy
-            ? {
-                harness: finalReport.synthesizedBy.harness,
-                ...(finalReport.synthesizedBy.model ? { model: finalReport.synthesizedBy.model } : {}),
-              }
-            : {}),
-        },
-        true,
-      )
-
-      const result = {
-        report: finalReport,
-        text: formatImproveReport(finalReport, "text"),
-        markdown: formatImproveReport(finalReport, "md"),
-      }
-      this.store.shrinkMemory()
-      return result
-    } catch (error) {
-      if (error instanceof ImproveCancelledError || controller?.signal.aborted) {
-        emitProgress({ phase: "cancelled", message: "Refinement cancelled" }, true)
-        throw error instanceof ImproveCancelledError ? error : new ImproveCancelledError()
-      }
-      emitProgress(
-        { phase: "error", message: error instanceof Error ? error.message : String(error) },
-        true,
-      )
-      throw error
-    } finally {
-      clearTimeout(pendingTimer)
-      if (runId) this.improveRuns.delete(runId)
-    }
-  }
-
-  /** Launches a real interactive investigation session with the user's chosen harness/model and evidence dossier. */
-  async investigateImprove(input: {
-    period?: string
-    directory: string
-    projectOnly?: boolean
-    includePr?: boolean
-    scope?: ImproveScope
-    proposalId?: string
-    report?: ImproveReport
-    harness?: string
-    model?: string
-    variant?: string
-    agent?: string
-    mode?: Mode
-  }) {
-    const scope: ImproveScope = input.scope ?? "project"
-    const crossProject = scope === "developer" || input.projectOnly === false
-    const harnesses = this.harnesses()
-
-    let harnessId = input.harness?.trim()
-    let modelId = input.model?.trim()
-    if (harnessId && harnessId.includes("/") && !modelId) {
-      const parsed = parseWriter(harnessId, harnesses, "improve.agent")
-      harnessId = parsed.harness
-      modelId = parsed.model
-    }
-
-    if (harnessId) {
-      const entry = harnesses.find((h) => h.id === harnessId || h.name.toLowerCase().replaceAll(/\s+/g, "-") === harnessId!.toLowerCase())
-      if (!entry || !usable(entry)) {
-        throw new Error(`Harness "${harnessId}" is not usable; available: ${harnesses.filter(usable).map((h) => h.id).join(", ") || "none"}`)
-      }
-      harnessId = entry.id
-    } else {
-      const fallback = this.defaultUsableAgent(input.directory)
-      if (!fallback) throw new Error("No usable harness is available to launch an investigation session.")
-      harnessId = fallback.harness
-      if (!modelId && fallback.model) modelId = fallback.model
-    }
-
-    const model = modelId || this.defaultModel(harnessId)
-    const config = await this.readConfig()
-    const mode = input.mode ?? modeOf(config?.mode) ?? "full-access"
-    const requestedAgent = input.agent ?? "build"
-    if (!BUILT_IN_AGENTS.includes(requestedAgent)) {
-      throw new NotFound("AgentNotFoundError", `Primary mode must be build or plan (got "${requestedAgent}")`)
-    }
-
-    const report =
-      input.report ??
-      (await analyzeImprove(this.store, {
-        since: parsePeriod(input.period ?? "30d"),
-        ...(input.projectOnly !== false ? { directory: input.directory } : {}),
-        baseDir: input.directory,
-        includePr: input.includePr ?? false,
-        scope,
-        offline: true,
-      }))
-
-    const selected = input.proposalId ? report.proposals.find((p) => p.id === input.proposalId) : undefined
-    const title = selected
-      ? `Improve: ${selected.title}`.slice(0, 80)
-      : `Improve: ${path.basename(input.directory) || "workspace"}`
-
-    const prompt = buildInvestigationPrompt(report, {
-      ...(input.proposalId ? { proposalId: input.proposalId } : {}),
-      scope,
-      directory: input.directory,
-      crossProject,
-    })
-
-    const created = this.create({
-      directory: input.directory,
-      title,
-      harness: harnessId,
-      model,
-      ...(input.variant ? { variant: input.variant } : {}),
-      agent: requestedAgent,
-      mode,
-      allowCrossProjectRead: crossProject,
-    })
-
-    this.prompt(created.id, { id: newId("msg"), text: prompt, files: [], delivery: "queue" })
-    return { sessionID: created.id, harness: harnessId, model, title }
-  }
-
   /**
    * A hidden one-shot turn on a harness (Mi's writer): a child session no window sees, read-only, deleted when done,
    * so nothing reaches the parent's transcript or its harness's context. Resolves its last reply.
    */
   private async utilityTurn(parent: LiveSession, input: { harness: string; model?: string; prompt: string }, signal?: AbortSignal): Promise<string> {
-    return this.standaloneUtilityTurn(
-      {
-        directory: parent.record.directory,
-        ...(parent.record.project ? { project: parent.record.project } : {}),
-        parentId: parent.id,
-        ...input,
-      },
-      signal,
-    )
-  }
-
-  private async standaloneUtilityTurn(
-    input: { directory: string; project?: string; parentId?: string; harness: string; model?: string; prompt: string },
-    signal?: AbortSignal,
-    onDriverEvent?: (event: DriverEvent) => void,
-  ): Promise<string> {
     const name = this.requireDriver(input.harness).name
     const now = Date.now()
     const record: SessionRecord = {
       id: newId("ses"),
-      directory: input.directory,
-      ...(input.project ? { project: input.project } : {}),
+      directory: parent.record.directory,
+      ...(parent.record.project ? { project: parent.record.project } : {}),
       title: "Mi writer",
       named: true,
-      ...(input.parentId ? { parent: input.parentId } : {}),
+      parent: parent.id,
       utility: true,
       harness: input.harness,
       model: input.model ?? this.defaultModel(input.harness),
@@ -1849,7 +1418,6 @@ export class Core {
       cost: 0,
     }
     this.store.saveSession(record)
-    if (onDriverEvent) this.utilityObservers.set(record.id, onDriverEvent)
     const onAbort = () => {
       void this.delete(record.id).catch(() => {})
     }
@@ -1861,15 +1429,11 @@ export class Core {
       return result.text
     } finally {
       signal?.removeEventListener("abort", onAbort)
-      this.utilityObservers.delete(record.id)
       await this.delete(record.id).catch(() => {})
     }
   }
 
   async close() {
-    for (const controller of this.improveRuns.values()) controller.abort()
-    this.improveRuns.clear()
-    this.utilityObservers.clear()
     for (const pending of this.pendingPluginUis.values()) pending.resolve(undefined)
     this.pendingPluginUis.clear()
     try {

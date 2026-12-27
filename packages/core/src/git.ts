@@ -1,4 +1,4 @@
-// Subprocess helper for running `git` and `gh` non-interactively (used by worktrees and `/improve`).
+// Subprocess helper for running `git` non-interactively (used by worktrees).
 import { execFile } from "node:child_process"
 
 const MAX_BUFFER = 64 * 1024 * 1024

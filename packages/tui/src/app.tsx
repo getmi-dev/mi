@@ -73,7 +73,6 @@ import { DialogUsage } from "./component/usage"
 import { DialogAlert } from "./ui/dialog-alert"
 import { harnessApi, harnessStatusText } from "./util/harness"
 import { permissionModeLabel } from "./util/permission-mode"
-import { DialogImprove } from "./component/dialog-improve"
 import { DialogInstructions } from "./component/dialog-instructions"
 import { DialogPlugins } from "./component/dialog-plugins"
 import { DialogConfig } from "./component/dialog-config"
@@ -1311,16 +1310,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         run: () => {
           local.agent.set(local.agent.current()?.id === "plan" ? "build" : "plan")
           dialog.clear()
-        },
-      },
-      // Mi: local session mining and PR-review learning (`mi improve`).
-      {
-        name: "improve.show",
-        title: "Mine improvements",
-        category: "Agent",
-        slash: { name: "improve" },
-        run: () => {
-          dialog.replace(() => <DialogImprove />)
         },
       },
       {

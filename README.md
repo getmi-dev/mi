@@ -102,7 +102,7 @@ mi
 2. Type a prompt and press <kbd>Enter</kbd>. Toggle between **build** and **plan** mode with <kbd>Shift+Tab</kbd>.
 3. Review changes in `/diff` (`c` to comment, `S` to send to the agent), roll back turns and files with `/undo`, or switch permission modes with `/mode`.
 
-Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi improve`, `mi trust`, `mi instructions`, and `mi skills` — see [CLI](docs/pages/cli.md).
+Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi trust`, `mi instructions`, and `mi skills` — see [CLI](docs/pages/cli.md).
 
 ## Harnesses
 
@@ -116,8 +116,7 @@ Mi supports **10 built-in harnesses** plus **any custom ACP CLI**. Sign in with 
 - **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code, Codex, and Muse Code.
 - **Git, PRs & worktrees built in:** Ask in plain words to commit, branch, work in a worktree, open a PR, or reply to review comments—or run `/commit`, `/pr`, and `/worktrees` directly. Open GitHub PRs (`#42`) show next to the branch in the footer.
 - **Shared MCP servers:** Configure an MCP server once under `mcp` in `config.json` to share it across harnesses.
-- **Built-in skills & hash-pinned plugins:** Sync shared skills and built-in workflows (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`) across harnesses via `/skills`; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
-- **Local session mining:** Mine fixes for `AGENTS.md`, skills, presets, and permission rules with `/improve` (`mi improve`)—all read-only from local SQLite by default.
+- **Built-in skills & hash-pinned plugins:** Sync shared skills and built-in workflows (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`) across harnesses via `/skills` and `mi skills` to handle Git/PR flows, 1Password secrets, and workflow audits; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
 
 ## Make it yours
 
