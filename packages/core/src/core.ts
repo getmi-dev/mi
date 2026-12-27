@@ -22,7 +22,6 @@ import { PiDriver } from "./drivers/pi"
 import { MI_SERVER, MI_TOOL_TIMEOUT_S, serveMcp, usable, type CustomMcpTool, type Delegation, type SubagentInput } from "./delegation"
 import { formatSessionList, readTranscript, type ReadInput } from "./handoff"
 import * as gitOps from "./git"
-import { buildPrompt, parseReply, parseWriter, parseWriterConfig } from "./writer"
 import { newId } from "./ids"
 import {
   adoptInstructions,
@@ -71,8 +70,6 @@ export interface CoreOptions {
   readonly idleCloseMs?: number
   /** Maximum number of idle sessions that may keep a live harness subprocess open simultaneously (default 2). */
   readonly maxIdleDrivers?: number
-  /** Override the grace period before fallback title generation runs (tests). */
-  readonly titleDelayMs?: number
   /** Override how often live session diffs flush to listeners (tests). */
   readonly flushMs?: number
   /** Override the SQLite database path (e.g. `":memory:"` in tests). */
@@ -158,8 +155,6 @@ export class Core {
     this.syncCustomHarnesses()
     this.statusFile = path.join(options.dataDir, "harnesses.json")
     this.statuses = readJson(this.statusFile) ?? {}
-    // Utility turns a stopped host left behind.
-    for (const id of this.store.utilitySessionIds()) this.store.deleteSession(id)
     // Refresh already-managed generated instruction files and skill symlinks if sources changed.
     this.refreshManagedInstructionsSafe()
     this.refreshManagedSkillsSafe()
@@ -290,7 +285,7 @@ export class Core {
   sessions(project?: string): SessionInfo[] {
     const records = project === undefined ? this.store.sessions() : this.store.sessionsByProject(project)
     return records
-      .filter((record) => !record.utility && (project === undefined || (record.project ?? record.directory) === project))
+      .filter((record) => project === undefined || (record.project ?? record.directory) === project)
       .map((record) => this.live.get(record.id)?.info() ?? infoOf(record))
   }
 
@@ -314,8 +309,6 @@ export class Core {
       rules: (directory) => this.rules(directory),
       sandbox: (access) => this.sandbox(access),
       persistPermission: (scope, directory, entries) => this.persistPermission(scope, directory, entries),
-      generateTitle: (input) => this.generateTitle(record.id, input),
-      ...(this.options.titleDelayMs === undefined ? {} : { titleDelayMs: this.options.titleDelayMs }),
       ...(this.options.flushMs === undefined ? {} : { flushMs: this.options.flushMs }),
       mcpServers: () => this.mcpServers(record),
       isSelfAuthorizedTool: async (toolName, directory) => {
@@ -356,7 +349,7 @@ export class Core {
           return undefined
         }
       },
-      emit: (events) => record.utility || this.emit(events.map((event) => ({ ...event, project: record.project ?? record.directory }))),
+      emit: (events) => this.emit(events.map((event) => ({ ...event, project: record.project ?? record.directory }))),
       onIdle: () => {
         if (this.live.get(id) === session) {
           this.live.delete(id)
@@ -516,16 +509,14 @@ export class Core {
     const session = this.session(record.id)
     session.flush()
     this.emit([{ type: "session.created", data: { sessionID: record.id, ...sessionCreated(session.info()) }, location: { directory: record.directory }, project: record.project ?? record.directory }])
-    if (!record.utility) {
-      void this.readConfig().then((config) =>
-        this.plugins.emitHook(
-          "session.created",
-          { sessionId: record.id, directory: record.directory, harness: record.harness, model: record.model },
-          record.project ?? record.directory,
-          config,
-        ),
-      )
-    }
+    void this.readConfig().then((config) =>
+      this.plugins.emitHook(
+        "session.created",
+        { sessionId: record.id, directory: record.directory, harness: record.harness, model: record.model },
+        record.project ?? record.directory,
+        config,
+      ),
+    )
     return session.info()
   }
 
@@ -553,12 +544,10 @@ export class Core {
       this.mcpSessions.delete(token)
     }
     this.store.deleteSession(id)
-    if (!record.utility) {
-      this.emit([{ type: "session.deleted", data: { sessionID: id }, location: { directory: record.directory }, project: record.project ?? record.directory }])
-      void this.readConfig().then((config) =>
-        this.plugins.emitHook("session.closed", { sessionId: id, directory: record.directory }, record.project ?? record.directory, config),
-      )
-    }
+    this.emit([{ type: "session.deleted", data: { sessionID: id }, location: { directory: record.directory }, project: record.project ?? record.directory }])
+    void this.readConfig().then((config) =>
+      this.plugins.emitHook("session.closed", { sessionId: id, directory: record.directory }, record.project ?? record.directory, config),
+    )
   }
 
   /** Moves a session to another directory (a worktree of its project, or back). */
@@ -865,7 +854,7 @@ export class Core {
     const reserved = parsedServers.some((server) => server.name === MI_SERVER)
     if (reserved) this.options.log(`mcp server name "${MI_SERVER}" is reserved by Mi and was ignored`, { server: MI_SERVER })
     const servers = reserved ? parsedServers.filter((server) => server.name !== MI_SERVER) : parsedServers
-    if (!this.mcpEndpoint || record.utility) return { servers, subagents: false, sessionTools: false, miMcp: false }
+    if (!this.mcpEndpoint) return { servers, subagents: false, sessionTools: false, miMcp: false }
     const isTopLevel = !record.parent
     const subagents = isTopLevel && parseSubagentsConfig(config?.subagents).enabled
     const sessionTools = isTopLevel
@@ -1006,7 +995,7 @@ export class Core {
     payload: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<T | undefined> {
-    if (signal.aborted || session.record.utility) return Promise.resolve(undefined)
+    if (signal.aborted) return Promise.resolve(undefined)
     const id = newId("pui")
     const rootId = this.rootSessionId(session.id)
     const request: PluginUiRequest = { id, sessionID: rootId, pluginId, kind, payload }
@@ -1304,29 +1293,7 @@ export class Core {
   }
 
   /**
-   * Generates a fallback session title using the configured `writer` in config.json (unless `titles` is `false`).
-   * Returns undefined when disabled or no `writer` is configured.
-   */
-  private async generateTitle(sessionId: string, input: { prompt: string; reply: string }): Promise<string | undefined> {
-    const config = await this.readConfig()
-    if (config?.titles === false) return undefined
-    const spec = parseWriterConfig(config?.writer)
-    if (!spec) return undefined
-    const session = this.live.get(sessionId)
-    if (!session) return undefined
-    const writer = parseWriter(spec, this.harnesses(), "writer")
-    const prompt = buildPrompt("title", [
-      ["prompt", input.prompt.slice(0, 1500)],
-      ["reply", input.reply.slice(0, 1500)],
-    ])
-    const reply = await this.utilityTurn(session, { ...writer, prompt })
-    const parsed = parseReply("title", reply)
-    const title = typeof parsed.title === "string" ? parsed.title.replace(/^["'`]+|["'`]+$/g, "").trim() : undefined
-    return title ? title.slice(0, 80) : undefined
-  }
-
-  /**
-   * Project-scoped `session_read`: reads this session's transcript by default, or lists/reads other non-utility
+   * Project-scoped `session_read`: reads this session's transcript by default, or lists/reads other
    * sessions in the same project directory.
    */
   private readSessionFor(session: LiveSession, input: ReadInput): string {
@@ -1335,7 +1302,7 @@ export class Core {
     if (input.list) {
       const visible = this.store
         .sessions()
-        .filter((record) => !record.utility && (record.project ?? record.directory) === projectScope)
+        .filter((record) => (record.project ?? record.directory) === projectScope)
       return formatSessionList(visible, {
         ...(input.query ? { query: input.query } : {}),
         ...(input.limit !== undefined ? { limit: input.limit } : {}),
@@ -1344,7 +1311,7 @@ export class Core {
 
     if (input.session_id && input.session_id !== session.id) {
       const target = this.store.session(input.session_id)
-      if (!target || target.utility) throw new Error(`Session not found: ${input.session_id}`)
+      if (!target) throw new Error(`Session not found: ${input.session_id}`)
       const targetProject = target.project ?? target.directory
       if (targetProject !== projectScope) {
         throw new Error(
@@ -1370,7 +1337,7 @@ export class Core {
     }
     const sessions = this.store
       .sessions()
-      .filter((s) => !s.utility && (!directory || s.directory === directory || s.project === directory))
+      .filter((s) => !directory || s.directory === directory || s.project === directory)
       .toSorted((a, b) => b.updated - a.updated)
     for (const s of sessions) {
       if (isReady(s.harness)) {
@@ -1391,48 +1358,6 @@ export class Core {
     return first ? { harness: first.id } : undefined
   }
 
-  /**
-   * A hidden one-shot turn on a harness (Mi's writer): a child session no window sees, read-only, deleted when done,
-   * so nothing reaches the parent's transcript or its harness's context. Resolves its last reply.
-   */
-  private async utilityTurn(parent: LiveSession, input: { harness: string; model?: string; prompt: string }, signal?: AbortSignal): Promise<string> {
-    const name = this.requireDriver(input.harness).name
-    const now = Date.now()
-    const record: SessionRecord = {
-      id: newId("ses"),
-      directory: parent.record.directory,
-      ...(parent.record.project ? { project: parent.record.project } : {}),
-      title: "Mi writer",
-      named: true,
-      parent: parent.id,
-      utility: true,
-      harness: input.harness,
-      model: input.model ?? this.defaultModel(input.harness),
-      agent: "build",
-      mode: "ask",
-      created: now,
-      updated: now,
-      approved: [],
-      natives: [],
-      tokens: ZERO_TOKENS,
-      cost: 0,
-    }
-    this.store.saveSession(record)
-    const onAbort = () => {
-      void this.delete(record.id).catch(() => {})
-    }
-    signal?.addEventListener("abort", onAbort, { once: true })
-    try {
-      const limit = AbortSignal.timeout(UTILITY_TIMEOUT_MS)
-      const result = await this.session(record.id).run({ id: newId("msg"), text: input.prompt, files: [], delivery: "queue" }, signal ? AbortSignal.any([signal, limit]) : limit)
-      if (result.outcome !== "succeeded") throw new Error(`Mi's writer on ${name} ${result.outcome === "interrupted" ? "was interrupted" : `failed: ${result.error ?? "unknown error"}`}`)
-      return result.text
-    } finally {
-      signal?.removeEventListener("abort", onAbort)
-      await this.delete(record.id).catch(() => {})
-    }
-  }
-
   async close() {
     for (const pending of this.pendingPluginUis.values()) pending.resolve(undefined)
     this.pendingPluginUis.clear()
@@ -1451,9 +1376,6 @@ export class Core {
 
 /** How long a session the `worktree` tool moves may keep its turn running. */
 const MOVE_WAIT_MS = 24 * 60 * 60_000
-
-/** How long Mi's writer may take. */
-const UTILITY_TIMEOUT_MS = 5 * 60_000
 
 /** A request for something that doesn't exist: the TUI shows its message. */
 export class NotFound extends Error {

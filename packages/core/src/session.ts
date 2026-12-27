@@ -60,10 +60,6 @@ export interface SessionDeps {
   createChild?(input: { parent: string; harness: string; model: string; title: string; agent?: string }): LiveSession
   /** Opens an existing session by ID (used if a finished native subagent resumes). */
   openSession?(id: string): LiveSession | undefined
-  /** Optional fallback title generator when a harness does not emit a native session title. */
-  generateTitle?(input: { prompt: string; reply: string }): Promise<string | undefined>
-  /** Grace period (ms) before running fallback title generation so native harness titles win (default 2000). */
-  readonly titleDelayMs?: number
   /** Override how often view diffs flush to listeners (default 30ms). */
   readonly flushMs?: number
   /** Checks whether a Mi MCP tool name (from a plugin/custom tool) handles its own authorization via `ctx.authorize`. */
@@ -180,9 +176,6 @@ export interface SubagentLink {
 
 type TurnResult = { outcome: "succeeded" | "failed" | "interrupted"; text: string; error?: string }
 
-/** What Mi's writer (a utility turn) may do: read the project. */
-const UTILITY_ACTIONS = ["read", "glob", "grep"]
-
 /** Messages written at most this often while a turn streams; always at its end. */
 const SAVE_MS = 1_000
 /** Changes reach the TUIs at most this often. */
@@ -216,10 +209,6 @@ export class LiveSession {
   private flushTimer: ReturnType<typeof setTimeout> | undefined
   private saveTimer: ReturnType<typeof setTimeout> | undefined
   private idleTimer: ReturnType<typeof setTimeout> | undefined
-  private titleTimer: ReturnType<typeof setTimeout> | undefined
-  /** True once a harness emitted a native session title (so Mi's fallback title generator stands down). */
-  private harnessNamed = false
-  private titleAttempted = false
   /** The first message index not yet written. */
   private unsaved: number
   /** Number of message rows currently persisted in SQLite (avoids redundant DELETEs when growing). */
@@ -399,10 +388,6 @@ export class LiveSession {
    */
   async update(change: Partial<Pick<SessionRecord, "title" | "named" | "archived" | "mode" | "agent" | "customAgent">>) {
     Object.assign(this.record, change)
-    if (change.named) {
-      clearTimeout(this.titleTimer)
-      this.titleTimer = undefined
-    }
     if ("archived" in change && change.archived === undefined) delete this.record.archived
     if ("customAgent" in change && change.customAgent === undefined) delete this.record.customAgent
     this.save(true)
@@ -767,7 +752,7 @@ export class LiveSession {
     if (!this.record.named && kind === "user" && !this.messages.some((message, index) => message.type === "user" && index < this.messages.length - 1))
       this.record.title = firstLine(input.text) || this.record.title
     this.beginTurn({ promptId: input.id, record })
-    if (kind === "user" && !this.record.utility) {
+    if (kind === "user") {
       this.deps.onTurnStarted?.({ sessionId: this.id, directory: this.record.directory, harness: this.record.harness, prompt: input.text })
     }
     this.started.push(input.id)
@@ -929,14 +914,10 @@ export class LiveSession {
     try {
       clearTimeout(this.idleTimer)
       this.idleTimer = undefined
-      clearTimeout(this.titleTimer)
-      this.titleTimer = undefined
       await this.recording
       if (!this.canEvictIdle) return false
       await this.closeDriver()
       if (!this.canEvictIdle) return false
-      clearTimeout(this.titleTimer)
-      this.titleTimer = undefined
       this.flush()
       this.save(true)
       this.evicted = true
@@ -958,8 +939,6 @@ export class LiveSession {
 
   async close() {
     clearTimeout(this.idleTimer)
-    clearTimeout(this.titleTimer)
-    this.titleTimer = undefined
     this.stopNativeMirrors()
     await this.driver?.session.close()
     this.driver = undefined
@@ -1194,7 +1173,7 @@ export class LiveSession {
             time: { ...tool.time, completed: Date.now() },
           } as Tool)
         })
-        if (completedToolName && !this.record.utility) {
+        if (completedToolName) {
           this.deps.onToolCompleted?.({
             sessionId: this.id,
             directory: this.record.directory,
@@ -1244,9 +1223,6 @@ export class LiveSession {
       case "title": {
         const cleaned = event.title.trim()
         if (!cleaned) return
-        this.harnessNamed = true
-        clearTimeout(this.titleTimer)
-        this.titleTimer = undefined
         if (this.record.named || cleaned === this.record.title) return
         this.record.title = cleaned
         this.save()
@@ -1439,10 +1415,7 @@ export class LiveSession {
       .catch((error: unknown) => this.deps.log("recording turn files failed", { session: this.id, error: String(error) }))
     this.scheduleIdleClose()
     this.deps.onDriverActivity?.()
-    if (!this.record.utility) {
-      this.deps.onTurnCompleted?.({ sessionId: this.id, directory: this.record.directory, harness: this.record.harness, outcome: event.outcome })
-    }
-    if (event.outcome === "succeeded") this.scheduleFallbackTitle()
+    this.deps.onTurnCompleted?.({ sessionId: this.id, directory: this.record.directory, harness: this.record.harness, outcome: event.outcome })
     const waiters = this.turnWaiters.splice(0)
     if (waiters.length) {
       const result: TurnResult = { outcome: event.outcome, text: this.lastReply(), ...(event.error ? { error: event.error.message } : {}) }
@@ -1450,46 +1423,6 @@ export class LiveSession {
     }
     // Steered prompts stay with the harness, which runs them next; queued ones are Mi's to send.
     this.startNext()
-  }
-
-  /**
-   * Schedules a fallback title turn if the harness hasn't named the session after a short grace window.
-   * Only runs once per top-level session, never overwrites a user rename or native harness title.
-   */
-  private scheduleFallbackTitle() {
-    if (
-      !this.deps.generateTitle ||
-      this.disposed ||
-      this.record.parent ||
-      this.record.utility ||
-      this.record.named ||
-      this.harnessNamed ||
-      this.titleAttempted
-    ) {
-      return
-    }
-    const firstUser = this.messages.find((message) => message.type === "user")
-    const promptText = firstUser && firstUser.type === "user" ? firstUser.text.trim() : ""
-    if (!promptText) return
-    const replyText = this.lastReply().trim()
-    this.titleAttempted = true
-    const delay = this.deps.titleDelayMs ?? 2_000
-    clearTimeout(this.titleTimer)
-    this.titleTimer = setTimeout(() => {
-      this.titleTimer = undefined
-      if (this.disposed || this.evicted || this.record.named || this.harnessNamed) return
-      void this.deps
-        .generateTitle?.({ prompt: promptText, reply: replyText })
-        .then((generated) => {
-          const cleaned = generated?.trim()
-          if (!cleaned || this.disposed || this.evicted || this.record.named || this.harnessNamed || cleaned === this.record.title) return
-          this.record.title = cleaned
-          this.save()
-          this.changed()
-        })
-        .catch((error: unknown) => this.deps.log("fallback title generation failed", { session: this.id, error: String(error) }))
-    }, delay)
-    this.titleTimer.unref?.()
   }
 
   /** The turn's usage, kept apart from the transcript, which an undo cuts. */
@@ -1718,18 +1651,12 @@ export class LiveSession {
       ...subjectFor(call.native.name, call.native.input, record.directory),
       ...(call.native.name === "ExitPlanMode" ? { askReason: "the agent wants to leave plan mode" } : {}),
     }
-    // A utility turn (Mi's writer) only reads, and nobody watches it to answer.
-    if (record.utility) {
-      const allow = UTILITY_ACTIONS.includes(subject.action) && subject.external.length === 0
-      this.decide(call.id, allow ? { effect: "allow", rule: "Mi's writer" } : { effect: "deny", message: "Mi's writer is read-only" })
-      return allow ? { allow: true } : { allow: false, message: "Mi's writer is read-only: everything it needs is in the prompt" }
-    }
     return this.check(subject, signal, call.id, turn)
   }
 
   /**
-   * Mi's own action (its git tools) under the session's rules: resolves when allowed, asking the user when they say
-   * ask; throws when denied.
+   * Mi's own action (e.g. `git.worktree` or plugin tools) under the session's rules: resolves when allowed, asking the
+   * user when they say ask; throws when denied.
    */
   async authorize(action: string, resources: ReadonlyArray<string>, signal?: AbortSignal) {
     const subject = { action, resources, external: [], save: [...resources], metadata: { resources } }
@@ -1883,7 +1810,7 @@ export class LiveSession {
   private question(input: Pick<FormInfo, "title" | "fields"> & { readonly metadata?: Record<string, unknown> }, signal: AbortSignal) {
     const form = { id: newId("frm"), sessionID: this.id, ...input } as FormInfo
     return new Promise<Record<string, unknown> | undefined>((resolve) => {
-      if (signal.aborted || this.disposed || this.record.utility || this.turn?.interrupted) return resolve(undefined)
+      if (signal.aborted || this.disposed || this.turn?.interrupted) return resolve(undefined)
       let settled = false
       const done = (value: Record<string, unknown> | undefined) => {
         if (settled) return

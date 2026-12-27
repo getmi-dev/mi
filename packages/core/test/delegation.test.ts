@@ -307,7 +307,7 @@ describe("worktree tool & isolated subagents", () => {
     writeFileSync(path.join(project, "a.ts"), "one\n")
   }
 
-  test("worktree creates a tracked worktree where the settings say, with the prefix, and moves the session after the turn without a writer turn", async () => {
+  test("worktree creates a tracked worktree where the settings say, with the prefix, and moves the session after the turn", async () => {
     repo()
     git("add", "-A")
     git("commit", "-q", "-m", "init")
