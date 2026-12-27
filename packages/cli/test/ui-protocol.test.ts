@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, statSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import {
@@ -1015,12 +1015,14 @@ sys.exit(rc)`,
     }
   }, 30_000)
 
-  test("passes `instructions` subcommand through directly in interactive TTY without contacting UI daemon", async () => {
+  test("passes `instructions` and `skills` subcommands through directly in interactive TTY without contacting UI daemon", async () => {
     const dir = tempDir()
     const clientBin = compileClient(dir)
     const cliEntry = path.resolve(import.meta.dir, "../src/main.ts")
     const sockPath = path.join(dir, "unused-ui.sock")
     const miHome = path.join(dir, "mi-home")
+    const fakeHome = path.join(dir, "home")
+    mkdirSync(fakeHome, { recursive: true })
     let daemonContacted = false
 
     const server = Bun.listen({
@@ -1034,7 +1036,7 @@ sys.exit(rc)`,
       },
     })
 
-    try {
+    const runInPty = async (subcommand: string) => {
       const ptyProc = Bun.spawn(
         [
           "python3",
@@ -1046,7 +1048,8 @@ env["MI_RUNTIME"] = sys.argv[2]
 env["MI_RUNTIME_ENTRY"] = sys.argv[3]
 env["MI_UI_SOCK"] = sys.argv[4]
 env["MI_HOME"] = sys.argv[5]
-p = subprocess.Popen([sys.argv[1], "instructions", "status"], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
+env["HOME"] = sys.argv[6]
+p = subprocess.Popen([sys.argv[1], sys.argv[7], "status"], stdin=slave, stdout=slave, stderr=slave, env=env, close_fds=True)
 os.close(slave)
 out = bytearray()
 deadline = time.monotonic() + 5.0
@@ -1070,13 +1073,25 @@ sys.exit(rc)`,
           cliEntry,
           sockPath,
           miHome,
+          fakeHome,
+          subcommand,
         ],
         { stdout: "pipe", stderr: "pipe" },
       )
       const [out, exitCode] = await Promise.all([new Response(ptyProc.stdout).text(), ptyProc.exited])
-      expect(exitCode).toBe(0)
+      return { out, exitCode }
+    }
+
+    try {
+      const instructions = await runInPty("instructions")
+      expect(instructions.exitCode).toBe(0)
       expect(daemonContacted).toBe(false)
-      expect(out).toContain(`Source: ${path.join(miHome, "config", "AGENTS.md")} (missing)`)
+      expect(instructions.out).toContain(`Source: ${path.join(miHome, "config", "AGENTS.md")} (missing)`)
+
+      const skills = await runInPty("skills")
+      expect(skills.exitCode).toBe(0)
+      expect(daemonContacted).toBe(false)
+      expect(skills.out).toContain("Source: ~/.agents/skills")
     } finally {
       server.stop(true)
     }

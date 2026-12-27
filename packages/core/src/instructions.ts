@@ -793,7 +793,8 @@ export function adoptInstructions(sourceRef: string, options: AdoptInstructionsO
 export function formatInstructionsStatus(report: InstructionsStatusReport, home = os.homedir()): string {
   const out: string[] = []
   const sourceDisplay = shortenHome(report.sourcePath, home)
-  const configDisplay = shortenHome(path.dirname(report.sourcePath), home)
+  const sidecarDir = report.targets[0]?.sidecarPath ? path.dirname(report.targets[0].sidecarPath) : path.dirname(report.sourcePath)
+  const configDisplay = shortenHome(sidecarDir, home)
   out.push(`Source: ${sourceDisplay} (${report.sourceExists ? "present" : "missing"})`)
   if (report.sidecars.length > 0) {
     out.push(
