@@ -1,11 +1,10 @@
-// The project on disk: file lookups, Git state and diffs, worktrees, and moving a session between them. Worktrees
+// The project on disk: file lookups, Git state, worktrees, and moving a session between them. Worktrees
 // are plain Git worktrees, where `worktrees.location` says (Mi's data directory by default); any harness works in
 // them. The host creates them and cleans up the ones it created (`mi.worktree` `cleanup`, from `/worktrees`).
 import { statSync } from "node:fs"
 import { stat } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { parsePatch } from "@mi-code/core"
 import { belongsToProject, projectId, sessionRoute, type Context, type Handler } from "./context"
 import { badRequest, body, decodeSegment, HttpError, json, noContent, nonNegativeInt, notFound } from "./http"
 import { withSessionViewFallback } from "./routes/sessions"
@@ -42,27 +41,9 @@ export const workspace: Handler = async (context, route) => {
       const dir = directory()
       return json({ location: { directory: dir }, data: await branch(dir) })
     }
-    case "GET /api/vcs/base": {
-      const dir = directory()
-      const info = await branch(dir)
-      const name = info?.branch.default
-      return json({ location: { directory: dir }, data: name ? { name, ref: name, source: "default" } : null })
-    }
     case "GET /api/vcs/status": {
       const dir = directory()
       return json({ location: { directory: dir }, data: await vcsStatus(dir) })
-    }
-    case "GET /api/vcs/branch": {
-      const dir = directory()
-      const search = url.searchParams.get("search")?.toLowerCase() ?? ""
-      const limit = nonNegativeInt(url.searchParams.get("limit"), 100, "limit")
-      const result = await git(dir, ["branch", "--all", "--format=%(refname:short)"])
-      const names = [...new Set(result.text.split("\n").filter(Boolean))].filter((name) => name.toLowerCase().includes(search))
-      return json({ location: { directory: dir }, data: names.slice(0, limit) })
-    }
-    case "GET /api/vcs/diff": {
-      const dir = directory()
-      return json({ location: { directory: dir }, data: await vcsDiff(dir, url.searchParams) })
     }
     case "GET /api/worktree": {
       const list = await worktrees(context.directory)
@@ -310,64 +291,6 @@ function parseNumstat(text: string) {
 const MAX_UNTRACKED = 200
 const MAX_UNTRACKED_BYTES = 1024 * 1024
 const UNTRACKED_CONCURRENCY = 8
-
-async function isBinaryFile(fullPath: string): Promise<boolean> {
-  const sample = await Bun.file(fullPath).slice(0, 8192).arrayBuffer().catch(() => undefined)
-  if (!sample) return true
-  return new Uint8Array(sample).includes(0)
-}
-
-/** `mode=working`: uncommitted changes; `branch`: everything since the base branch; `committed`: its commits. */
-async function vcsDiff(directory: string, query: URLSearchParams) {
-  const mode = query.get("mode") ?? "working"
-  if (mode !== "working" && mode !== "branch" && mode !== "committed") {
-    throw badRequest(`Invalid diff mode "${mode}"`)
-  }
-  const rawContext = query.get("context")
-  const context = rawContext !== null && rawContext !== "" ? [`-U${nonNegativeInt(rawContext, 0, "context")}`] : []
-  const flags = ["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", ...context]
-  const base = async () => {
-    const explicit = query.get("base")
-    if (explicit !== null) assertSafeGitArg(explicit, "base ref")
-    const named = explicit ?? (await branch(directory))?.branch.default
-    if (!named) throw badRequest("This directory is not a Git repository")
-    assertSafeGitArg(named, "base ref")
-    const merge = await git(directory, ["merge-base", named, "HEAD"])
-    if (!merge.ok) throw badRequest(`No common history with ${named}`)
-    return merge.text.trim()
-  }
-  const result =
-    mode === "committed"
-      ? await git(directory, [...flags, `${await base()}..HEAD`, "--"])
-      : await git(directory, [...flags, mode === "branch" ? await base() : "HEAD", "--"])
-  if (!result.ok) throw badRequest(result.error || "git diff failed")
-  const files = parsePatch(result.text)
-  const untrackedParam = query.get("untracked")
-  const includeUntracked =
-    untrackedParam === "true" || untrackedParam === "1" || untrackedParam === "files" || untrackedParam === "folders"
-  if (mode === "committed" || !includeUntracked) return files
-  // Untracked files show as added (bounded concurrency; skip oversized/binary files).
-  const untracked = await git(directory, ["ls-files", "-z", "--others", "--exclude-standard"])
-  const candidates = untracked.text.split("\0").filter(Boolean).slice(0, MAX_UNTRACKED)
-  if (candidates.length === 0) return files
-  const buckets: ReturnType<typeof parsePatch>[] = Array.from({ length: candidates.length }, () => [])
-  let next = 0
-  const workers = Array.from({ length: Math.min(UNTRACKED_CONCURRENCY, candidates.length) }, async () => {
-    while (next < candidates.length) {
-      const index = next++
-      const file = candidates[index]!
-      const fullPath = path.join(directory, file)
-      const info = await stat(fullPath).catch(() => undefined)
-      if (!info || !info.isFile() || info.size > MAX_UNTRACKED_BYTES) continue
-      if (await isBinaryFile(fullPath)) continue
-      const added = await git(directory, [...flags, "--no-index", "--", "/dev/null", file])
-      buckets[index] = parsePatch(added.text).map((item) => ({ ...item, file, status: "added" as const }))
-    }
-  })
-  await Promise.all(workers)
-  for (const bucket of buckets) files.push(...bucket)
-  return files
-}
 
 /** The project and its Git worktrees. Linked worktrees carry `strategy: "git"` so the TUI enables delete. */
 async function worktrees(directory: string): Promise<Array<{ directory: string; strategy?: "git" }>> {

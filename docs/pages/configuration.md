@@ -31,7 +31,7 @@ Project-level permission rules go in `<project>/.mi/permissions.json` (shared) a
   },
   "keybinds": { "leader": "ctrl+x" },
   "attention": { "sound": true, "notifications": true, "volume": 0.3 },
-  "diffs": { "view": "split", "source": "turn" },
+  "diffs": { "view": "split", "wrap": "word" },
   "sidebar": { "inspector": "auto" },
   "session": { "thinking": "show", "scrollbar": true },
   "tabs": { "mode": "on", "layout": "vertical" },
@@ -145,16 +145,12 @@ See [Interface & sidebar](interface.md) for how the sidebar, inspector, and tran
 
 ## Diffs
 
-See [Diffs & media](diffs-media.md#diff-viewer) for diff sources and review workflows.
+Inline edit diff presentation in the transcript and permission prompts. See [Diffs & media](diffs-media.md#inline-diffs).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `diffs.source` | `branch` \| `working` \| `committed` \| `turn` | `branch` | Initial `/diff` source |
-| `diffs.view` | `auto` \| `split` \| `unified` | `auto` | Diff layout (`auto` splits at ≥100 cols) |
+| `diffs.view` | `auto` \| `split` \| `unified` | `auto` | Inline diff layout (`auto` splits at >120 cols) |
 | `diffs.wrap` | `word` \| `none` | `word` | Line wrapping for inline transcript diffs |
-| `diffs.tree` | `boolean` | `true` | Collapsible file tree |
-| `diffs.single` | `boolean` | `false` | Show one file at a time |
-| `diffs.fullscreen` | `boolean` | `false` | Open fullscreen by default |
 
 ## Worktrees
 
@@ -199,4 +195,4 @@ Sounds and unfocused terminal notifications when a turn ends or needs input (bot
 Built-in plugin IDs (set any to `false` to disable):
 
 - **Sidebar inspector:** `mi.sidebar.todo`, `mi.sidebar.subagents`, `mi.sidebar.files`, `mi.sidebar.context`, `mi.sidebar.limit`, `mi.sidebar.footer`
-- **Footers & system:** `mi.home.footer`, `mi.prompt.footer`, `mi.notifications`, `mi.diffs`
+- **Footers & system:** `mi.home.footer`, `mi.prompt.footer`, `mi.notifications`

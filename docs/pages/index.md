@@ -19,7 +19,7 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 - **Every harness, one interface.** All [10 built-in harnesses](harnesses.md#supported-harnesses) and [custom ACP harnesses](harnesses.md#custom-acp-harnesses) appear in one model picker.
 - **No extra prompt.** Mi adds no system prompt. Built-in tools let agents run [agents & subagents](agents.md), switch harnesses, create [Git worktrees](git-worktrees.md), run [`sudo`](permissions.md#sudo), and load your [plugins & custom tools](plugins.md).
 - **Sessions belong to Mi.** One transcript per [session](sessions.md), uniform across harnesses, with enforced `plan` mode, file-restoring undo, forks, cross-harness handoff, and [isolated Git worktrees](git-worktrees.md).
-- **Built-in workspace tools.** Collapsible [left sidebar with tabs and live inspector](interface.md), a [diff review viewer](diffs-media.md#diff-viewer) with inline review comments, a [rich media viewer](diffs-media.md#rich-media-viewer) for images, and synced [built-in skills](cli.md#mi-skills) (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`).
+- **Built-in workspace tools.** Collapsible [left sidebar with tabs and live inspector](interface.md), [inline edit diffs](diffs-media.md#inline-diffs), a [rich media viewer](diffs-media.md#rich-media-viewer) for images, and synced [built-in skills](cli.md#mi-skills) (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`, `mi-improve`).
 - **One set of permission rules** and OS [sandbox settings](permissions.md#sandbox) for every harness, with a user deny floor and project overrides in JSON — see [Permissions](permissions.md).
 - **Your look.** Six built-in layout [presets](styling.md#presets), 24 built-in [themes](themes.md), and custom presets/themes in `style.toml`.
 
@@ -31,7 +31,7 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 | See combined workflows | [Examples](examples.md) |
 | Check harness sign-in & capabilities | [Harnesses](harnesses.md) |
 | Explore the sidebar, tabs, inspector & prompt tools | [Interface & sidebar](interface.md) |
-| Review diffs and view images | [Diffs & media](diffs-media.md) |
+| Configure inline diffs and view images | [Diffs & media](diffs-media.md) |
 | Use worktrees & Git/PR skills | [Git & worktrees](git-worktrees.md) |
 | Control what agents may run | [Permissions](permissions.md) |
 | Add custom tools and plugins | [Plugins & custom tools](plugins.md) |

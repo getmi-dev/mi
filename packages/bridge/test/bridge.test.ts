@@ -346,67 +346,34 @@ describe("files and security", () => {
 })
 
 describe("vcs and worktrees", () => {
-  test("vcs diff respects untracked=false, skips binary untracked files, and rejects flag injection", async () => {
-    initGitRepo(project)
-    writeFileSync(path.join(project, "tracked.txt"), "line1\nchanged\n")
-    writeFileSync(path.join(project, "notes.txt"), "untracked text\n")
-    writeFileSync(path.join(project, "image.bin"), new Uint8Array([0, 1, 2, 3]))
-
-    const withoutUntracked = await call("GET", "/api/vcs/diff?mode=working&untracked=false")
-    expect(withoutUntracked.status).toBe(200)
-    expect(withoutUntracked.body.data.map((item: { file: string }) => item.file)).toEqual(["tracked.txt"])
-
-    const withUntracked = await call("GET", "/api/vcs/diff?mode=working&untracked=true")
-    expect(withUntracked.status).toBe(200)
-    expect(withUntracked.body.data.map((item: { file: string }) => item.file)).toEqual(["tracked.txt", "notes.txt"])
-
-    const workingFiles = await call("GET", "/api/vcs/diff?mode=working&untracked=files")
-    expect(workingFiles.status).toBe(200)
-    expect(workingFiles.body.data.map((item: { file: string }) => item.file)).toEqual(["tracked.txt", "notes.txt"])
-
-    const branchFiles = await call("GET", "/api/vcs/diff?mode=branch&untracked=files")
-    expect(branchFiles.status).toBe(200)
-    expect(branchFiles.body.data.map((item: { file: string }) => item.file)).toEqual(["tracked.txt", "notes.txt"])
-
-    const committedFiles = await call("GET", "/api/vcs/diff?mode=committed&untracked=files")
-    expect(committedFiles.status).toBe(200)
-    expect(committedFiles.body.data).toEqual([])
-
-    expect((await call("GET", "/api/vcs/diff?mode=branch&base=--output=/tmp/pwn")).status).toBe(400)
-    expect((await call("GET", "/api/vcs/diff?mode=working&context=abc")).status).toBe(400)
-  })
-
-  test("vcs base branch auto-detection checks common default branches when origin/HEAD is unset", async () => {
+  test("vcs default branch auto-detection checks common default branches when origin/HEAD is unset", async () => {
     initGitRepo(project)
     git(project, "checkout", "-b", "feat/demo")
     writeFileSync(path.join(project, "feature.txt"), "feature line\n")
     git(project, "add", "feature.txt")
     git(project, "commit", "-m", "feat: add feature")
 
-    // No origin/HEAD, local `main` exists -> detects `main` and diffs feature branch against it.
-    const withMain = await call("GET", "/api/vcs/base")
+    // No origin/HEAD, local `main` exists -> detects `main`.
+    const withMain = await call("GET", "/api/vcs")
     expect(withMain.status).toBe(200)
-    expect(withMain.body.data).toEqual({ name: "main", ref: "main", source: "default" })
-    const branchDiff = await call("GET", "/api/vcs/diff?mode=branch&untracked=files")
-    expect(branchDiff.status).toBe(200)
-    expect(branchDiff.body.data.map((item: { file: string }) => item.file)).toEqual(["feature.txt"])
+    expect(withMain.body.data).toEqual({ branch: { current: "feat/demo", default: "main" } })
 
     // When `refs/remotes/origin/main` exists (without origin/HEAD), it takes priority over local `main`.
     const mainSha = git(project, "rev-parse", "refs/heads/main").trim()
     git(project, "update-ref", "refs/remotes/origin/main", mainSha)
-    const withOriginMain = await call("GET", "/api/vcs/base")
-    expect(withOriginMain.body.data).toEqual({ name: "origin/main", ref: "origin/main", source: "default" })
+    const withOriginMain = await call("GET", "/api/vcs")
+    expect(withOriginMain.body.data).toEqual({ branch: { current: "feat/demo", default: "origin/main" } })
     git(project, "update-ref", "-d", "refs/remotes/origin/main")
 
     // Without `main`, falls back to local `master`.
     git(project, "branch", "-m", "main", "master")
-    const withMaster = await call("GET", "/api/vcs/base")
-    expect(withMaster.body.data).toEqual({ name: "master", ref: "master", source: "default" })
+    const withMaster = await call("GET", "/api/vcs")
+    expect(withMaster.body.data).toEqual({ branch: { current: "feat/demo", default: "master" } })
 
     // When neither origin/main, origin/master, main, nor master exists, falls back to current branch.
     git(project, "branch", "-m", "master", "develop")
-    const fallback = await call("GET", "/api/vcs/base")
-    expect(fallback.body.data).toEqual({ name: "feat/demo", ref: "feat/demo", source: "default" })
+    const fallback = await call("GET", "/api/vcs")
+    expect(fallback.body.data).toEqual({ branch: { current: "feat/demo", default: "feat/demo" } })
   })
 
   test("vcs status reports modified, added (with untracked line counts), and deleted files", async () => {

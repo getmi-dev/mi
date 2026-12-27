@@ -31,7 +31,7 @@ Toggle the inspector with `sidebar.inspector` (`auto` | `show` | `hide`; `auto` 
 |---|---|
 | **Todos** | Live task checklist with completed/total count (collapsible when >2 items) |
 | **Subagents** | Active and finished child sessions; click to open a transcript |
-| **Files** | Modified files with `+`/`-` line counts; click to open `/diff` |
+| **Files** | Modified files with `+`/`-` line counts |
 | **Context** | Context usage bar (color-shifts at 75% and 90%), tokens, and cost |
 | **Limits** | Plan usage limit bars (e.g. 5-hour or weekly quotas) |
 | **Workspace footer** | Directory and Git branch; click directory for quick actions |
