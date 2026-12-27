@@ -8,7 +8,7 @@ import {
   type TimerHandle,
 } from "@opentui/core"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
-import { batch, createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch } from "solid-js"
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { Keymap } from "../../context/keymap"
 import { MEDIA_VIEWER_Z_INDEX, useMedia, type MediaViewerRequest } from "../../context/media"
 import { useTuiTerminalEnvironment } from "../../context/runtime"
@@ -17,35 +17,20 @@ import { useDialog } from "../../ui/dialog"
 import { usePathActions } from "../../ui/working-directory-actions"
 import { Locale } from "../../util/locale"
 import path from "node:path"
-import { isPlayableVideo, mediaName, mediaPath, type MediaItem } from "./model"
-import { Control, createTransport, TransportControls } from "./seek-bar"
-import { createImageSource, createVideoFile } from "./source"
-import { createMediaClick, formatDuration, TileImage } from "./tile"
+import { mediaName, mediaPath, type MediaItem } from "./model"
+import { createImageSource } from "./source"
+import { createMediaClick, TileImage } from "./tile"
 import { actualZoom, fillZoom, initialView, layoutView, panBy, zoomAt, type Size, type ZoomView } from "./zoom"
 
 const CARD_HEIGHT = 4
 const CARD_GAP = 2
-/** How long a message such as "Volume 80%" stays on the picture. */
+/** How long a message such as "Zoom 150%" stays on the picture. */
 const OSD_MS = 1_200
-const PLAYABLE_HINT = "The viewer plays MP4, MOV and M4V files with H.264 video and AAC audio."
 const KEYS = [
-  {
-    title: "Playback",
-    keys: [
-      ["space", "Play or pause"],
-      ["⇧← ⇧→", "Seek 5 seconds"],
-      [", .", "Step one frame"],
-      ["0–9", "Jump to 0–90%"],
-      ["↑ ↓", "Volume"],
-      ["m", "Mute"],
-      ["l", "Loop"],
-    ],
-  },
   {
     title: "Navigate",
     keys: [
       ["← →", "Previous or next"],
-      ["p", "Picture-in-picture"],
       ["esc", "Close"],
     ],
   },
@@ -64,7 +49,7 @@ const KEYS = [
   },
 ]
 
-/** The fullscreen viewer over a gallery, shown while `useMedia().viewer()` holds a request. */
+/** The fullscreen viewer over an image gallery, shown while `useMedia().viewer()` holds a request. */
 export function MediaViewer(props: { request: MediaViewerRequest }) {
   const media = useMedia()
   const dialog = useDialog()
@@ -85,8 +70,6 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
   })
   const nameClick = createMediaClick(fileActions.onMouseUp)
   const items = props.request.items
-  // Sound is off in a remote session, where it would play on the remote machine.
-  const remote = renderer.capabilities?.remote === true
 
   const [index, setIndex] = createSignal(props.request.index)
   const [image, setImage] = createSignal<Size>()
@@ -94,14 +77,8 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
   const [error, setError] = createSignal<string[]>()
   const [view, setView] = createSignal<ZoomView>()
   const [stage, setStage] = createSignal<Size>({ width: 0, height: 0 })
-  const [muted, setMuted] = createSignal(props.request.muted ?? false)
-  const [volume, setVolume] = createSignal(props.request.volume ?? 1)
-  const [loop, setLoop] = createSignal(props.request.loop ?? false)
   const [info, setInfo] = createSignal(false)
   const [keys, setKeys] = createSignal(false)
-  // The request's time and playing state apply to the item it opened at.
-  let start: Partial<MediaViewerRequest> = props.request
-  const transport = createMemo(on(index, () => createTransport(start)))
   const [keyListHeight, setKeyListHeight] = createSignal(0)
   const [keyScroll, setKeyScroll] = createSignal(0)
   // The rows of the keys list that a short terminal cuts off: the panel fits the terminal less a row above and below,
@@ -112,12 +89,8 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
 
   const current = () => items[index()]!
   const failure = createMemo(() => error() ?? unsupported(current()))
-  const playable = () => current().kind === "video" && !failure()
-  const video = () => (playable() ? transport().player() : undefined)
-  const metadata = () => transport().metadata()
-  const facts = () => metadata() ?? image()
   const geometry = createMemo(() => {
-    const source = facts()
+    const source = image()
     if (!source?.width || !source.height || stage().width < 1 || stage().height < 1) return undefined
     return { source, stage: stage(), cellAspect: media.cellAspect() }
   })
@@ -127,7 +100,6 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
   })
   const zoomed = () => (layout()?.view.zoom ?? 1) > 1
   const percent = () => `${Math.round(layout()!.scale * media.cellPixels() * 100)}%`
-  const fps = () => metadata()?.fps || 30
   const roomy = () => dimensions().height >= 22
 
   // The viewer takes the keys: whatever takes focus while it is open, such as a dialog closing behind it giving focus
@@ -161,26 +133,12 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
   function go(next: number) {
     const target = (next + items.length) % items.length
     if (target === index()) return
-    start = {}
     batch(() => {
       setIndex(target)
       setImage(undefined)
       setError(undefined)
       setView(undefined)
     })
-  }
-
-  function seek(target: number, message?: string) {
-    if (!video()) return
-    transport().seek(target)
-    if (message) flash(message)
-  }
-
-  function step(frames: number) {
-    const player = video()
-    if (!player) return
-    player.pause()
-    seek((Math.round(transport().position() * fps()) + frames) / fps(), frames > 0 ? "Next frame" : "Previous frame")
   }
 
   function zoom(next: (value: NonNullable<ReturnType<typeof geometry>>, view: ZoomView) => ZoomView, label?: string) {
@@ -192,55 +150,24 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
 
   function arrow(dx: number, dy: number) {
     if (keys() && dy !== 0) return scrollKeys(dy)
-    if (current().kind === "image" && !zoomed()) return
+    if (!zoomed()) return
     const area = stage()
-    if (current().kind === "image")
-      return setView(
-        panBy(geometry()!, layout()!.view, -dx * Math.ceil(area.width / 8), -dy * Math.ceil(area.height / 8)),
-      )
-    if (dx !== 0) return seek(transport().position() + dx * 5, dx > 0 ? "+5s" : "−5s")
-    if (!video()) return
-    setVolume((value) => Math.round(Math.max(0, Math.min(1, value - dy * 0.1)) * 10) / 10)
-    flash(`Volume ${Math.round(volume() * 100)}%`)
+    setView(
+      panBy(geometry()!, layout()!.view, -dx * Math.ceil(area.width / 8), -dy * Math.ceil(area.height / 8)),
+    )
   }
 
-  function pip() {
-    const player = video()
-    if (!player) return
-    const playback = {
-      time: transport().position(),
-      playing: player.playing,
-      muted: muted(),
-      volume: volume(),
-      loop: loop(),
-    }
-    batch(() => {
-      media.closeViewer()
-      media.openPip(current(), playback)
-    })
-  }
-
-  // Another mode, such as a question form mounting behind the viewer, takes the keys; a playing video moves to PiP.
+  // Another mode, such as a question form mounting behind the viewer, takes the keys.
   createEffect(
     on(
       keymap.mode.current,
       (mode) => {
-        if (mode === "modal") return
-        if (video()?.playing) return pip()
-        media.closeViewer()
+        if (mode !== "modal") media.closeViewer()
       },
       { defer: true },
     ),
   )
 
-  const toggleMute = () => {
-    setMuted((value) => !value)
-    flash(muted() ? "Muted" : `Volume ${Math.round(volume() * 100)}%`)
-  }
-  const toggleLoop = () => {
-    setLoop((value) => !value)
-    flash(loop() ? "Loop on" : "Loop off")
-  }
   const command = (bind: string, title: string, run: () => void) => ({ bind, title, group: "Media", run })
   Keymap.createLayer(() => ({
     mode: "modal",
@@ -254,19 +181,12 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
       command("],pagedown", "Next item", () => go(index() + 1)),
       command("left", "Previous item", () => go(index() - 1)),
       command("right", "Next item", () => go(index() + 1)),
-      command("up", "Pan up or volume up", () => arrow(0, -1)),
-      command("down", "Pan down or volume down", () => arrow(0, 1)),
-      command("shift+left", "Pan left or seek back", () => arrow(-1, 0)),
-      command("shift+right", "Pan right or seek forward", () => arrow(1, 0)),
+      command("up", "Pan up", () => arrow(0, -1)),
+      command("down", "Pan down", () => arrow(0, 1)),
+      command("shift+left", "Pan left", () => arrow(-1, 0)),
+      command("shift+right", "Pan right", () => arrow(1, 0)),
       command("shift+up", "Pan up", () => arrow(0, -1)),
       command("shift+down", "Pan down", () => arrow(0, 1)),
-      command("space", "Play or pause", () => video() && transport().toggle()),
-      command(".", "Next frame", () => step(1)),
-      ...Array.from({ length: 10 }, (_, digit) =>
-        command(String(digit), `Go to ${digit * 10}%`, () => seek(((metadata()?.duration ?? 0) * digit) / 10)),
-      ),
-      command("m", "Mute", toggleMute),
-      command("l", "Loop", toggleLoop),
       command("+,=", "Zoom in", () => zoom((value, view) => zoomAt(value, view, 1.5))),
       command("-", "Zoom out", () => zoom((value, view) => zoomAt(value, view, 1 / 1.5))),
       command("r", "Reset zoom", () => zoom((value) => initialView(value.source), "Fit")),
@@ -284,21 +204,8 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
         setKeyScroll(0)
         setKeys((value) => !value)
       }),
-      command("p", "Picture-in-picture", pip),
     ],
   }))
-
-  // A comma splits key bindings, so the previous-frame key is read directly.
-  onCleanup(
-    keymap.intercept("key", (context) => {
-      const event = context.event
-      if (dialog.stack.length > 0 || event.ctrl || event.meta || (event.name !== "," && event.sequence !== ",")) return
-      step(-1)
-      context.consume()
-    }),
-  )
-
-  createEffect(() => metadata() && media.noteDuration(current(), metadata()!.duration))
 
   const filmstrip = () => items.length > 1 && dimensions().height >= 24
   // Cards share the width evenly, within bounds, and the window keeps the current item near its middle.
@@ -328,23 +235,7 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
     const rows = [
       ["Name", Locale.truncateMiddle(mediaName(item), 40)],
       ["Type", item.mime || item.kind],
-      ["Resolution", facts() ? `${facts()!.width}×${facts()!.height}` : "…"],
-      item.kind === "video" && ["Duration", metadata() ? formatDuration(metadata()!.duration) : "…"],
-      item.kind === "video" && ["Frame rate", metadata()?.fps ? `${+metadata()!.fps.toFixed(2)} fps` : "…"],
-      item.kind === "video" && [
-        "Sound",
-        !metadata()?.hasAudio
-          ? "none"
-          : remote
-            ? "off in a remote session"
-            : muted()
-              ? "muted"
-              : `${Math.round(volume() * 100)}%`,
-      ],
-      item.kind === "video" && [
-        "Quality",
-        transport().tier() ? `reduced to keep up (tier ${transport().tier()})` : "full size",
-      ],
+      ["Resolution", image() ? `${image()!.width}×${image()!.height}` : "…"],
       bytes > 0 && ["Size", bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} KB`],
       [
         "Protocol",
@@ -361,32 +252,6 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
       mediaPath(item) && ["Path", Locale.truncateMiddle(mediaPath(item)!, 40)],
     ]
     return rows.filter((row): row is string[] => Array.isArray(row))
-  }
-
-  function VideoStage(stageProps: { item: MediaItem }) {
-    const file = createVideoFile(() => stageProps.item)
-    createEffect(() => {
-      if (file().failed) setError(["Couldn't load this video", "No source could supply its bytes."])
-    })
-    return (
-      <Show when={file().path}>
-        {(source) => (
-          <video
-            audio={!remote}
-            source={source()}
-            muted={muted()}
-            volume={volume()}
-            loop={loop()}
-            fit="fit"
-            crop={layout()?.crop}
-            width="100%"
-            height="100%"
-            {...transport().events}
-            onError={(cause) => setError(["Can't play this video", cause.message, PLAYABLE_HINT])}
-          />
-        )}
-      </Show>
-    )
   }
 
   function ImageStage(stageProps: { item: MediaItem }) {
@@ -408,7 +273,7 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
     )
   }
 
-  let drag: { x: number; y: number; view?: ZoomView; moved: boolean } | undefined
+  let drag: { x: number; y: number; view?: ZoomView } | undefined
 
   return (
     <box
@@ -457,18 +322,15 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
         }}
         onMouseDown={(event: MouseEvent) => {
           if (event.button === 0)
-            drag = { x: event.x, y: event.y, view: zoomed() ? layout()?.view : undefined, moved: false }
+            drag = { x: event.x, y: event.y, view: zoomed() ? layout()?.view : undefined }
         }}
         onMouseDrag={(event: MouseEvent) => {
           const value = geometry()
           if (!drag || !value) return
-          drag.moved ||= event.x !== drag.x || event.y !== drag.y
           if (drag.view) setView(panBy(value, drag.view, event.x - drag.x, event.y - drag.y))
         }}
-        onMouseUp={(event: MouseEvent) => {
-          const pressed = drag
+        onMouseUp={() => {
           drag = undefined
-          if (event.button === 0 && pressed && !pressed.moved && video()) transport().toggle()
         }}
         onMouseScroll={function (this: BoxRenderable, event: MouseEvent) {
           const direction = event.scroll?.direction
@@ -482,16 +344,7 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
           when={failure()}
           fallback={
             <Show when={current()} keyed>
-              {(item) => (
-                <Switch>
-                  <Match when={item.kind === "image"}>
-                    <ImageStage item={item} />
-                  </Match>
-                  <Match when={item.kind === "video"}>
-                    <VideoStage item={item} />
-                  </Match>
-                </Switch>
-              )}
+              {(item) => <ImageStage item={item} />}
             </Show>
           }
         >
@@ -561,22 +414,6 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
         </Show>
       </box>
       <box id="media-viewer-controls" flexShrink={0} paddingBottom={roomy() ? 1 : 0}>
-        <Show when={playable()}>
-          <box height={1} marginTop={roomy() ? 1 : 0} paddingX={2}>
-            <Show when={metadata()}>
-              <TransportControls transport={transport()} gap={2}>
-                <Show when={metadata()?.hasAudio && !remote}>
-                  <Control on={!muted()} struck={muted()} run={toggleMute}>
-                    ♪
-                  </Control>
-                </Show>
-                <Control on={loop()} run={toggleLoop}>
-                  ↻
-                </Control>
-              </TransportControls>
-            </Show>
-          </box>
-        </Show>
         <Show when={filmstrip()}>
           <box
             id="media-viewer-filmstrip"
@@ -661,17 +498,12 @@ export function MediaViewer(props: { request: MediaViewerRequest }) {
   )
 }
 
-/**
- * A filmstrip card: an image's thumbnail, or for a video a play mark and its duration once a player has read it, with
- * the name under it. The current item has a heavy border in the accent.
- */
+/** A filmstrip card: an image's thumbnail with its name under it. The current item has a heavy border in the accent. */
 function Card(props: { item: MediaItem; width: number; current: boolean; onOpen: () => void }) {
-  const media = useMedia()
   const theme = useTheme()
   const click = createMediaClick(() => props.onOpen())
   const [hovered, setHovered] = createSignal(false)
   const formfield = theme.text.formfield
-  const duration = () => media.duration(props.item)
   return (
     <box width={props.width} flexShrink={0} flexDirection="column">
       <box
@@ -685,21 +517,7 @@ function Card(props: { item: MediaItem; width: number; current: boolean; onOpen:
         onMouseOut={() => setHovered(false)}
         {...click}
       >
-        <Switch>
-          <Match when={props.item.kind === "image"}>
-            <TileImage item={props.item} />
-          </Match>
-          <Match when={props.item.kind === "video"}>
-            <text fg={isPlayableVideo(props.item) ? theme.text.base : theme.text.muted} selectable={false}>
-              ▶
-            </text>
-            <Show when={duration() !== undefined}>
-              <text fg={theme.text.muted} selectable={false}>
-                {formatDuration(duration()!)}
-              </text>
-            </Show>
-          </Match>
-        </Switch>
+        <TileImage item={props.item} />
       </box>
       <text
         fg={props.current ? theme.text.base : theme.text.muted}
@@ -715,7 +533,6 @@ function Card(props: { item: MediaItem; width: number; current: boolean; onOpen:
 
 function unsupported(item: MediaItem) {
   if (item.kind === "other") return ["No preview for this file", item.mime]
-  if (item.kind === "video" && !isPlayableVideo(item)) return [`Can't play ${item.mime || "this video"}`, PLAYABLE_HINT]
   return undefined
 }
 

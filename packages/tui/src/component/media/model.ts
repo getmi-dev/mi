@@ -6,7 +6,7 @@ import { toolDisplayContent } from "../../util/tool-display"
 export type MediaItem = Readonly<{
   /** Stable for the same message and position, so a clicked item can be found again in a recollected gallery. */
   id: string
-  kind: "image" | "video" | "other"
+  kind: "image" | "other"
   mime: string
   /** A `data:` URI, a `media:<hash>` ref, or a `file://` URL of a file on the server's machine. */
   uri: string
@@ -25,14 +25,7 @@ export const MEDIA_EXTENSIONS: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".png": "image/png",
   ".webp": "image/webp",
-  ".mp4": "video/mp4",
-  ".mov": "video/quicktime",
-  ".m4v": "video/x-m4v",
 }
-
-const PLAYABLE = Object.values(MEDIA_EXTENSIONS).filter((mime) => mime.startsWith("video/"))
-// The extensions of PLAYABLE, as diff previews and prompt attachment labels also match them.
-const PLAYABLE_EXTENSION = /\.(?:mp4|mov|m4v)/i
 
 export function mediaMime(name: string, flavor = path): string | undefined {
   return MEDIA_EXTENSIONS[flavor.extname(name).toLowerCase()]
@@ -42,18 +35,9 @@ export function mediaMime(name: string, flavor = path): string | undefined {
 export function mediaKind(mime: string, name?: string): MediaItem["kind"] {
   const type = mime.toLowerCase()
   if (type.startsWith("image/")) return "image"
-  if (type.startsWith("video/")) return "video"
   if (type && type !== "application/octet-stream") return "other"
   const sniffed = name && mediaMime(name)
   return sniffed ? mediaKind(sniffed) : "other"
-}
-
-/** Whether `<video>` can open the container: MP4, MOV, or M4V. The codec inside is only known once it opens. */
-export function isPlayableVideo(item: Pick<MediaItem, "kind" | "mime" | "name" | "path">) {
-  return (
-    item.kind === "video" &&
-    [item.mime.toLowerCase(), mediaMime(item.path ?? item.name ?? "")].some((mime) => mime && PLAYABLE.includes(mime))
-  )
 }
 
 export type MentionedFiles = Readonly<{
@@ -64,9 +48,8 @@ export type MentionedFiles = Readonly<{
 }>
 
 /**
- * Every image and video in a session, in transcript order: user attachments, tool file content, the images of
- * finished image generation notices, and, given `mentioned`, the existing videos a finished reply's text names and
- * the existing images it shows or links to.
+ * Every image in a session, in transcript order: user attachments, tool file content, the images of finished image
+ * generation notices, and, given `mentioned`, the existing images a finished reply's text shows or links to.
  * `location` is the session's, for files on the server. On a remote server, a generated image saved outside it, as in
  * the server's temporary directory by default, is out of this terminal's reach and left out.
  */
@@ -98,19 +81,15 @@ export function collectSessionMedia(
         if (part.type === "text") {
           // Text is read once the reply is finished, not while it streams.
           if (!location || !mentioned || message.time.completed === undefined) return []
-          const tile = (kind: "image" | "video") => (media: { file: string; mime: string }, index: number): MediaItem[] => {
+          const tile = (media: { file: string; mime: string }, index: number): MediaItem[] => {
             if (named.has(media.file)) return []
             named.add(media.file)
             if (!mentioned.exists(media.file, location)) return []
-            // Videos keep their first IDs; images count apart from them.
-            const id = `${message.id}:text:${texts.indexOf(part)}:${kind === "video" ? "" : "image:"}${index}`
+            const id = `${message.id}:text:${texts.indexOf(part)}:image:${index}`
             const name = pathFlavor(media.file).basename(media.file)
-            return [{ id, kind, mime: media.mime, uri: fileURL(media.file), name, location }]
+            return [{ id, kind: "image", mime: media.mime, uri: fileURL(media.file), name, location }]
           }
-          return [
-            ...linkedImages(part.text, location.directory, mentioned.home).flatMap(tile("image")),
-            ...mentionedVideos(part.text, location.directory, mentioned.home).flatMap(tile("video")),
-          ]
+          return linkedImages(part.text, location.directory, mentioned.home).flatMap(tile)
         }
         if (part.type !== "tool") return []
         return toolDisplayContent(part.state).flatMap((content, index) =>
@@ -151,34 +130,13 @@ const WORD = /\(?((?:[^\s`"'()[\]<>]|\([^\s`"'()[\]<>]*\))+)\)?/gu
 // No repeat runs past a delimiter it needs, so matching takes linear time. Group 6 is a word.
 const MENTION = new RegExp(`${SPAN.source}|${WORD.source}`, "gu")
 
-/**
- * The playable videos `text` names, deduplicated with the first mention first, as server paths in the path flavor of
- * `directory`: absolute paths, `file://` URLs, `~/` paths given `home`, and paths relative to `directory`.
- */
-export function mentionedVideos(text: string, directory: string, home?: string) {
-  const flavor = pathFlavor(directory)
-  // Most replies name no video, and only the lines that do are tokenized.
-  const files = text
-    .split("\n")
-    .filter((line) => PLAYABLE_EXTENSION.test(line))
-    .flatMap(mentions)
-    .flatMap((mention) => {
-      const file = mentionPath(mention, flavor, home)
-      return file ? [flavor.resolve(directory, file)] : []
-    })
-  // A UNC path, as in a session under `\\wsl.localhost`, has no file URL this terminal reads.
-  return [...new Set(files)].flatMap((file) => {
-    const mime = mediaMime(file, flavor)
-    return mime && PLAYABLE.includes(mime) && !file.startsWith("\\\\") ? [{ file, mime }] : []
-  })
-}
-
 // The extensions of the image types in MEDIA_EXTENSIONS.
 const IMAGE_EXTENSION = /\.(?:gif|jpe?g|png|webp)/i
 
 /**
  * The images `text` shows or links to as Markdown, as in `![Grid](/tmp/grid.png)` or `[grid.png](/tmp/grid.png)`,
- * deduplicated with the first first, as server paths like `mentionedVideos`. An image file only named in prose is not one.
+ * deduplicated with the first first, as server paths in the path flavor of `directory`: absolute paths, `file://`
+ * URLs, `~/` paths given `home`, and paths relative to `directory`. An image file only named in prose is not one.
  */
 export function linkedImages(text: string, directory: string, home?: string) {
   const flavor = pathFlavor(directory)
@@ -210,35 +168,12 @@ export function locationPath(file: string, directory: string) {
   return relative.replaceAll(flavor.sep, "/")
 }
 
-// The paths a line's link targets, words and spans may be. A span with spaces may also hold several, as in `ffmpeg -i
-// in.mov out.mp4`, so its words count too, and only as words: nothing in a span is decoded or read as a link.
-function mentions(line: string) {
-  return [...line.matchAll(MENTION)].flatMap((match) => {
-    const target = linkTarget(match)
-    if (target !== undefined) return [target]
-    const span = (match[1] ?? match[2] ?? match[3] ?? match[6]).trim()
-    if (!/\s/.test(span)) return [word(span)]
-    return [span, ...[...span.matchAll(WORD)].map((part) => word(part[1]))]
-  })
-}
-
 // A link target is one URL: a title may follow it, and a path in it may be %-escaped. A file: URL is decoded once it
 // is parsed, and a URL of another scheme names no server file whether decoded or not.
 function linkTarget(match: RegExpMatchArray) {
   const target = (match[4] ?? match[5]?.replace(/\s"[^"\n]*"$/, ""))?.trim()
   if (target === undefined) return undefined
   return /^file:/i.test(target) ? target : (decode(target) ?? target)
-}
-
-// A word ends before a sentence's punctuation, may be wrapped in `*` emphasis, and names the value of a `key=value`
-// flag such as `--output=out.mp4`. A lone `*` stays, so a glob is still one.
-function word(text: string) {
-  const bare = text.replace(/(?<![.,;:!?。、，．；：！？…])[.,;:!?。、，．；：！？…]+$/u, "")
-  // Emphasis may open or close on another word. Closing `*`s go; opening ones too, unless a glob's `*/` or `*.` follows.
-  return bare
-    .replace(/(?<!\*)\*+$/, "")
-    .replace(/^\*+(?=[^*/.\\])/, "")
-    .replace(/^[\w-]+=/, "")
 }
 
 function mentionPath(mention: string, flavor: typeof path.posix, home?: string) {
@@ -286,7 +221,7 @@ export function linkedMedia(items: readonly MediaItem[], href: string, directory
 }
 
 /**
- * The viewer's items: each file once, at its first appearance, as when a reply names the video the user attached.
+ * The viewer's items: each file once, at its first appearance, as when a reply links the image the user attached.
  * `index` is where `item`'s file sits, or the last item without one.
  */
 export function viewerMedia(items: readonly MediaItem[], item?: MediaItem) {
@@ -300,7 +235,7 @@ export function viewerMedia(items: readonly MediaItem[], item?: MediaItem) {
   return { items: unique, index: item ? (seen.get(mediaSource(item)) ?? 0) : unique.length - 1 }
 }
 
-const KIND_NAMES = { image: "Image", video: "Video", other: "File" }
+const KIND_NAMES = { image: "Image", other: "File" }
 
 /**
  * The name to show for `item`: its file name without the path a pasted file carries as its name, or its kind. A

@@ -1,18 +1,16 @@
 /** @jsxImportSource @opentui/solid */
 import { BoxRenderable, type Renderable } from "@opentui/core"
-import { ManualClock } from "@opentui/core/testing"
 import { expect, test } from "bun:test"
 import FastCheck from "fast-check"
 import { createSignal } from "solid-js"
 import { MediaStrip, stripTiles } from "../../src/component/media/strip"
-import { posterTime } from "../../src/component/media/tile"
-import { image, longVideoFixture, renderMedia, video } from "../fixture/media"
+import { image, renderMedia } from "../fixture/media"
 
-const kinds = FastCheck.array(FastCheck.constantFrom("image", "video"), { maxLength: 12 })
+const counts = FastCheck.integer({ min: 0, max: 12 })
 const heights = FastCheck.integer({ min: 1, max: 10 })
-// Tiles with nothing to show, so none opens a player.
-const blank = (kinds: ("image" | "video")[]) =>
-  kinds.map((kind, i) => video(`${i}`, { kind, mime: `${kind}/webm`, name: "-", path: undefined }))
+// Tiles with nothing to decode.
+const blank = (count: number) =>
+  Array.from({ length: count }, (_, i) => image(`${i}`, { mime: "image/png", name: "-", path: undefined }))
 // Tiles and the one-cell gaps between them.
 const row = (widths: number[]) => widths.reduce((sum, width) => sum + width + 1, -1)
 const inside = (box: Renderable, at: { x: number; y: number }) =>
@@ -22,8 +20,8 @@ const cell = (box: Renderable, x: number, y: number) => ({ x: box.x + (x % box.w
 test("a strip shows every tile when all fit, else the most that fit beside +N more, and at least one", () =>
   FastCheck.assert(
     // The width is short of the tiles' by `cut` cells, most often near where tiles start to hide.
-    FastCheck.property(kinds, FastCheck.integer({ min: -3, max: 200 }), heights, (kinds, cut, height) => {
-      const items = blank(kinds)
+    FastCheck.property(counts, FastCheck.integer({ min: -3, max: 200 }), heights, (count, cut, height) => {
+      const items = blank(count)
       const natural = items.map((item) => stripTiles([item], Infinity, height)[0]!)
       const width = Math.max(0, row(natural) - cut)
       const shown = stripTiles(items, width, height)
@@ -40,7 +38,7 @@ test("a strip shows every tile when all fit, else the most that fit beside +N mo
   ))
 
 test("a strip accounts for every item, and a left press and release within one tile opens the item it shows", async () => {
-  const [strip, setStrip] = createSignal({ items: blank([]), width: 0, height: 1 })
+  const [strip, setStrip] = createSignal({ items: blank(0), width: 0, height: 1 })
   const opened: number[] = []
   let released = 0
   await using host = await renderMedia(() => (
@@ -55,8 +53,8 @@ test("a strip accounts for every item, and a left press and release within one t
   const size = FastCheck.tuple(FastCheck.integer({ min: 4, max: 48 }), FastCheck.integer({ min: 1, max: 4 }))
   const steps = FastCheck.array(step, { maxLength: 16 })
   await FastCheck.assert(
-    FastCheck.asyncProperty(kinds, size, steps, async (kinds, [width, height], steps) => {
-      setStrip({ items: blank(kinds), width, height })
+    FastCheck.asyncProperty(counts, size, steps, async (total, [width, height], steps) => {
+      setStrip({ items: blank(total), width, height })
       opened.length = 0
       await host.app.renderOnce()
       const [strip, text] = host.find("page")!.getChildren()
@@ -64,8 +62,8 @@ test("a strip accounts for every item, and a left press and release within one t
       const tiles = strip!.getChildren().filter((node) => node instanceof BoxRenderable)
       const hidden = Number(/\+(\d+) more/.exec(host.frame())?.[1] ?? 0)
       const count = tiles.length - Math.sign(hidden)
-      expect(count + hidden).toBe(kinds.length)
-      expect(tiles.slice(0, count).map((tile) => tile.width)).toEqual(stripTiles(blank(kinds), width, height))
+      expect(count + hidden).toBe(total)
+      expect(tiles.slice(0, count).map((tile) => tile.width)).toEqual(stripTiles(blank(total), width, height))
 
       let at = { x: 0, y: 0 }
       let held: { button: 0 | 2; x: number; y: number } | undefined
@@ -90,49 +88,5 @@ test("a strip accounts for every item, and a left press and release within one t
       expect(opened).toEqual(expected)
     }),
     { numRuns: 50 },
-  )
-})
-
-test("only the video tile the pointer has rested on for 300 ms plays, and every other rests paused at its poster", async () => {
-  const clock = new ManualClock()
-  const items = [...["a", "b", "c", "d", "e"].map((id) => video(id, { path: longVideoFixture })), image("f")]
-  const view = () => <MediaStrip items={items} width={60} height={2} onOpen={() => {}} />
-  await using host = await renderMedia(view, false, clock)
-  // At most four video tiles keep a player, and the rest name their video.
-  await host.until(() => host.videos().filter((it) => it.ready).length === 4 && host.frame().includes("▶ e.mp4"))
-  const tiles = host.videos().map((player) => player.parent!)
-  // A move to a cell of a tile with a player, mostly the first, or off them, or a wait.
-  const move = FastCheck.record({ tile: FastCheck.constantFrom(0, 0, 1, 4), x: FastCheck.nat(6), y: FastCheck.nat(1) })
-  const op = FastCheck.oneof(move, FastCheck.constantFrom(150, 299, 300))
-  await FastCheck.assert(
-    FastCheck.asyncProperty(FastCheck.array(op, { minLength: 8, maxLength: 20 }), async (ops) => {
-      // Where the pointer is, and since when it rests on the tile under it.
-      let [pointer, since] = [{ x: 79, y: 29 }, 0]
-      await host.app.mockMouse.moveTo(pointer.x, pointer.y)
-      const under = () => tiles.findIndex((box) => inside(box, pointer))
-      for (const next of ops) {
-        const [before, resting] = [under(), clock.now() - since >= 300]
-        if (typeof next === "number") clock.advance(next)
-        else {
-          pointer = tiles[next.tile] ? cell(tiles[next.tile]!, next.x, next.y) : { x: 70, y: next.y }
-          await host.app.mockMouse.moveTo(pointer.x, pointer.y)
-          // Each move within a tile waits again until it plays.
-          if (!resting || under() !== before) since = clock.now()
-        }
-        await host.app.renderOnce()
-        const active = clock.now() - since >= 300 ? under() : -1
-        for (const [index, player] of host.videos().entries()) {
-          expect([player.playing, player.audio, player.loop]).toEqual([index === active, false, true])
-          if (index !== active) expect(player.currentTime).toBe(posterTime(player.duration))
-        }
-      }
-      // The viewer stops the tile, however long the pointer rests.
-      host.media().openViewer([image("image")], 0)
-      await host.app.renderOnce()
-      clock.advance(300)
-      expect([host.media().activeTile(), host.videos().some((player) => player.playing)]).toEqual([undefined, false])
-      host.media().closeViewer()
-    }),
-    { numRuns: 30 },
   )
 })

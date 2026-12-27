@@ -53,12 +53,12 @@ export const { use: usePromptStash, provider: PromptStashProvider } = createSimp
     const [store, setStore] = createStore({ entries: [] as StashEntry[] })
 
     return {
-      /** Settles once the entries are read and the kept videos none of them name are pruned. */
+      /** Settles once the entries are read and the kept images none of them name are pruned. */
       loaded: loaded.promise,
       list() {
         return store.entries
       },
-      /** Returns once the entry is written, and the kept videos it no longer names are pruned. */
+      /** Returns once the entry is written, and the kept images it no longer names are pruned. */
       push(entry: Omit<StashEntry, "timestamp">) {
         const stash = structuredClone({
           prompt: persistablePrompt(unwrap(entry.prompt), paths.state, promptServer(client?.url)),

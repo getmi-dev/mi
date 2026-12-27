@@ -94,6 +94,6 @@ async function save(file: PromptFile, input: { directory: string; attachmentsDir
   const mime = handle.type.split(";")[0] || "application/octet-stream"
   const inProject = isInside(input.directory, filePath)
   // A directory, a line range or a project file the prompt mentions: the harness opens it itself.
-  if (url.search || (inProject && !/^(image|video|audio)\//.test(mime))) return { kind: "mention", mime }
+  if (url.search || (inProject && !/^image\//.test(mime))) return { kind: "mention", mime }
   return { kind: "saved", attachment: { path: filePath, mime, name: file.name ?? path.basename(filePath) } }
 }

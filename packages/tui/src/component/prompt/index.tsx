@@ -37,7 +37,6 @@ import {
   promptServer,
   usePromptHistory,
   type ChipData,
-  type PromptFile,
   type PromptInfo,
   type PromptPartRef,
 } from "../../prompt/history"
@@ -68,11 +67,9 @@ import { DialogSkill } from "../dialog-skill"
 import { useConfig } from "../../config"
 import { usePromptMove } from "./move"
 import {
-  oversizedPastedVideo,
   isKeptAttachment,
   promptFilesForServer,
   readKeptAttachments,
-  videoFilePath,
   resolvePastedAttachments,
   type PastedAttachmentWarning,
 } from "./local-attachment"
@@ -471,7 +468,7 @@ export function Prompt(props: PromptProps) {
 
   const imagePreviewHeight = createMemo(() => Math.max(4, Math.min(8, Math.floor(dimensions().height / 4))))
 
-  // Draft images and videos. Keeping the items that show the same file keeps their tiles as the prompt changes. A
+  // Draft images. Keeping the items that show the same file keeps their tiles as the prompt changes. A
   // `file://` uri names a file this terminal can read only when the server runs on this machine.
   const draftMedia = createMemo<readonly MediaItem[]>(
     (previous) =>
@@ -924,7 +921,6 @@ export function Prompt(props: PromptProps) {
         })
       }
     })
-    localizeVideos(prompt)
     keepPromptMedia(prompt, paths.state)
     readKeptImages(prompt)
   }
@@ -945,23 +941,6 @@ export function Prompt(props: PromptProps) {
         }),
       )
     })
-  }
-
-  // A local server's unmentioned `file://` video, such as one an undo restored, gets its path at once, so history and the
-  // stash keep the file and sending reads it again and notices when it is gone. An `@` mention keeps the server's read,
-  // as an `@` image does.
-  function localizeVideos(prompt: PromptInfo) {
-    if (terminalEnvironment.localServer !== true) return
-    const local = (file: PromptFile) =>
-      file.path || file.mention?.text.startsWith("@") ? undefined : videoFilePath(file.uri)
-    if (!prompt.files?.some(local)) return
-    // A new array, so the entry the prompt came from is left as it was.
-    setStore("prompt", "files", (files) =>
-      files?.map((file) => {
-        const value = local(file)
-        return value ? { ...file, path: value } : file
-      }),
-    )
   }
 
   // Undo restores a deleted chip's mark, with its data, after its part left the prompt.
@@ -1664,19 +1643,13 @@ export function Prompt(props: PromptProps) {
     const normalizedText = stripAnsiSequences(text).replace(/\r\n?/g, "\n")
     const pastedContent = normalizedText.trim()
     let conversionWarning: PastedAttachmentWarning | undefined
-    const attachments = await resolvePastedAttachments(pastedContent, terminalEnvironment.platform, true, {
+    const attachments = await resolvePastedAttachments(pastedContent, terminalEnvironment.platform, {
       onConversionFailure: (warning) => {
         conversionWarning ??= warning
       },
     })
-    const oversized = !attachments ? await oversizedPastedVideo(pastedContent, terminalEnvironment.platform) : undefined
     if (changed()) return
-    if (oversized)
-      toast.show({
-        message: `${path.basename(oversized)} is over the attachment size limit, so its path was pasted as text`,
-        variant: "warning",
-      })
-    else if (!attachments && conversionWarning)
+    if (!attachments && conversionWarning)
       toast.show({
         message: conversionWarningMessage(conversionWarning, terminalEnvironment.platform),
         variant: "warning",

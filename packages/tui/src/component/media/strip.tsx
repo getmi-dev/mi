@@ -23,8 +23,8 @@ export function keepMediaItems(previous: readonly MediaItem[], next: readonly Me
 
 /** The widths of the tiles a strip shows in `width` cells: all that fit, beside "+N more" while some are hidden. */
 export function stripTiles(items: readonly MediaItem[], width: number, height: number) {
-  // Square images and 16:9 videos, with cells twice as tall as wide, each followed by a one-cell gap.
-  const widths = items.map((item) => Math.round(height * (item.kind === "video" ? 32 / 9 : 2)))
+  // Square image tiles, with cells twice as tall as wide, each followed by a one-cell gap.
+  const widths = items.map(() => Math.round(height * 2))
   let used = -1
   const ends = widths.map((tile) => (used += tile + 1))
   if (used <= width) return widths

@@ -46,7 +46,7 @@ A session starts with the cleaned first line of its first prompt until you `/ren
 
 ## Links and pasted images
 
-- **Links:** Click `http(s)` URLs to open in your browser, `mailto:` in your mail app, local images/videos in Mi's [rich media viewer](diffs-media.md#rich-media-viewer), or local file paths (`:line` / `#fragment` stripped) in the system viewer. In remote sessions (`SSH`, `Mosh`, `MI_REMOTE=1`), local openers are skipped.
+- **Links:** Click `http(s)` URLs to open in your browser, `mailto:` in your mail app, local images in Mi's [rich media viewer](diffs-media.md#rich-media-viewer), or local file paths including videos (`:line` / `#fragment` stripped) in the OS default application. In remote sessions (`SSH`, `Mosh`, `MI_REMOTE=1`), local openers are skipped.
 - **Pasted images:** Pasting paths to `AVIF`, `BMP`, `HEIC`, `HEIF`, `ICO`, `JXL`, or `TIFF` files (up to 50 MB) converts them on the fly to PNG or JPEG using `sips`, ImageMagick, `heif-convert`, `vips`, or `ffmpeg`.
 
 ## Sessions outlive the window

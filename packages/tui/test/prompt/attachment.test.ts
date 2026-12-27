@@ -58,13 +58,12 @@ describe("prompt attachments", () => {
     expect(promptAttachmentLabel([{ uri: first }], { uri: first })).toBe("[Image 1]")
   })
 
-  test("numbers PDFs and videos independently from images", () => {
+  test("numbers PDFs independently from images and rejects video URIs", () => {
     const files = [{ uri: "data:image/png;base64,AAA" }]
 
     expect(promptAttachmentLabel(files, { uri: "data:application/pdf;base64,BBB" })).toBe("[PDF 1]")
-    expect(promptAttachmentLabel(files, { uri: "data:video/mp4;base64,BBB" })).toBe("[Video 1]")
-    // A pasted local video stays a file until the prompt is sent.
-    expect(promptAttachmentLabel(files, { uri: "file:///tmp/clip.MOV" })).toBe("[Video 1]")
+    expect(() => promptAttachmentLabel(files, { uri: "data:video/mp4;base64,BBB" })).toThrow()
+    expect(() => promptAttachmentLabel(files, { uri: "file:///tmp/clip.MOV" })).toThrow()
   })
 
   test("does not reuse a label when attachment metadata differs", () => {

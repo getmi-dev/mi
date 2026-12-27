@@ -1,8 +1,7 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, useContext, type Accessor } from "solid-js"
 import { ClientContext } from "../../context/client"
-import { useMedia } from "../../context/media"
 import { useTuiTerminalEnvironment } from "../../context/runtime"
-import { resolveImageSource, resolveVideoFile, type MediaSources } from "./file"
+import { resolveImageSource, type MediaSources } from "./file"
 import type { MediaItem } from "./model"
 
 /** An `<image>` source for the item. `failed` covers a failed read and, through `onError`, a failed decode. */
@@ -15,20 +14,12 @@ export function createImageSource(item: Accessor<MediaItem>) {
   }
 }
 
-/** A local file `<video>` can open for the item. `failed` means no source could supply the bytes. */
-export function createVideoFile(item: Accessor<MediaItem>) {
-  const [state] = createResolved(item, resolveVideoFile)
-  return () => ({ path: state().value, failed: state().failed })
-}
-
-/** Where media bytes come from: this machine, the media files, or the server. */
+/** Where media bytes come from: this machine or the server. */
 export function useMediaSources(): MediaSources {
-  const media = useMedia()
   const client = useContext(ClientContext)
   // A reply naming several files in one directory lists it once.
   const listings = new Map<string, ReturnType<NonNullable<MediaSources["listFiles"]>>>()
   return {
-    files: media.files,
     localServer: useTuiTerminalEnvironment().localServer === true,
     media: client?.media,
     readFile: client && ((input) => client.api.file.read(input)),

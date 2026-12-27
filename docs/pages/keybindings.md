@@ -44,7 +44,7 @@ In `~/.config/mi/config.json`:
 | `effort.cycle` | `ctrl+t` | Cycle reasoning effort |
 | `terminal.suspend` | `ctrl+z` | Suspend to the shell |
 
-Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `theme.switch`, `theme.switch_mode`, `provider.connect`, `usage.show`, `status.show`, `session.context`, `sidebar.inspector.toggle`, `session.verbosity.cycle`, `mode.plan`, `effort.list`, `help.show`, `diff.open`, `worktrees.open`, `model.cycle_favorite`, `prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`, `media.pip.close`.
+Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `theme.switch`, `theme.switch_mode`, `provider.connect`, `usage.show`, `status.show`, `session.context`, `sidebar.inspector.toggle`, `session.verbosity.cycle`, `mode.plan`, `effort.list`, `help.show`, `diff.open`, `worktrees.open`, `model.cycle_favorite`, `prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`.
 
 ## Sessions
 
@@ -62,7 +62,7 @@ Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `them
 | `sidebar.toggle` | `<leader>b` | Left sidebar ([Interface & sidebar](interface.md#left-sidebar)) |
 | `session.queued_prompts` | `<leader>q` | Queued prompts |
 | `session.child.first` / `session.parent` | `down` / `up` | Subagent picker / parent session |
-| `session.media.view` | `<leader>i` | Images and videos in the session ([Diffs & media](diffs-media.md#rich-media-viewer)) |
+| `session.media.view` | `<leader>i` | Images in the session ([Diffs & media](diffs-media.md#rich-media-viewer)) |
 
 In the session list: <kbd>ctrl+r</kbd> renames, <kbd>ctrl+d</kbd> (twice) deletes, <kbd>ctrl+f</kbd> pins (when tabs are off), <kbd>ctrl+a</kbd> shows all projects.
 
@@ -134,9 +134,8 @@ In a permission prompt: <kbd>←</kbd>/<kbd>→</kbd> (or <kbd>h</kbd>/<kbd>l</k
 
 Diff keys (except split-side `h`/`l` and `←`/`→`) are rebindable `diff.*` actions, including `diff.comment_delete` (`ctrl+d`). See [Diffs & media](diffs-media.md#diff-viewer).
 
-## Panes & Picture-in-Picture
+## Panes
 
 | Action | Default | Does |
 |---|---|---|
 | `pane.focus.left` / `right` | `<leader>left` / `<leader>right` | Move focus between transcript and diff pane |
-| `media.pip.toggle` / `expand` | `<leader>p` / `<leader>o` | Play/pause or reopen PiP video in viewer |

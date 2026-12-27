@@ -1,4 +1,3 @@
-import path from "path"
 import { render, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import "./component/spinner-renderable"
 import { Effect, Latch } from "effect"
@@ -275,7 +274,6 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
   )
   const directory = location.directory
   const pluginDirectories = yield* Effect.promise(() => localPluginDirectories(cwd, global.config))
-  const mediaDirectory = path.join(global.cache, "media")
   const handoff = input.terminalHandoff ? yield* Effect.promise(input.terminalHandoff) : undefined
   const managed = input.server.service
   const service = managed
@@ -571,7 +569,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                                     <EditorContextProvider>
                                                                       <AttentionProvider>
                                                                         <PanelProvider>
-                                                                          <MediaProvider directory={mediaDirectory}>
+                                                                          <MediaProvider>
                                                                             <PluginProvider
                                                                               packages={input.packages}
                                                                               directories={pluginDirectories}

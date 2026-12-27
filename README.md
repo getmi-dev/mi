@@ -52,7 +52,7 @@ Every installed harness shows up in `/models`. Switch models or hand a session t
 
 ### Built-in diff review, inline comments & rich media
 
-Run `/diff` to open a docked or fullscreen review viewer (**All**, **Committed**, **Uncommitted**, **Last turn**), mark files reviewed (`m`), click any line (or press `c`) to attach inline review comments, and press `S` to send all comments to the agent at once. Mi also renders images and playable videos (with floating Picture-in-Picture) inside your terminal.
+Run `/diff` to open a docked or fullscreen review viewer (**All**, **Committed**, **Uncommitted**, **Last turn**), mark files reviewed (`m`), click any line (or press `c`) to attach inline review comments, and press `S` to send all comments to the agent at once. Mi also renders images inline and in a fullscreen viewer inside your terminal.
 
 <p align="center">
   <img src="assets/readme/diff.png" alt="Mi built-in diff review viewer with file tree, inline line review comment, send review action, and syntax-highlighted diffs" width="100%" />
@@ -111,7 +111,7 @@ Mi supports **10 built-in harnesses** plus **any custom ACP CLI**. Sign in with 
 ## Features
 
 - **Persistent sessions & file-restoring undo:** Turns keep running in a local background host if you close the terminal. `/undo` restores modified files via per-turn snapshots without touching your other edits, and `/sessions` imports existing harness sessions.
-- **Diff review & rich media:** Dock `/diff` beside your session or open fullscreen, comment on specific lines (`c` or click), send the whole review (`S`), and preview images or playable video (with Picture-in-Picture).
+- **Diff review & rich media:** Dock `/diff` beside your session or open fullscreen, comment on specific lines (`c` or click), send the whole review (`S`), and preview images inline or in a fullscreen viewer.
 - **Agents, subagents & handoff:** Use built-in presets (`reviewer`, `scout`, `worker`) or Markdown presets in `~/.config/mi/agents/` and `.mi/agents/` with optional harness, model, effort, worktree, and permission settings — start them as interactive main sessions (`/agents`, `mi --agent <name>`) or delegate them as isolated subagents (`@name`).
 - **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code, Codex, and Muse Code.
 - **Git, PRs & worktrees built in:** Ask in plain words to commit, branch, work in a worktree, open a PR, or reply to review comments—or run `/commit`, `/pr`, and `/worktrees` directly. Open GitHub PRs (`#42`) show next to the branch in the footer.

@@ -132,7 +132,7 @@ See [Interface & sidebar](interface.md) for how the sidebar, inspector, and tran
 | `session.scrollbar` | `boolean` | `false` | Transcript scrollbar |
 | `session.submitScroll` | `bottom` \| `keep` | `bottom` | Scroll to bottom on send |
 | `session.tps` | `boolean` | `true` | Tokens per second indicator |
-| `session.imagePreview` | `boolean` | `true` | Inline images and video thumbnails in the transcript |
+| `session.imagePreview` | `boolean` | `true` | Inline image thumbnails in the transcript |
 | `session.newLocation` | `launch` \| `inherit` | `launch` | Start new sessions in the launch directory or the current session's directory |
 
 ## Tabs
