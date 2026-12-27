@@ -183,7 +183,7 @@ function layout(page: Page, pages: Page[], html: string) {
         <li><a href="getting-started.html">Getting started</a></li>
         <li><a href="examples.html">Examples</a></li>
         <li><a href="harnesses.html">Harnesses</a></li>
-        <li><a href="interface.html">Interface &amp; sidebar</a></li>
+        <li><a href="interface.html">Interface &amp; status bar</a></li>
       </ul>
     </div>
     <div class="site-footer-col">

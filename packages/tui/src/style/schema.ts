@@ -34,7 +34,7 @@ export const SCHEMA = {
   layout: {
     doc: "Interface layout and chrome",
     fields: {
-      sidebar: { kind: "enum", values: ["auto", "hide"], default: "auto", doc: "auto | hide (default inspector sidebar visibility when sidebar.inspector is auto)" },
+      sidebar: { kind: "enum", values: ["auto", "hide"], default: "auto", doc: "auto | hide (default session status bar visibility when sidebar.inspector is auto)" },
       surfaces: { kind: "enum", values: ["panel", "flat"], default: "panel", doc: "panel (raised prompt and tool surfaces) | flat (transparent terminal surfaces)" },
       prompt_footer: { kind: "enum", values: ["inside", "below", "hidden"], default: "inside", doc: "Where agent/model/mode metadata sits: inside | below | hidden" },
     },
@@ -52,7 +52,7 @@ export const SCHEMA = {
       text: color("Body text"),
       muted: color("Secondary text: tool lines, hints, metadata"),
       background: color("App background"),
-      panel: color("Raised surfaces: prompt, user messages, sidebar, dialogs"),
+      panel: color("Raised surfaces: prompt, user messages, status bar, dialogs"),
       border: color("Borders and separators"),
       border_focused: color("The prompt bar and dialog frames; empty uses the agent color"),
       selection: color("Text selection background"),
@@ -77,7 +77,6 @@ export const SCHEMA = {
       default: { kind: "enum", values: ["", ...BORDER_STYLES], default: "", doc: "When set, every element below that is not set itself" },
       prompt: border("bar", "The prompt"),
       dialog: border("none", "Dialogs and pickers"),
-      sidebar: border("none", "The session sidebar"),
       tool: border("bar", "Tool blocks (shell, edits, todos)"),
       toast: border("bar", "Notifications"),
       user_message: border("bar", "User messages (with messages.user_style = bar or box)"),
@@ -111,7 +110,6 @@ export const SCHEMA = {
       transcript_padding: { kind: "int", min: 0, max: 8, default: 2, doc: "Left and right padding of the transcript" },
       prompt_padding: { kind: "int", min: 0, max: 8, default: 2, doc: "Left and right padding inside the prompt" },
       dialog_padding: { kind: "int", min: 0, max: 6, default: 0, doc: "Extra padding inside dialogs" },
-      sidebar_width: { kind: "int", min: 20, max: 72, default: 28, doc: "Session inspector sidebar width" },
     },
   },
   icons: {
@@ -182,7 +180,7 @@ export type Style = { [S in keyof Schema]: { [K in keyof Schema[S]["fields"]]: F
 export type StylePatch = { [S in keyof Schema]?: Partial<Style[S]> }
 
 const COMPACT: StylePatch = {
-  spacing: { transcript_padding: 1, prompt_padding: 1, sidebar_width: 24 },
+  spacing: { transcript_padding: 1, prompt_padding: 1 },
   messages: { spacing: 0 },
 }
 
@@ -192,7 +190,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
   claude: {
     layout: { sidebar: "hide", surfaces: "flat", prompt_footer: "below" },
     colors: { border_focused: "muted" },
-    borders: { prompt: "rule", dialog: "rounded", sidebar: "none", tool: "none", toast: "rounded", user_message: "none", code: "none" },
+    borders: { prompt: "rule", dialog: "rounded", tool: "none", toast: "rounded", user_message: "none", code: "none" },
     splash: { art: "compact", align: "left", tagline: "every harness · one interface" },
     icons: {
       set: "unicode",
@@ -207,7 +205,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
   codex: {
     layout: { sidebar: "hide", surfaces: "panel", prompt_footer: "below" },
     colors: { border_focused: "muted" },
-    borders: { prompt: "single", dialog: "single", sidebar: "none", tool: "none", toast: "single", user_message: "none", code: "single" },
+    borders: { prompt: "single", dialog: "single", tool: "none", toast: "single", user_message: "none", code: "single" },
     splash: { art: "compact", align: "left", tagline: "every harness · one interface" },
     icons: {
       set: "unicode",
@@ -221,7 +219,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
   pi: {
     layout: { sidebar: "hide", surfaces: "flat", prompt_footer: "hidden" },
     colors: { border_focused: "accent" },
-    borders: { prompt: "rule", dialog: "single", sidebar: "none", tool: "none", toast: "single", user_message: "none", code: "none" },
+    borders: { prompt: "rule", dialog: "single", tool: "none", toast: "single", user_message: "none", code: "none" },
     splash: { show: false },
     spacing: { density: "compact", transcript_padding: 1, prompt_padding: 1 },
     icons: { set: "mi", spinner: "braille", user: "▸" },
@@ -231,7 +229,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
   gemini: {
     layout: { sidebar: "hide", surfaces: "panel", prompt_footer: "below" },
     colors: { border_focused: "accent", user_message: "accent" },
-    borders: { prompt: "rounded", dialog: "rounded", sidebar: "rounded", tool: "rounded", toast: "rounded", user_message: "rounded", code: "rounded" },
+    borders: { prompt: "rounded", dialog: "rounded", tool: "rounded", toast: "rounded", user_message: "rounded", code: "rounded" },
     splash: { art: "text", text: "mi", colors: ["blue", "cyan", "magenta"], gradient: "horizontal", align: "left" },
     icons: { set: "unicode", spinner: "braille", user: ">" },
     prompt: { prefix: "> ", separator: "·", status: ["location", "usage", "hints"] },
@@ -239,7 +237,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
   },
   fx: {
     layout: { sidebar: "hide", surfaces: "flat", prompt_footer: "hidden" },
-    borders: { prompt: "none", dialog: "single", sidebar: "none", tool: "none", toast: "none", user_message: "none", code: "none" },
+    borders: { prompt: "none", dialog: "single", tool: "none", toast: "none", user_message: "none", code: "none" },
     splash: { show: false },
     spacing: { density: "compact", transcript_padding: 1, prompt_padding: 0 },
     icons: { set: "ascii", spinner: "line", user: ">" },
@@ -451,7 +449,7 @@ export function starter(values: { theme?: string; mode?: string } = {}): string 
     "# Reference: https://getmi.dev/styling.html",
     "",
     "# Start from a preset, then override single options below.",
-    '#   opencode  OpenCode\'s panel & sidebar look (the defaults)',
+    '#   opencode  OpenCode\'s panel & status bar look (the defaults)',
     '#   claude    Claude Code: single-column, ─── ruled flat ❯ prompt, ● bullet tools',
     '#   codex     Codex CLI: single-column, thin single-box › prompt, • bullet tools',
     '#   pi        Pi: zero-splash compact ─── rule editor, pinned single-line status bar',

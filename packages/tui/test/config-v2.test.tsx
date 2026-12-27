@@ -50,15 +50,16 @@ test("validates unified plugins map, subagents boolean/map, mcp env, instruction
   expect(TuiKeybind.Definitions["effort.cycle"].default).toBe("ctrl+t")
 })
 
-test("validates the session inspector and session settings", () => {
+test("validates the session status bar and session settings", () => {
   const decode = Schema.decodeUnknownSync(Info)
 
-  for (const inspector of ["auto", "off", "left", "right", "top", "bottom"] as const) {
+  for (const inspector of ["auto", "off", "top", "bottom"] as const) {
     expect(decode({ sidebar: { inspector } })).toEqual({
       sidebar: { inspector },
     })
   }
   expect(() => decode({ sidebar: { inspector: "always" } })).toThrow()
+  expect(() => decode({ sidebar: { inspector: "left" } })).toThrow()
   expect(decode({ prompt: { imagePreview: true } })).toEqual({ prompt: { imagePreview: true } })
   expect(decode({ session: { imagePreview: true } })).toEqual({ session: { imagePreview: true } })
   expect(decode({ session: { tps: false } })).toEqual({ session: { tps: false } })
@@ -85,17 +86,17 @@ test("resolves nested config and keybind defaults", () => {
   expect(config.debug).toEqual({ turnTokens: true })
   expect(config.sidebar).toEqual({
     inspector: "auto",
-    placement: "left",
+    placement: "top",
     inspectorEnabled: true,
   })
   expect(config.session.newLocation).toBe("launch")
   expect(config.session.tps).toBe(true)
 })
 
-test("resolves automatic and explicit sidebar inspector placements from the terminal environment", () => {
+test("resolves automatic, explicit, and legacy sidebar inspector placements from the terminal environment", () => {
   expect(resolve({}, { terminalSuspend: true, environment: {} }).sidebar).toEqual({
     inspector: "auto",
-    placement: "left",
+    placement: "top",
     inspectorEnabled: true,
   })
   expect(resolve({}, { terminalSuspend: true, environment: { HERDR_ENV: "1" } }).sidebar).toEqual({
@@ -104,15 +105,15 @@ test("resolves automatic and explicit sidebar inspector placements from the term
     inspectorEnabled: false,
   })
   expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "term-1" } }).sidebar.placement).toBe("off")
-  expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "" } }).sidebar.placement).toBe("left")
+  expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "" } }).sidebar.placement).toBe("top")
   expect(resolve({}, { terminalSuspend: true, environment: { REX_SERVER: "1" } }).sidebar.placement).toBe("off")
   expect(resolve({}, { terminalSuspend: true, environment: { CMUX_WORKSPACE_ID: "ws-1" } }).sidebar.placement).toBe(
     "off",
   )
   expect(
     resolve({}, { terminalSuspend: true, environment: { TMUX: "/tmp/tmux-1000/default,1,0" } }).sidebar.placement,
-  ).toBe("left")
-  for (const placement of ["left", "right", "top", "bottom"] as const) {
+  ).toBe("top")
+  for (const placement of ["top", "bottom"] as const) {
     expect(
       resolve({ sidebar: { inspector: placement } }, { terminalSuspend: true, environment: { HERDR_ENV: "1" } })
         .sidebar,
@@ -129,9 +130,17 @@ test("resolves automatic and explicit sidebar inspector placements from the term
   })
   // Legacy config values normalize cleanly without crashing.
   expect(
+    resolve({ sidebar: { inspector: "left" as any } }, { terminalSuspend: true, environment: { HERDR_ENV: "1" } })
+      .sidebar.placement,
+  ).toBe("top")
+  expect(
+    resolve({ sidebar: { inspector: "right" as any } }, { terminalSuspend: true, environment: { HERDR_ENV: "1" } })
+      .sidebar.placement,
+  ).toBe("bottom")
+  expect(
     resolve({ sidebar: { inspector: "show" as any } }, { terminalSuspend: true, environment: { HERDR_ENV: "1" } })
       .sidebar.placement,
-  ).toBe("left")
+  ).toBe("top")
   expect(
     resolve({ sidebar: { inspector: "hide" as any } }, { terminalSuspend: true, environment: {} }).sidebar.placement,
   ).toBe("off")
@@ -141,10 +150,10 @@ test("shows the default theme in settings", () => {
   expect(settings.find((setting) => setting.path.join(".") === "theme.name")?.default).toBe("mi")
 })
 
-test("shows session inspector placement options in settings and omits tabs settings", () => {
+test("shows session status bar placement options in settings and omits tabs settings", () => {
   expect(settings.find((setting) => setting.path.join(".") === "sidebar.inspector")).toMatchObject({
     default: "auto",
-    values: ["auto", "off", "left", "right", "top", "bottom"],
+    values: ["auto", "off", "top", "bottom"],
   })
   expect(settings.find((setting) => setting.path.join(".") === "layout.sidebar")).toBeUndefined()
   expect(settings.filter((setting) => setting.category === "Tabs")).toEqual([])

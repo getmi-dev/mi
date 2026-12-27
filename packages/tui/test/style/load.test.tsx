@@ -141,15 +141,15 @@ describe("StyleLoader", () => {
       expect(loader.current.issues.length).toBe(1)
 
       // Make style valid with gemini + custom spacing, then break preset and [spacing] table type on reload.
-      writeFileSync(paths.file, `preset = "gemini"\n[spacing]\nsidebar_width = 36\n`)
+      writeFileSync(paths.file, `preset = "gemini"\n[spacing]\ntranscript_padding = 4\n`)
       loader.readStyle()
-      expect(loader.current.style.spacing.sidebar_width).toBe(36)
+      expect(loader.current.style.spacing.transcript_padding).toBe(4)
 
       writeFileSync(paths.file, `preset = "bogus"\nspacing = "not-a-table"\n`)
       loader.readStyle()
       expect(loader.current.style.preset).toBe("gemini")
       expect(loader.current.style.borders.prompt).toBe("rounded")
-      expect(loader.current.style.spacing.sidebar_width).toBe(36)
+      expect(loader.current.style.spacing.transcript_padding).toBe(4)
       expect(loader.current.issues.length).toBe(2)
     } finally {
       loader.close()
@@ -186,7 +186,7 @@ describe("StyleLoader", () => {
     mkdirSync(paths.presets, { recursive: true })
     writeFileSync(
       path.join(paths.presets, "studio.toml"),
-      `preset = "claude"\n[borders]\ndialog = "rounded"\n[spacing]\nsidebar_width = 32\n`,
+      `preset = "claude"\n[borders]\ndialog = "rounded"\n[spacing]\ntranscript_padding = 4\n`,
     )
     writeFileSync(paths.file, `preset = "studio"\n[borders]\nprompt = "double"\n`)
     const loader = new StyleLoader(paths, 10)
@@ -199,16 +199,16 @@ describe("StyleLoader", () => {
       expect(latest.style.prompt.prefix).toBe("❯ ")
       expect(latest.style.borders.prompt).toBe("double")
       expect(latest.style.borders.dialog).toBe("rounded")
-      expect(latest.style.spacing.sidebar_width).toBe(32)
+      expect(latest.style.spacing.transcript_padding).toBe(4)
 
       loader.watch()
 
       // Live edit to the preset file applies immediately while keeping style.toml overrides.
       writeFileSync(
         path.join(paths.presets, "studio.toml"),
-        `preset = "claude"\n[borders]\ndialog = "heavy"\n[spacing]\nsidebar_width = 36\n`,
+        `preset = "claude"\n[borders]\ndialog = "heavy"\n[spacing]\ntranscript_padding = 6\n`,
       )
-      await until(() => latest.style.borders.dialog === "heavy" && latest.style.spacing.sidebar_width === 36)
+      await until(() => latest.style.borders.dialog === "heavy" && latest.style.spacing.transcript_padding === 6)
       expect(latest.style.borders.prompt).toBe("double")
       expect(latest.presetIssues).toEqual([])
 
@@ -287,10 +287,10 @@ describe("StyleProvider", () => {
       writeFileSync(
         paths.file,
         readFileSync(paths.file, "utf8")
-          .replace("# sidebar_width = 28", "sidebar_width = 30")
+          .replace("# transcript_padding = 2", "transcript_padding = 4")
           .replace('# border = ""', 'border = "red"'),
       )
-      await until(() => style.style.spacing.sidebar_width === 30)
+      await until(() => style.style.spacing.transcript_padding === 4)
       expect(theme.border.base.equals(RGBA.fromHex("#f7768e"))).toBeTrue()
 
       // Omarchy switches theme while running.
@@ -311,7 +311,7 @@ describe("StyleProvider", () => {
     }
   })
 
-  test("DialogConfig reads/writes theme mode via style.toml, defaults Animations on, Session inspector auto, and Thinking hide", async () => {
+  test("DialogConfig reads/writes theme mode via style.toml, defaults Animations on, Session status bar auto, and Thinking hide", async () => {
     await using temporary = await tmpdir()
     const paths = setup(temporary.path)
     mkdirSync(path.dirname(paths.file), { recursive: true })
@@ -359,7 +359,7 @@ describe("StyleProvider", () => {
       const initial = app.captureCharFrame()
       expect(initial).toContain("gruvbox")
       expect(initial).toMatch(/Animations\s+‹?\s*on/)
-      expect(initial).toMatch(/Session inspector\s+‹?\s*auto/)
+      expect(initial).toMatch(/Session status bar\s+‹?\s*auto/)
 
       // Pressing right on Color mode cycles light -> auto (internal "system") and writes mode = "auto" to style.toml.
       app.mockInput.pressArrow("right")
@@ -372,11 +372,11 @@ describe("StyleProvider", () => {
       await until(() => settings.animations === false)
       await app.waitForFrame((frame) => /Animations\s+‹?\s*off/.test(frame))
 
-      // Moving down to Session inspector cycles auto -> off in config.json.
+      // Moving down to Session status bar cycles auto -> off in config.json.
       app.mockInput.pressArrow("down")
       app.mockInput.pressArrow("right")
       await until(() => settings.sidebar?.inspector === "off")
-      await app.waitForFrame((frame) => /Session inspector\s+‹?\s*off/.test(frame))
+      await app.waitForFrame((frame) => /Session status bar\s+‹?\s*off/.test(frame))
 
       // Filter to Thinking and verify its default in config.json is "hide".
       await app.mockInput.typeText("Thinking")
@@ -643,8 +643,8 @@ describe("StyleProvider", () => {
 
       // Destroying the first window keeps the shared loader alive for the second.
       app1.renderer.destroy()
-      writeFileSync(paths.file, `[spacing]\nsidebar_width = 35\n`)
-      await until(() => second.style.spacing.sidebar_width === 35)
+      writeFileSync(paths.file, `[spacing]\ntranscript_padding = 5\n`)
+      await until(() => second.style.spacing.transcript_padding === 5)
 
       // Destroying the last window closes the shared loader; a subsequent window gets a fresh one.
       const shared = second.loader

@@ -60,7 +60,7 @@ export const Definitions = {
   "theme.switch": keybind("none", "List available themes"),
   "theme.switch_mode": keybind("none", "Switch between light and dark theme mode"),
   "theme.mode.lock": keybind("none", "Lock or unlock theme mode"),
-  "sidebar.toggle": keybind("<leader>b", "Toggle session inspector"),
+  "sidebar.toggle": keybind("<leader>b", "Toggle session status bar"),
   "pane.focus.left": keybind("<leader>left", "Focus session pane"),
   "pane.focus.right": keybind("<leader>right", "Focus right pane"),
   "session.toggle.scrollbar": keybind("none", "Toggle session scrollbar"),

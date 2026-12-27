@@ -168,7 +168,6 @@ const WINDOW_IDLE_MS = 2_000
 
 export function Session(props: {
   scrollRef?: (scroll: ScrollBoxRenderable | undefined) => void
-  sidebarWidth: number
   promptMuted?: boolean
   width?: number
 }) {
@@ -308,9 +307,7 @@ export function Session(props: {
   const transcriptPadding = createMemo(() =>
     Math.min(dimensions().width < 44 ? 1 : 8, style.spacing.transcript_padding),
   )
-  const contentWidth = createMemo(
-    () => (props.width ?? dimensions().width - props.sidebarWidth) - 2 * transcriptPadding(),
-  )
+  const contentWidth = createMemo(() => (props.width ?? dimensions().width) - 2 * transcriptPadding())
   // Mi: shared 30s clock active only while relative message timestamps are enabled.
   const [now, setNow] = createSignal(Date.now())
   createEffect(() => {
@@ -377,7 +374,7 @@ export function Session(props: {
 
   createEffect(
     on(
-      () => [dimensions().width, dimensions().height, props.sidebarWidth] as const,
+      () => [dimensions().width, dimensions().height] as const,
       (_, previous) => {
         if (!previous) return
         clearMessageNavigation()

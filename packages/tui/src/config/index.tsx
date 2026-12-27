@@ -21,10 +21,10 @@ export const Plugin = Schema.Union([
   Schema.Record(Schema.String, Schema.Any),
 ])
 
-export type InspectorPlacement = "off" | "left" | "right" | "top" | "bottom"
+export type InspectorPlacement = "off" | "top" | "bottom"
 export type InspectorSetting = "auto" | InspectorPlacement
 
-export const InspectorSchema = Schema.Literals(["auto", "off", "left", "right", "top", "bottom"])
+export const InspectorSchema = Schema.Literals(["auto", "off", "top", "bottom"])
 
 
 export const Info = Schema.Struct({
@@ -138,10 +138,10 @@ export const Info = Schema.Struct({
     Schema.Struct({
       inspector: Schema.optional(InspectorSchema).annotate({
         description:
-          "Where to show the session inspector (context, limits, todos, subagents, files): auto (left outside Herdr/Rex/cmux, off inside), off, left, right, top, or bottom",
+          "Where to show the one-line session status bar (context, limits, todos, subagents, files): auto (top outside Herdr/Rex/cmux, off inside), off, top, or bottom",
       }),
     }),
-  ).annotate({ description: "Session inspector settings" }),
+  ).annotate({ description: "Session status bar settings" }),
   session: Schema.optional(
     Schema.Struct({
       scrollbar: Schema.optional(Schema.Boolean).annotate({ description: "Show the session transcript scrollbar" }),
@@ -301,16 +301,10 @@ export type Resolved = Omit<Info, "keybinds" | "leader" | "mouse" | "sidebar" | 
 }
 
 function normalizeInspector(value: unknown): InspectorSetting {
-  if (value === "show") return "left"
+  if (value === "show" || value === "left") return "top"
+  if (value === "right") return "bottom"
   if (value === "hide") return "off"
-  if (
-    value === "auto" ||
-    value === "off" ||
-    value === "left" ||
-    value === "right" ||
-    value === "top" ||
-    value === "bottom"
-  ) {
+  if (value === "auto" || value === "off" || value === "top" || value === "bottom") {
     return value
   }
   return "auto"
@@ -323,7 +317,7 @@ export function resolve(
   const environment = options.environment ?? process.env
   const inWorkspaceMux = isAgentWorkspaceMultiplexer(environment)
   const inspector = normalizeInspector(input.sidebar?.inspector)
-  const placement: InspectorPlacement = inspector === "auto" ? (inWorkspaceMux ? "off" : "left") : inspector
+  const placement: InspectorPlacement = inspector === "auto" ? (inWorkspaceMux ? "off" : "top") : inspector
   const keybinds: TuiKeybind.KeybindOverrides = { ...input.keybinds }
   if (!options.terminalSuspend) {
     keybinds["terminal.suspend"] = "none"
@@ -344,7 +338,7 @@ export function resolve(
     mouse: input.mouse ?? true,
     sidebar: {
       inspector,
-      // Auto-hide the session inspector inside workspace-managed agent multiplexers (Herdr, Rex, cmux).
+      // Auto-hide the session status bar inside workspace-managed agent multiplexers (Herdr, Rex, cmux).
       placement,
       inspectorEnabled: placement !== "off",
     },
