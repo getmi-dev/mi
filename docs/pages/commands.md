@@ -14,17 +14,14 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | Command | Aliases | Does |
 |---|---|---|
 | `/sessions` | `/resume`, `/continue` | Session list, including harness sessions to import (<kbd>ctrl+a</kbd>: all projects) |
-| `/new` | | Start a new session, keeping mode and model |
-| `/clear` | | Start a fresh session, keeping mode and model (same as `/new`) |
+| `/new` | `/clear` | Start a new session, keeping mode and model |
 | `/rename [title]` | | Rename the session |
 | `/fork` | | Fork from a chosen message |
 | `/undo` | `/rewind` | Undo the last prompt: restores files and puts the prompt back in the composer |
 | `/redo` | | Cancel the undo |
 | `/compact` | | Compact the conversation through the harness |
 | `/find` | `/search` | Incremental search across the transcript (<kbd>leader</kbd> <kbd>f</kbd> / <kbd>super+f</kbd>) |
-| `/timeline` | | Filter user messages with live preview; jump, revert, copy, or fork |
 | `/copy` | | Copy the last reply |
-| `/export` | `/share` | Export as Markdown or JSON to clipboard or file |
 | `/worktrees` | `/worktree` | Switch, create, move sessions across, or clean up Git worktrees ([Git & worktrees](git-worktrees.md#worktrees)) |
 | `/cd <dir>` | `/cwd` | Change working directory (`~` and relative paths work) |
 
@@ -39,8 +36,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/mode` | `/permissions`, `/approvals` | Pick permission mode (`ask`, `accept-edits`, `full-access`) |
 | `/harnesses` | `/login`, `/connect` | Check harness installation, account, plan, and models |
 | `/usage` | | Plan usage limits and per-model breakdown |
-| `/status` | | Active harness, model, mode, and directory |
-| `/context` | | Context usage and cost reported by the harness |
+| `/status` | | Active harness, model, mode, directory, context usage, and cost |
 
 ## Prompt
 
@@ -58,23 +54,22 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/plugins` | `/trust` | View loaded [plugins & custom tools](plugins.md) and manage hash-pinned project trust |
 | `/instructions` | | Inspect and sync global `AGENTS.md` (and sidecars) across installed harnesses (like [`mi instructions`](cli.md#mi-instructions)) |
 | `/help` | | Quick reference of shortcuts, prompt prefixes, and docs |
-| `/debug` | | Debug info |
 | `/reload` | | Restart this window on the same session |
 | `/restart` | | Restart the shared host when no session is working |
 | `/exit` | `/quit`, `/q` | Quit (typing `exit`, `quit`, or `:q` also quits) |
 
-Additional actions (`prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`, `session.verbosity.cycle`) are available in the command palette (<kbd>ctrl+p</kbd>).
+Additional actions (`app.debug_info`, `session.copy`, `session.verbosity.cycle`) are available in the command palette (<kbd>ctrl+p</kbd>).
 
 ## Harness commands
 
 The active harness's slash commands and skills appear alongside Mi's in `/` autocomplete with color-coded source labels (`mi`, `plugin`, active harness, `mcp`, and skill origins) and go to the harness unchanged:
 
 - Harness commands that duplicate Mi's own control-plane actions (`/compact`, `/model`, `/effort`, `/clear`…) are hidden so Mi stays in sync.
-- `/plan`, `/status`, and `/context` are fallbacks—hidden whenever the harness provides its own command of that name.
+- `/plan` and `/status` are fallbacks—hidden whenever the harness provides its own command of that name.
 
 ## Renaming commands
 
-Common CLI aliases (`/model`, `/resume`, `/config`, `/theme`, `/rewind`, `/worktree`, `/permissions`, `/login`, `/cwd`, `/search`, `/quit`) work out of the box.
+Common CLI aliases (`/clear`, `/model`, `/resume`, `/config`, `/theme`, `/rewind`, `/worktree`, `/permissions`, `/login`, `/cwd`, `/search`, `/quit`) work out of the box.
 
 `commands` in `config.json` renames, aliases, or hides individual commands (prefix with `harness:` to target one harness):
 
@@ -83,7 +78,7 @@ Common CLI aliases (`/model`, `/resume`, `/config`, `/theme`, `/rewind`, `/workt
   "commands": {
     "compact": "squash",
     "cd": { "aliases": ["chdir"] },
-    "timeline": false,
+    "status": false,
     "claude:code-review": "cr"
   }
 }

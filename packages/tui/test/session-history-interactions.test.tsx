@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import { ScrollBoxRenderable, type Renderable } from "@opentui/core"
 import { TestRecorder } from "@opentui/core/testing"
 import type { SessionMessageInfo } from "@opencode/client"
-import { mkdir } from "node:fs/promises"
 import { createAppFixture } from "./fixture/app"
 import { tmpdir } from "./fixture/fixture"
 import { directory, json } from "./fixture/tui-client"
@@ -73,11 +72,6 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
           Number(message.id.split("_")[1]) < 30 ||
           Number(message.id.split("_")[1]) > 40,
       )
-    await mkdir(state.path, { recursive: true })
-    await Bun.write(
-      `${state.path}/session.json`,
-      JSON.stringify({ pinned: [session.id, other.id] }),
-    )
     const release = Promise.withResolvers<void>()
     const requested = Promise.withResolvers<void>()
     const reconnected = Promise.withResolvers<void>()
@@ -85,6 +79,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
     const pages: number[] = []
     let initial = 0
     let failed = false
+    let selectSeq = 0
     await using app = await createAppFixture({
       width,
       reconnectDelay: 10,
@@ -95,7 +90,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
         animations: false,
         session: { verbosity: "medium" },
         sidebar: { inspector: "off" },
-        keybinds: { "session.quick_switch.1": "ctrl+1", "session.quick_switch.2": "ctrl+2" },
+        keybinds: { "session.new": "ctrl+2" },
       },
       fetch: async (url) => {
         if (url.pathname === "/api/session") return json({ data: [session, other], cursor: {} })
@@ -159,6 +154,14 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
           delta: "\nSTREAM ONE\nSTREAM TWO\nSTREAM THREE\nSTREAM FOUR",
         },
       })
+    const selectSession = (sessionID: string) =>
+      app.events.emit({
+        id: `evt_select_${selectSeq++}`,
+        created: 1000,
+        location: { directory },
+        type: "tui.session.select",
+        data: { sessionID },
+      })
     try {
       await app.ready
       await waitForHighlightedFrame(app, (frame) => frame.includes("History answer 59"))
@@ -210,7 +213,7 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
         expect(anchor()).toEqual(before)
       }
       if (mode === "tab") {
-        app.mockInput.pressKey("2", { ctrl: true })
+        selectSession(other.id)
         await waitForHighlightedFrame(app, (frame) => frame.includes("OTHER SESSION MARKER"), { maxPasses: 100 })
       }
       if (mode === "end" || mode === "streaming-bottom") {
@@ -251,11 +254,16 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
         }
       }
       if (mode === "tab" || mode === "tab-publish") {
-        await waitForHighlightedFrame(app, (frame) => frame.includes("OTHER SESSION MARKER"), { maxPasses: 100 })
-        await app.waitForVisualIdle({ quietFrames: 3 })
-        expect(app.captureCharFrame()).toContain("OTHER SESSION MARKER")
+        if (mode === "tab") {
+          await waitForHighlightedFrame(app, (frame) => frame.includes("OTHER SESSION MARKER"), { maxPasses: 100 })
+          await app.waitForVisualIdle({ quietFrames: 3 })
+          expect(app.captureCharFrame()).toContain("OTHER SESSION MARKER")
+        } else {
+          await waitForHighlightedFrame(app, (frame) => !frame.includes("History prompt"), { maxPasses: 100 })
+          await app.waitForVisualIdle({ quietFrames: 3 })
+        }
         expect(app.captureCharFrame()).not.toContain("History prompt")
-        app.mockInput.pressKey("1", { ctrl: true })
+        selectSession(session.id)
         await waitForHighlightedFrame(app, (frame) => frame.includes(before!.text), { maxPasses: 100 })
       }
       if (mode === "home" || mode === "home-publish") {

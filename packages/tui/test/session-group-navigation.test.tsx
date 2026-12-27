@@ -7,7 +7,6 @@ import type { SessionMessageInfo } from "@opencode/client"
 import { createEventStream, createFetch, directory, json } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"
 import { waitForHighlightedFrame } from "./fixture/frame"
-import { mkdir } from "node:fs/promises"
 
 test.each([
   [48, 30],
@@ -29,8 +28,6 @@ test.each([
       time: { created: 0, updated: 0 },
     }
     const other = { ...session, id: "ses_other", title: "Other session" }
-    await mkdir(state.path, { recursive: true })
-    await Bun.write(`${state.path}/session.json`, JSON.stringify({ pinned: [session.id, other.id] }))
     const messages: SessionMessageInfo[] = [
       { type: "user", id: "msg_user", text: "User prompt", time: { created: 0 } },
       {
@@ -61,6 +58,16 @@ test.each([
         ],
       },
     ]
+    const events = createEventStream()
+    let selectSeq = 0
+    const selectSession = (sessionID: string) =>
+      events.emit({
+        id: `evt_select_${selectSeq++}`,
+        created: 1000,
+        location: { directory },
+        type: "tui.session.select",
+        data: { sessionID },
+      })
     const calls = createFetch((url) => {
       if (url.pathname === "/api/session") return json({ data: [session, other], cursor: {} })
       if (url.pathname === `/api/session/${other.id}`) return json({ data: other })
@@ -79,7 +86,7 @@ test.each([
         url.pathname === `/api/session/${session.id}/permission`
       )
         return json({ data: [] })
-    }, createEventStream())
+    }, events)
     const server = Bun.serve({ port: 0, idleTimeout: 0, fetch: (request) => calls.fetch(request) })
     const { run } = await import("../src/app")
     const ready = Promise.withResolvers<void>()
@@ -95,8 +102,6 @@ test.each([
             keybinds: {
               "session.messages_last_user": "ctrl+shift+u",
               "session.message.next": "ctrl+shift+n",
-              "session.quick_switch.1": "ctrl+1",
-              "session.quick_switch.2": "ctrl+2",
             },
           }),
           update: async () => ({}),
@@ -132,9 +137,9 @@ test.each([
           .split("\n")
           .findIndex((line) => line.includes("Thought:")) - initial.viewport.y
       if (lines > 0) expect(summaryOffset).toBe(0)
-      setup.mockInput.pressKey("2", { ctrl: true })
+      selectSession(other.id)
       await waitForHighlightedFrame(setup, (frame) => frame.includes("Other session content"))
-      setup.mockInput.pressKey("1", { ctrl: true })
+      selectSession(session.id)
       await waitForHighlightedFrame(setup, (frame) => {
         const viewport = find(setup.renderer.root)
         return (
@@ -184,9 +189,9 @@ test.each([
         .findIndex((line) => line.includes("Second title"))
       expect(titleLine - scroll.viewport.y).toBe(1)
       expect(scroll.scrollTop).toBeGreaterThan(0)
-      setup.mockInput.pressKey("2", { ctrl: true })
+      selectSession(other.id)
       await waitForHighlightedFrame(setup, (frame) => frame.includes("Other session content"))
-      setup.mockInput.pressKey("1", { ctrl: true })
+      selectSession(session.id)
       await waitForHighlightedFrame(setup, (frame) => {
         const viewport = find(setup.renderer.root)
         return (
@@ -221,9 +226,9 @@ test.each([
           .split("\n")
           .findIndex((line) => line.includes("First thought body")) - reading.viewport.y
       expect(bodyOffset).toBe(0)
-      setup.mockInput.pressKey("2", { ctrl: true })
+      selectSession(other.id)
       await waitForHighlightedFrame(setup, (frame) => frame.includes("Other session content"))
-      setup.mockInput.pressKey("1", { ctrl: true })
+      selectSession(session.id)
       await waitForHighlightedFrame(setup, (frame) => {
         const viewport = find(setup.renderer.root)
         return (

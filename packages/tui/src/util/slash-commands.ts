@@ -1,7 +1,7 @@
 // Mi: the slash commands the prompt offers. Mi is a control plane: its own commands run each harness's feature
 // through the harness's API (compact, model, effort, mode…) so Mi's state stays in sync, and a harness command
-// that does the same thing is hidden. Every other harness command passes through untouched. A few read-only views
-// (`/context`, `/status`) and the plan switch are fallbacks: hidden when the harness has a command of that name.
+// that does the same thing is hidden. Every other harness command passes through untouched. `/status`
+// and the plan switch (`/plan`) are fallbacks: hidden when the harness has a command of that name.
 // Mi commands carry built-in aliases (`/model`, `/resume`, `/config`, `/theme`, `/rewind`, `/worktree`…), and
 // `commands` in config.json renames, aliases, or hides any command.
 
@@ -64,7 +64,6 @@ export type SlashEntry<Command extends MiSlashCommand = MiSlashCommand> =
 const COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "session.list": ["resume", "continue", "sessions", "session", "switch", "chat"],
   "session.new": ["new", "clear", "reset"],
-  "session.clear": ["new", "clear", "reset"],
   "model.list": ["model", "models"],
   "effort.list": ["effort", "thinking", "reasoning", "variant", "variants"],
   "mode.switch": ["permissions", "permission", "approvals", "yolo", "auto", "allow-all", "always-approve"],
@@ -79,14 +78,13 @@ const COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "session.compact": ["compact", "compress", "summarize"],
   "session.undo": ["undo", "rewind", "checkpoint", "rollback"],
   "messages.copy": ["copy"],
-  "session.export": ["export"],
   "session.cd": ["cd", "cwd"],
   "prompt.skills": ["skills", "skill"],
   "worktrees.open": ["worktree", "worktrees"],
 }
 
 /** Mi's fallbacks: offered only while the harness has no command of the same name. */
-const FALLBACKS = new Set(["session.context", "status.show", "mode.plan"])
+const FALLBACKS = new Set(["status.show", "mode.plan"])
 
 export interface SlashInput<Command extends MiSlashCommand> {
   readonly commands: ReadonlyArray<Command>
