@@ -105,11 +105,7 @@ export const READ_ONLY_INSPECTION_SHELL_RULES: Ruleset = [
 
 /** Host-level mutating actions always denied in plan mode and read-only sandboxes, even in full-access. */
 export const PLAN_MUTATION_PERMISSIONS: Ruleset = [
-  { action: "git.commit", resource: "*", effect: "deny" },
-  { action: "git.push", resource: "*", effect: "deny" },
   { action: "git.worktree", resource: "*", effect: "deny" },
-  { action: "pr.create", resource: "*", effect: "deny" },
-  { action: "pr.comment", resource: "*", effect: "deny" },
   { action: "sudo", resource: "*", effect: "deny" },
 ]
 

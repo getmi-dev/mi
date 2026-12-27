@@ -23,7 +23,7 @@ File edits and permission prompts render inline with syntax highlighting in spli
 
 Mi auto-detects your terminal's best graphics protocol (**Kitty**, **Sixel**, or **Unicode blocks**) to render images inline and in a fullscreen viewer. Videos and other local files open in your OS default application when clicked.
 
-- **Inline previews:** Attached images, tool screenshots, and linked local images in replies render inline (toggle with `session.imagePreview` and `prompt.imagePreview` in [`config.json`](configuration.md#sidebar-session-view)).
+- **Inline previews:** Attached images, tool screenshots, and linked local images in replies render inline (toggle with `session.imagePreview` and `prompt.imagePreview` in [`config.json`](configuration.md#session-inspector-view)).
 - **Fullscreen viewer:** Click any inline thumbnail or local image link, or press <kbd>leader</kbd> <kbd>i</kbd> to browse all session images in a gallery with a bottom filmstrip.
 - **On-the-fly conversion:** Pasting `AVIF`, `BMP`, `HEIC`, `HEIF`, `ICO`, `JXL`, or `TIFF` paths converts them automatically to PNG or JPEG—see [Links and pasted images](sessions.md#links-and-pasted-images).
 

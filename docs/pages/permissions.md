@@ -28,8 +28,7 @@ Global rules go in `~/.config/mi/config.json`, mapping each action to an effect 
     "shell": {
       "rm *": "deny",
       "git push*": "ask"
-    },
-    "git.push": "ask"
+    }
   }
 }
 ```
@@ -164,7 +163,6 @@ Never push, deploy, or run risky skills without asking:
 
 ```json
 {
-  "git.push": "ask",
   "skill": {
     "deploy-prod": "ask"
   },

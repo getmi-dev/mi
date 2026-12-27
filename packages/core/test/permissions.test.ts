@@ -264,7 +264,7 @@ describe("config", () => {
         "rm *": "deny",
         "git push*": "ask",
       },
-      "git.push": "ask",
+      "git.worktree": "ask",
     })
     expect(parsed).toEqual({
       rules: [
@@ -274,7 +274,7 @@ describe("config", () => {
         rule("read", "*.env.example", "allow"),
         rule("shell", "rm *", "deny"),
         rule("shell", "git push*", "ask"),
-        rule("git.push", "*", "ask"),
+        rule("git.worktree", "*", "ask"),
       ],
       invalid: 0,
     })
@@ -314,10 +314,10 @@ describe("config", () => {
         "*.secret": "nope",
         "*.key": { nested: "deny" },
       },
-      "git.push": "ask",
+      "git.worktree": "ask",
     })
     expect(parsed).toEqual({
-      rules: [rule("read", "*.env", "deny"), rule("git.push", "*", "ask")],
+      rules: [rule("read", "*.env", "deny"), rule("git.worktree", "*", "ask")],
       invalid: 9,
     })
     expect(parseRules("nope")).toEqual({ rules: [], invalid: 1 })
@@ -343,7 +343,7 @@ describe("config", () => {
         "rm *": "deny",
         "git push*": "ask",
       },
-      "git.push": "ask",
+      "git.worktree": "ask",
     })
     const project = parseRules({
       read: { "secrets/*": "deny" },
@@ -365,7 +365,7 @@ describe("config", () => {
     expect(evaluate(policy, "read", ".env.example").effect).toBe("allow")
     expect(evaluate(policy, "shell", "rm -rf /").effect).toBe("deny")
     expect(evaluate(policy, "shell", "git push origin").effect).toBe("ask")
-    expect(evaluate(policy, "git.push", "main").effect).toBe("ask")
+    expect(evaluate(policy, "git.worktree", "mi/feat").effect).toBe("ask")
     // Project rules tighten or refine non-denied actions, but never weaken user deny rules.
     expect(evaluate(policy, "read", "secrets/token.txt").effect).toBe("deny")
     expect(evaluate(policy, "webfetch", "https://example.com").effect).toBe("ask")
