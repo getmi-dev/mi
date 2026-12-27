@@ -15,7 +15,7 @@ import { LocationProvider } from "../../../src/context/location"
 import { PermissionProvider } from "../../../src/context/permission"
 import { RouteProvider } from "../../../src/context/route"
 import { TuiAppProvider } from "../../../src/context/runtime"
-import { SessionTabsProvider } from "../../../src/context/session-tabs"
+import { SessionStateProvider } from "../../../src/context/session-state"
 import { StorageProvider, useStorage } from "../../../src/context/storage"
 import { ThemeProvider, useTheme } from "../../../src/context/theme"
 import { DialogProvider, useDialog } from "../../../src/ui/dialog"
@@ -77,7 +77,6 @@ async function renderSessionList(
             <ArgsProvider>
               <ConfigProvider
                 config={createTuiResolvedConfig({
-                  tabs: { mode: "off" },
                   animations: false,
                 })}
               >
@@ -92,7 +91,7 @@ async function renderSessionList(
                         <PermissionProvider>
                           <DataProvider directory={directory}>
                             <LocationProvider>
-                              <SessionTabsProvider>
+                              <SessionStateProvider>
                                 <ThemeProvider mode="dark" source={emptyThemeSource}>
                                   <LocalProvider>
                                     <DialogProvider>
@@ -100,7 +99,7 @@ async function renderSessionList(
                                     </DialogProvider>
                                   </LocalProvider>
                                 </ThemeProvider>
-                              </SessionTabsProvider>
+                              </SessionStateProvider>
                             </LocationProvider>
                           </DataProvider>
                         </PermissionProvider>

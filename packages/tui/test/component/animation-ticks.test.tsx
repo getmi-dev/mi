@@ -8,7 +8,6 @@ import { FadeInText } from "../../src/component/fade-in-text"
 import { OneCellSpinner } from "../../src/component/one-cell-spinner"
 import { ShimmerText } from "../../src/component/shimmer-text"
 import { Spinner, SPINNER_FRAMES } from "../../src/component/spinner"
-import "../../src/component/title-shimmer"
 import { ConfigProvider } from "../../src/config"
 import { ThemeProvider } from "../../src/context/theme"
 import { createAnimatable, tween } from "../../src/ui/animation"
@@ -89,13 +88,6 @@ const rows: [string, () => JSX.Element, number, number, number][] = [
     0,
   ],
   ["a shimmer spinner: 60 fps text, 12.5 fps glyph", () => <Spinner shimmer={SHIMMER}>work</Spinner>, 180, 2, 12],
-  [
-    "a pending title shimmer at 60 fps",
-    () => <title_shimmer content="Untitled" rename={{ title: "Untitled", pending: true }} />,
-    180,
-    1,
-    0,
-  ],
 ]
 
 for (const [name, view, frames, open, hidden] of rows) {
@@ -149,26 +141,6 @@ test("a one-cell spinner keeps up with the clock across a late frame", async () 
   const steady = await cells(false)
   expect(new Set(steady).size).toBeGreaterThan(1)
   expect(await cells(true)).toEqual(steady)
-})
-
-test("a title shimmer stops ticking once its rename settles", async () => {
-  using tickers = countTickers()
-  const [title, setTitle] = createSignal("Untitled session")
-  const [pending, setPending] = createSignal(true)
-  await using app = await mount(() => (
-    <title_shimmer content={title()} rename={{ title: title(), pending: pending() }} />
-  ))
-  await app.run(500)
-  expect(tickers()).toBe(1)
-  setTitle("Generated title")
-  setPending(false)
-  await app.run(2000)
-  expect([await app.run(1000), tickers(), app.clock.pendingTimerCount, app.captureCharFrame().trim()]).toEqual([
-    0,
-    0,
-    0,
-    "Generated title",
-  ])
 })
 
 function TwoTweens() {

@@ -122,7 +122,7 @@ import { useArgs } from "../../context/args"
 import { withTimestampedFallback } from "@opencode/util/session-title-fallback"
 import { SessionTurn } from "@opencode/util/session-turn"
 import { TextBoundary } from "@opencode/util/text-boundary"
-import { useSessionTabs, type ScrollAnchor } from "../../context/session-tabs"
+import { useSessionState, type ScrollAnchor } from "../../context/session-state"
 import { createSingleFlight } from "../../util/single-flight"
 import { SessionLocationMissing } from "./location-missing"
 import { isRecord } from "../../util/record"
@@ -168,7 +168,7 @@ const WINDOW_IDLE_MS = 2_000
 
 export function Session(props: {
   scrollRef?: (scroll: ScrollBoxRenderable | undefined) => void
-  verticalTabsWidth: number
+  sidebarWidth: number
   promptMuted?: boolean
   width?: number
 }) {
@@ -299,7 +299,7 @@ export function Session(props: {
   const verbosity = createMemo(() => config.session?.verbosity ?? defaultVerbosity)
   // High opens exploration and instruction summaries by default; everything else starts collapsed.
   const groupExpanded = (groupID: string, kind: GroupKind) =>
-    sessionTabs.groupExpanded(sessionID, groupID) ??
+    sessionState.groupExpanded(sessionID, groupID) ??
     (verbosity() === "high" && (kind === "exploration" || kind === "instructions"))
   const groupedKind = (kind: GroupKind) =>
     kind === "reasoning" ? thinkingMode() === "hide" : kind === "exploration" ? groupExploration() : true
@@ -309,7 +309,7 @@ export function Session(props: {
     Math.min(dimensions().width < 44 ? 1 : 8, style.spacing.transcript_padding),
   )
   const contentWidth = createMemo(
-    () => (props.width ?? dimensions().width - props.verticalTabsWidth) - 2 * transcriptPadding(),
+    () => (props.width ?? dimensions().width - props.sidebarWidth) - 2 * transcriptPadding(),
   )
   // Mi: shared 30s clock active only while relative message timestamps are enabled.
   const [now, setNow] = createSignal(Date.now())
@@ -358,7 +358,7 @@ export function Session(props: {
   const [navigationSlack, setNavigationSlack] = createSignal(0)
   const [firstJump, setFirstJump] = createSignal<() => void>()
   const [synced, setSynced] = createSignal(false)
-  const sessionTabs = useSessionTabs()
+  const sessionState = useSessionState()
   const [awayFromBottom, setAwayFromBottom] = createSignal(false)
   const [latestHovered, setLatestHovered] = createSignal(false)
   let ensureAllRowsPending: (() => void)[] | undefined
@@ -377,7 +377,7 @@ export function Session(props: {
 
   createEffect(
     on(
-      () => [dimensions().width, dimensions().height, props.verticalTabsWidth] as const,
+      () => [dimensions().width, dimensions().height, props.sidebarWidth] as const,
       (_, previous) => {
         if (!previous) return
         clearMessageNavigation()
@@ -412,7 +412,7 @@ export function Session(props: {
           variant: "error",
           duration: 5000,
         })
-        sessionTabs.enabled() ? sessionTabs.close(sessionID) : navigate({ type: "home" })
+        navigate({ type: "home" })
         return
       }
       setSynced(true)
@@ -423,7 +423,7 @@ export function Session(props: {
         variant: "error",
         duration: 5000,
       })
-      sessionTabs.enabled() ? sessionTabs.close(sessionID) : navigate({ type: "home" })
+      navigate({ type: "home" })
     })
   })
 
@@ -662,7 +662,7 @@ export function Session(props: {
     // last scroll-event anchor once those children have gone away.
     if (unmounting && !mounted.length) return
     if (!isAwayFromBottom()) {
-      sessionTabs.setScrollAnchor(sessionID, undefined)
+      sessionState.setScrollAnchor(sessionID, undefined)
       return
     }
     let first: ScrollAnchor | undefined
@@ -681,11 +681,11 @@ export function Session(props: {
       if (item.screenY <= inset && (!anchor || item.screenY > anchor.screenY)) anchor = item
     }
     anchor ??= first
-    if (anchor) sessionTabs.setScrollAnchor(sessionID, anchor)
-    else sessionTabs.setScrollAnchor(sessionID, undefined)
+    if (anchor) sessionState.setScrollAnchor(sessionID, anchor)
+    else sessionState.setScrollAnchor(sessionID, undefined)
   }
   function restoreScrollPosition() {
-    const anchor = sessionTabs.scrollAnchor(sessionID)
+    const anchor = sessionState.scrollAnchor(sessionID)
     const index = anchor ? rows.findIndex((row) => containsAnchor(row, anchor.target)) : -1
     if (!anchor || index === -1) {
       scroll.scrollTo(scroll.scrollHeight)
@@ -708,7 +708,7 @@ export function Session(props: {
         const boundary = anchors.get(anchor.target)
         if (!boundary) {
           restoringScroll = false
-          sessionTabs.setScrollAnchor(sessionID, undefined)
+          sessionState.setScrollAnchor(sessionID, undefined)
           scroll.stickyScroll = true
           scroll.scrollTo(scroll.scrollHeight)
           setAwayFromBottom(false)
@@ -1039,7 +1039,7 @@ export function Session(props: {
     if (awayTimer) clearTimeout(awayTimer)
     awayTimer = undefined
     setAwayFromBottom(false)
-    sessionTabs.setScrollAnchor(route.sessionID, undefined)
+    sessionState.setScrollAnchor(route.sessionID, undefined)
     setHiddenRows(undefined)
     setVisibleRowsEnd(undefined)
     if (scrollBottomTimer) clearTimeout(scrollBottomTimer)
@@ -1665,7 +1665,7 @@ export function Session(props: {
           const ending = last?.type === "group" && groupID(last, 0) === id
           // Keeps the toggled disclosure's header on its viewport row through the next layout.
           if (anchor && !(ending && !isAwayFromBottom())) afterLayout(scroll.anchor(anchor))
-          sessionTabs.setGroupExpanded(sessionID, id, expanded)
+          sessionState.setGroupExpanded(sessionID, id, expanded)
           afterLayout(saveScrollAnchor)
         },
         get width() {

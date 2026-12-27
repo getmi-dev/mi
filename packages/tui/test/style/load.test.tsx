@@ -311,7 +311,7 @@ describe("StyleProvider", () => {
     }
   })
 
-  test("DialogConfig reads/writes theme mode and sidebar via style.toml, defaults Animations on and Thinking hide", async () => {
+  test("DialogConfig reads/writes theme mode via style.toml, defaults Animations on, Session inspector auto, and Thinking hide", async () => {
     await using temporary = await tmpdir()
     const paths = setup(temporary.path)
     mkdirSync(path.dirname(paths.file), { recursive: true })
@@ -359,7 +359,7 @@ describe("StyleProvider", () => {
       const initial = app.captureCharFrame()
       expect(initial).toContain("gruvbox")
       expect(initial).toMatch(/Animations\s+‹?\s*on/)
-      expect(initial).toMatch(/Sidebar\s+‹?\s*hide/)
+      expect(initial).toMatch(/Session inspector\s+‹?\s*auto/)
 
       // Pressing right on Color mode cycles light -> auto (internal "system") and writes mode = "auto" to style.toml.
       app.mockInput.pressArrow("right")
@@ -372,11 +372,11 @@ describe("StyleProvider", () => {
       await until(() => settings.animations === false)
       await app.waitForFrame((frame) => /Animations\s+‹?\s*off/.test(frame))
 
-      // Moving down to Sidebar toggles [layout] sidebar in style.toml from hide -> auto.
+      // Moving down to Session inspector cycles auto -> off in config.json.
       app.mockInput.pressArrow("down")
       app.mockInput.pressArrow("right")
-      await until(() => /^sidebar = "auto"$/m.test(readFileSync(paths.file, "utf8")))
-      await app.waitForFrame((frame) => /Sidebar\s+‹?\s*auto/.test(frame))
+      await until(() => settings.sidebar?.inspector === "off")
+      await app.waitForFrame((frame) => /Session inspector\s+‹?\s*off/.test(frame))
 
       // Filter to Thinking and verify its default in config.json is "hide".
       await app.mockInput.typeText("Thinking")

@@ -71,21 +71,25 @@ export function SessionInspector(props: { sessionID: string; width: number; embe
   )
 }
 
-/** Standalone left session sidebar used when tabs are off or in a horizontal-mode overlay drawer. */
-export function Sidebar(props: { sessionID: string; width?: number }) {
+/** Standalone session inspector sidebar docked on the left or right, or shown as an overlay drawer. */
+export function Sidebar(props: { sessionID: string; width?: number; side?: "left" | "right" }) {
   const data = useData()
   const theme = useTheme()
   const style = useStyle().style
   const session = createMemo(() => data.session.get(props.sessionID))
   const sidebarWidth = createMemo(() => props.width ?? style.spacing.sidebar_width)
   const borderWidth = createMemo(() => (style.borders.sidebar === "none" ? 0 : 1))
+  const borderSide = createMemo(() => (props.side === "right" ? (["left"] as const) : (["right"] as const)))
 
   return (
     <Show when={session()}>
       <box
         backgroundColor={theme.background.raised.base}
         width={sidebarWidth()}
-        {...borderProps(style.borders.sidebar, { border: ["right"], customBorderChars: SplitBorder.customBorderChars })}
+        {...borderProps(style.borders.sidebar, {
+          border: [...borderSide()],
+          customBorderChars: SplitBorder.customBorderChars,
+        })}
         borderColor={theme.border.base}
         height="100%"
         paddingTop={1}

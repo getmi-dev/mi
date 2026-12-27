@@ -62,7 +62,7 @@ test("clicking a backfilled thought group toggles it", async () => {
       app: { name: "test", version: "test", channel: "test" },
       server: { endpoint: { url: server.url.toString() } },
       config: {
-        get: async () => ({ animations: false, session: { verbosity: "medium" }, tabs: { mode: "off" } }),
+        get: async () => ({ animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } }),
         update: async () => ({}),
       },
       packages: { prepare: async () => ({ directory: "" }) },

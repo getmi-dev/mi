@@ -114,7 +114,7 @@ async function openSession(server: {
     // Mi turns rich media on, whose tiles read media too; these tests count reads without them unless they opt in.
     config: {
       animations: false,
-      tabs: { mode: "off" },
+      sidebar: { inspector: "off" },
       session: { imagePreview: false },
       plugins: server.plugins ? Object.fromEntries(server.plugins.map((entry) => [entry, true])) : undefined,
       ...server.config,

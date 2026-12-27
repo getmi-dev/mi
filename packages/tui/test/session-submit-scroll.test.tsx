@@ -20,7 +20,7 @@ test.each([
     width: 100,
     height: 30,
     args: { sessionID },
-    config: { animations: false, tabs: { mode: "off" }, session: { submitScroll: setting } },
+    config: { animations: false, sidebar: { inspector: "off" }, session: { submitScroll: setting } },
     fetch: async (url, request) => {
       if (url.pathname === `/api/session/${sessionID}`)
         return json({

@@ -20,14 +20,18 @@ function render(state: string) {
   return createAppFixture({
     state,
     args: { sessionID: session.id },
-    config: { animations: false, tabs: { mode: "on" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     fetch: (url) => {
       if (url.pathname === "/api/fs/list") return json({ location, data: [] })
       if (url.pathname === "/api/location") return json(location)
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
-      if (/^\/api\/session\/[^/]+\/(message|inbox|permission)$/.test(url.pathname))
-        return json({ data: [], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}/message`)
+        return json({
+          data: [{ type: "user", id: "msg_u1", text: "Existing session message", time: { created: 0 } }],
+          cursor: {},
+        })
+      if (/^\/api\/session\/[^/]+\/(inbox|permission)$/.test(url.pathname)) return json({ data: [], cursor: {} })
       if (url.pathname === "/api/agent")
         return json({ location, data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }] })
       if (url.pathname === "/api/provider") return json({ location, data: [{ id: "provider", name: "Provider" }] })
@@ -40,28 +44,26 @@ function render(state: string) {
   })
 }
 
-test("/clear replaces the active session tab", async () => {
+test("/clear navigates back to a fresh home screen", async () => {
   await using state = await tmpdir()
   await using setup = await render(state.path)
 
-  await setup.waitForFrame((frame) => frame.includes("Session to clear"))
+  await setup.waitForFrame((frame) => frame.includes("Existing session message"))
   await setup.mockInput.typeText("/clear")
   setup.mockInput.pressEnter()
-  const frame = await setup.waitForFrame((frame) => !frame.includes("Session to clear"))
+  const frame = await setup.waitForFrame((frame) => !frame.includes("Existing session message"))
 
-  expect(frame).not.toContain("Session to clear")
+  expect(frame).not.toContain("Existing session message")
 })
 
-test("/new keeps the active session tab", async () => {
+test("/new navigates to a fresh home screen", async () => {
   await using state = await tmpdir()
   await using setup = await render(state.path)
 
-  await setup.waitForFrame((frame) => frame.includes("Session to clear"))
+  await setup.waitForFrame((frame) => frame.includes("Existing session message"))
   await setup.mockInput.typeText("/new")
   setup.mockInput.pressEnter()
-  const frame = await setup.waitForFrame(
-    (frame) => frame.includes("New session") && frame.includes("Session to clear"),
-  )
+  const frame = await setup.waitForFrame((frame) => !frame.includes("Existing session message"))
 
-  expect(frame).toContain("Session to clear")
+  expect(frame).not.toContain("Existing session message")
 })

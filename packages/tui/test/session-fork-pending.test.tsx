@@ -30,7 +30,7 @@ test("choosing a row in /fork shows the pending view until the fork finishes", a
   await using setup = await createAppFixture({
     width: 112,
     height: 34,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: session.id },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })

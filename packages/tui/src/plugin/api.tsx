@@ -72,7 +72,6 @@ import { useDialog } from "../ui/dialog"
 import { useToast } from "../ui/toast"
 import { useAttention } from "../context/attention"
 import { useStorage } from "../context/storage"
-import { useSessionTabs } from "../context/session-tabs"
 import { useOptionalPanel } from "../context/panel"
 import { useLocal } from "../context/local"
 import { errorMessage } from "../util/error"
@@ -130,7 +129,6 @@ export function usePluginHost() {
     toast: useToast(),
     attention: useAttention(),
     storage: useStorage(),
-    sessionTabs: useSessionTabs(),
     panel: useOptionalPanel(),
     local: useLocal(),
   }
@@ -382,41 +380,12 @@ export function createPluginContext(input: {
         },
       },
       tabs: {
-        enabled: host.sessionTabs.enabled,
-        list: () =>
-          host.sessionTabs.tabs().map((tab) => {
-            const status = host.sessionTabs.status(tab.sessionID)
-            return {
-              ...tab,
-              active: host.sessionTabs.current() === tab.sessionID,
-              ...status,
-              attention: Boolean(status.attention),
-            }
-          }),
-        open(sessionID) {
-          if (!host.sessionTabs.enabled()) return false
-          host.sessionTabs.open(sessionID)
-          return true
-        },
-        focus(sessionID) {
-          if (!host.sessionTabs.enabled()) return false
-          host.sessionTabs.select(sessionID)
-          return true
-        },
-        move(sessionID, index) {
-          if (!host.sessionTabs.enabled()) return false
-          const target = host.data.session.root(sessionID)
-          if (!host.sessionTabs.tabs().some((tab) => tab.sessionID === target)) return false
-          host.sessionTabs.move(target, index)
-          return true
-        },
-        close(sessionID) {
-          if (!host.sessionTabs.enabled()) return false
-          const target = sessionID ?? host.sessionTabs.current()
-          if (!target || !host.sessionTabs.tabs().some((tab) => tab.sessionID === target)) return false
-          host.sessionTabs.close(target)
-          return true
-        },
+        enabled: () => false,
+        list: () => [],
+        open: () => false,
+        focus: () => false,
+        move: () => false,
+        close: () => false,
       },
       model: {
         current() {

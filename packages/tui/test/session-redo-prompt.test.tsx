@@ -42,7 +42,7 @@ async function redo(input: { beforeRedo?: string; afterRedo?: string }) {
   await using app = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: session.id },
     fetch: async (url, request) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })

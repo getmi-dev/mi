@@ -1,20 +1,19 @@
 export const SESSION_SIDEBAR_WIDTH = 28
-export const SESSION_TABS_COMPACT_WIDTH = 5
-export const SESSION_TABS_COMPACT_BREAKPOINT = 12
+export const SESSION_SIDEBAR_MIN_WIDTH = 20
 export const SESSION_SIDEBAR_MAX_WIDTH = 72
 const SESSION_CONTENT_MIN_WIDTH = 44
 const SESSION_CONTENT_PREFERRED_WIDTH = 64
-// Like vertical tabs, a docked panel fits when the session keeps its preferred width beside a minimum-width pane.
+// A docked sidebar or panel fits when the session keeps its preferred width beside a minimum-width pane.
 // Narrower, panels take over the screen.
 export const SESSION_PANEL_SPLIT_MIN_WIDTH = SESSION_CONTENT_PREFERRED_WIDTH + SESSION_CONTENT_MIN_WIDTH
 
-export function sessionTabsFitVertically(total: number, width = SESSION_SIDEBAR_WIDTH) {
+export function sidebarFitsVertically(total: number, width = SESSION_SIDEBAR_WIDTH) {
   return total >= width + SESSION_CONTENT_PREFERRED_WIDTH
 }
 
-export function clampSessionTabsWidth(width: number, total: number) {
+export function clampSidebarWidth(width: number, total: number) {
   return Math.max(
-    SESSION_TABS_COMPACT_WIDTH,
+    SESSION_SIDEBAR_MIN_WIDTH,
     Math.min(width, SESSION_SIDEBAR_MAX_WIDTH, total - SESSION_CONTENT_MIN_WIDTH),
   )
 }

@@ -1,31 +1,24 @@
 ---
-title: Interface & sidebar
+title: Interface & inspector
 section: Use
 order: 3
-description: Left sidebar, session tabs, live inspector panels, subagent picker, transcript navigation, prompt tools, usage limits and alerts.
+description: Optional session inspector (left, right, top, or bottom), subagent picker, transcript navigation, prompt tools, and usage limits.
 ---
 
-# Interface & sidebar
+# Interface & inspector
 
-Mi wraps every harness in one workspace: a collapsible left sidebar with session tabs and live session info, transcript navigation and export tools, a power-user composer, and proactive alerts.
-
-## Left sidebar
-
-The left sidebar holds open session tabs on top and live session info underneath.
-
-- Toggle with <kbd>leader</kbd> <kbd>b</kbd>, or drag its inner border to resize (`[spacing] sidebar_width` in [`style.toml`](styling.md#spacing)).
-- Drag narrower than 12 cells to collapse to an icon rail. On narrow terminals it undocks and moves tabs to a top strip (<kbd>leader</kbd> <kbd>b</kbd> opens it as an overlay drawer).
-- Hide by default with `[layout] sidebar = "hide"` in [`style.toml`](styling.md#layout), or pick a single-column [preset](styling.md#presets) (`claude`, `codex`, `pi`, `gemini`, `fx`)—open vertical tabs automatically fall back to the top strip instead of disappearing.
-
-## Session tabs
-
-Open sessions appear as tabs in the left sidebar (`vertical`, falling back to a top strip when narrow or when `[layout] sidebar = "hide"`) or across a top tab bar (`horizontal`, with a compact inspector on the right). Tabs show live status indicators (spinner while working, `!` permission needed, `?` question pending, unread glow) and hide automatically inside Herdr, Rex, and cmux (`tabs.mode: "auto"`).
-
-Drag tabs to reorder or right-click to rename, copy ID, or close. See [`tabs`](configuration.md#tabs) for all tab options and [Keybindings](keybindings.md#tabs) for switching, unread jumps, and reopen shortcuts.
+Mi wraps every harness in one workspace designed to live inside terminal multiplexers (Herdr, cmux, tmux, Rex, Zellij) or standalone terminals: an optional session inspector you can dock on any edge, `/sessions` for switching, transcript navigation and export tools, a power-user composer, and proactive alerts.
 
 ## Session inspector
 
-Toggle the inspector with `sidebar.inspector` (`auto` | `show` | `hide`; `auto` hides it inside Herdr, Rex, and cmux) or `sidebar.inspector.toggle` in the palette, or disable individual panels by plugin ID under [`plugins`](configuration.md#plugins):
+Place the session inspector anywhere with `sidebar.inspector` in `config.json` (or `/settings`):
+
+- **`auto` (default):** Docks as a left sidebar in standalone terminals and hides automatically inside Herdr, Rex, and cmux (where the multiplexer owns chrome and panes).
+- **`off`:** Always hidden.
+- **`left` / `right`:** Full docked inspector sidebar on the chosen side; drag its inner border to resize (`[spacing] sidebar_width` in [`style.toml`](styling.md#spacing)). On narrow terminals it opens as an overlay drawer.
+- **`top` / `bottom`:** Minimal one-line status strip showing workspace/branch, context usage, live subagents, modified file counts, open todos, cost, and binding plan limit.
+
+Toggle visibility anytime with <kbd>leader</kbd> <kbd>b</kbd>, or disable individual sidebar panels by plugin ID under [`plugins`](configuration.md#plugins):
 
 | Panel | Shows |
 |---|---|

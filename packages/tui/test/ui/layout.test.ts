@@ -1,31 +1,29 @@
 import { expect, test } from "bun:test"
 import {
-  clampSessionTabsWidth,
-  sessionTabsFitVertically,
+  clampSidebarWidth,
+  sidebarFitsVertically,
   SESSION_SIDEBAR_MAX_WIDTH,
+  SESSION_SIDEBAR_MIN_WIDTH,
   SESSION_SIDEBAR_WIDTH,
-  SESSION_TABS_COMPACT_WIDTH,
 } from "../../src/ui/layout"
 
-test("vertical tabs match the session sidebar and preserve readable content width", () => {
+test("sidebar fits vertically only when session content keeps preferred width", () => {
   expect(SESSION_SIDEBAR_WIDTH).toBe(28)
-  expect(sessionTabsFitVertically(92)).toBe(true)
-  expect(sessionTabsFitVertically(91)).toBe(false)
+  expect(sidebarFitsVertically(92)).toBe(true)
+  expect(sidebarFitsVertically(91)).toBe(false)
 })
 
-test("vertical tabs account for a resized width", () => {
-  expect(sessionTabsFitVertically(124, 60)).toBe(true)
-  expect(sessionTabsFitVertically(123, 60)).toBe(false)
+test("sidebar vertical fit uses the configured sidebar width", () => {
+  expect(sidebarFitsVertically(124, 60)).toBe(true)
+  expect(sidebarFitsVertically(123, 60)).toBe(false)
 })
 
-test("vertical tab width preserves minimum rail and content widths", () => {
-  expect(clampSessionTabsWidth(0, 120)).toBe(SESSION_TABS_COMPACT_WIDTH)
-  expect(clampSessionTabsWidth(11, 120)).toBe(11)
-  expect(clampSessionTabsWidth(12, 120)).toBe(12)
-  expect(clampSessionTabsWidth(50, 120)).toBe(50)
-  expect(clampSessionTabsWidth(100, 120)).toBe(SESSION_SIDEBAR_MAX_WIDTH)
-  expect(clampSessionTabsWidth(100, 100)).toBe(56)
-  expect(clampSessionTabsWidth(42, 54)).toBe(10)
-  expect(sessionTabsFitVertically(69, SESSION_TABS_COMPACT_WIDTH)).toBe(true)
-  expect(sessionTabsFitVertically(68, SESSION_TABS_COMPACT_WIDTH)).toBe(false)
+test("sidebar width stays within minimum, maximum, and available content bounds", () => {
+  expect(clampSidebarWidth(0, 120)).toBe(SESSION_SIDEBAR_MIN_WIDTH)
+  expect(clampSidebarWidth(11, 120)).toBe(SESSION_SIDEBAR_MIN_WIDTH)
+  expect(clampSidebarWidth(20, 120)).toBe(20)
+  expect(clampSidebarWidth(50, 120)).toBe(50)
+  expect(clampSidebarWidth(100, 120)).toBe(SESSION_SIDEBAR_MAX_WIDTH)
+  expect(clampSidebarWidth(100, 100)).toBe(56)
+  expect(clampSidebarWidth(42, 54)).toBe(SESSION_SIDEBAR_MIN_WIDTH)
 })

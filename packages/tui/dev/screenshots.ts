@@ -197,7 +197,7 @@ async function capturePreset(preset: BuiltinPreset, view: "splash" | "working"):
   const calls = createDemoFetch()
   let config: Config.Info = {
     animations: false,
-    tabs: { mode: "on", layout: "vertical" },
+    sidebar: { inspector: "left" },
     session: { verbosity: "high", grouping: "none" },
   }
   const server = Bun.serve({ port: 0, fetch: (request) => calls.fetch(request) })

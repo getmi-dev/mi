@@ -7,7 +7,7 @@ import { useLocal } from "../context/local"
 import { useTheme } from "../context/theme"
 import { Locale } from "../util/locale"
 import { contextUsage, sessionFamily } from "../util/session"
-import { useSessionDiffSummary } from "../util/sidebar"
+import { formatWorkspaceFooter, useSessionDiffSummary } from "../util/sidebar"
 import { stringWidth } from "../util/string-width"
 import { sessionTodos } from "../util/todo"
 import { formatLeft, usageLevel } from "../util/usage-limits"
@@ -145,7 +145,11 @@ export function useHorizontalSessionStatus(sessionID: () => string | undefined, 
   return createMemo(() => fitStatusSegments(segments(), maxWidth()))
 }
 
-export function HorizontalSessionStatus(props: { items: readonly StatusSegment[]; width: number }) {
+export function HorizontalSessionStatus(props: {
+  items: readonly StatusSegment[]
+  width: number
+  backgroundColor?: ReturnType<typeof useTheme>["background"]["base"]
+}) {
   const theme = useTheme()
   const resolveColor = (color: StatusSegment["color"]) => {
     if (color === "accent") return theme.hue.accent[200]
@@ -165,7 +169,7 @@ export function HorizontalSessionStatus(props: { items: readonly StatusSegment[]
         alignItems="center"
         paddingLeft={1}
         paddingRight={1}
-        backgroundColor={theme.background.base}
+        backgroundColor={props.backgroundColor ?? theme.background.base}
       >
         <For each={props.items}>
           {(item, index) => (
@@ -213,6 +217,58 @@ export function HorizontalSessionStatus(props: { items: readonly StatusSegment[]
             </>
           )}
         </For>
+      </box>
+    </Show>
+  )
+}
+
+/** Minimal one-line session inspector bar placed at the top or bottom edge of the terminal. */
+export function SessionStatusBar(props: { sessionID: string; width: number }) {
+  const data = useData()
+  const theme = useTheme()
+  const session = createMemo(() => data.session.get(props.sessionID))
+  const status = useHorizontalSessionStatus(
+    () => props.sessionID,
+    () => props.width,
+  )
+  const workspace = createMemo(() => {
+    const current = session()
+    if (!current) return
+    const leftBudget = props.width - status().width - 2
+    if (leftBudget < 6) return
+    const branch = data.location.vcs.info(current.location)?.branch?.current
+    return formatWorkspaceFooter(current.location.directory, branch, leftBudget)
+  })
+
+  return (
+    <Show when={session() && (workspace() || status().items.length > 0)}>
+      <box
+        id="session.status.bar"
+        height={1}
+        width={props.width}
+        flexShrink={0}
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="space-between"
+        backgroundColor={theme.background.raised.base}
+      >
+        <box flexDirection="row" flexShrink={1} minWidth={0} paddingLeft={1}>
+          <Show when={workspace()}>
+            {(ws) => (
+              <text fg={theme.text.muted} selectable={false} wrapMode="none">
+                {ws().name}
+                <Show when={ws().branch}>
+                  {(branch) => <span style={{ fg: theme.text.faint }}> {branch()}</span>}
+                </Show>
+              </text>
+            )}
+          </Show>
+        </box>
+        <HorizontalSessionStatus
+          items={status().items}
+          width={status().width}
+          backgroundColor={theme.background.raised.base}
+        />
       </box>
     </Show>
   )

@@ -15,7 +15,7 @@ test("enter steers by default, alt+enter queues, and shift+enter/ctrl+j insert n
     width: 100,
     height: 30,
     args: { sessionID },
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     fetch: async (url, request) => {
       if (url.pathname === "/api/location") return json(location)
       if (url.pathname === `/api/session/${sessionID}`)

@@ -22,7 +22,7 @@ test("an escape armed during one run does not interrupt the next run", async () 
   await using app = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: session.id },
     fetch: async (url, request) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })

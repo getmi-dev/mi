@@ -38,7 +38,7 @@ test("/cd inside an active session expands ~, resolves relative paths against th
     state: state.path,
     width: 120,
     args: { sessionID: "ses_cd" },
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     fetch: async (url, request) => {
       const directory = url.searchParams.get("location[directory]") ?? worktree
       if (url.pathname === "/api/location") return json({ directory, project })

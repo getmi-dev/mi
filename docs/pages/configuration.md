@@ -102,13 +102,13 @@ Cursor shape and blink live in [`style.toml`](styling.md#cursor) under `[cursor]
 
 Prompt shortcut hints (`"hints"`), model, and usage items live in [`style.toml`](styling.md#prompt) under `[prompt] status`.
 
-## Sidebar & session view
+## Session inspector & view
 
-See [Interface & sidebar](interface.md) for how the sidebar, inspector, and transcript controls work together. Left sidebar visibility (`[layout] sidebar`) and width (`[spacing] sidebar_width`) live in [`style.toml`](styling.md#layout).
+See [Interface & inspector](interface.md) for how the inspector placement and transcript controls work together. Sidebar width (`[spacing] sidebar_width`) and default visibility for `auto` mode (`[layout] sidebar`) live in [`style.toml`](styling.md#layout).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `sidebar.inspector` | `auto` \| `show` \| `hide` | `auto` | Live session info (context, limits, todos, subagents, files) in the sidebar or horizontal tab bar (`auto` hides it inside Herdr, Rex, and cmux) |
+| `sidebar.inspector` | `auto` \| `off` \| `left` \| `right` \| `top` \| `bottom` | `auto` | Live session info (context, limits, todos, subagents, files): `auto` docks left outside Herdr/Rex/cmux and hides inside them; `left`/`right` dock the full sidebar; `top`/`bottom` show a one-line status bar |
 | `session.thinking` | `show` \| `hide` | `hide` | Show model reasoning |
 | `session.verbosity` | `low` \| `medium` \| `high` | `low` | Transcript tool detail level |
 | `session.toolOutput` | `collapsed` \| `expanded` | `collapsed` | Start shell and tool output collapsed or expanded |
@@ -119,15 +119,6 @@ See [Interface & sidebar](interface.md) for how the sidebar, inspector, and tran
 | `session.tps` | `boolean` | `true` | Tokens per second indicator |
 | `session.imagePreview` | `boolean` | `true` | Inline image thumbnails in the transcript |
 | `session.newLocation` | `launch` \| `inherit` | `launch` | Start new sessions in the launch directory or the current session's directory |
-
-## Tabs
-
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `tabs.mode` | `auto` \| `on` \| `off` | `auto` | `auto` hides tabs inside Herdr, Rex, and cmux |
-| `tabs.scope` | `cwd` \| `global` | `cwd` | Sessions shown in the tab strip |
-| `tabs.layout` | `vertical` \| `horizontal` | `vertical` | `vertical` puts tabs in the left sidebar (falling back to the top bar when narrow or when `[layout] sidebar = "hide"`); `horizontal` always puts tabs across the top |
-| `tabs.indicators` | `status` \| `numbers` | `status` | Tab icon style |
 
 ## Diffs
 

@@ -119,7 +119,7 @@ async function withSession(run: (setup: Setup) => Promise<void>, history = messa
       app: { name: "test", version: "test", channel: "test" },
       server: { endpoint: { url: server.url.toString() } },
       config: {
-        get: async () => ({ animations: false, tabs: { mode: "off" }, session: { verbosity: "low" } }),
+        get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "low" } }),
         update: async () => ({}),
       },
       packages: { prepare: async () => ({ directory: "" }) },

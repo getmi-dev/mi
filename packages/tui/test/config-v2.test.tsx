@@ -44,24 +44,14 @@ test("validates unified plugins map, subagents boolean/map, mcp env, instruction
   expect(TuiKeybind.Definitions["effort.cycle"].default).toBe("ctrl+t")
 })
 
-test("validates the session tabs and sidebar settings", () => {
+test("validates the session inspector and session settings", () => {
   const decode = Schema.decodeUnknownSync(Info)
 
-  expect(decode({ tabs: { mode: "on", layout: "vertical", indicators: "numbers" } })).toEqual({
-    tabs: { mode: "on", layout: "vertical", indicators: "numbers" },
-  })
-  expect(() => decode({ tabs: { indicators: "unknown" } })).toThrow()
-  expect(() => decode({ tabs: { layout: true } })).toThrow()
-  expect(() => decode({ tabs: { mode: true } })).toThrow()
-  expect(decode({ sidebar: { inspector: "auto" } })).toEqual({
-    sidebar: { inspector: "auto" },
-  })
-  expect(decode({ sidebar: { inspector: "show" } })).toEqual({
-    sidebar: { inspector: "show" },
-  })
-  expect(decode({ sidebar: { inspector: "hide" } })).toEqual({
-    sidebar: { inspector: "hide" },
-  })
+  for (const inspector of ["auto", "off", "left", "right", "top", "bottom"] as const) {
+    expect(decode({ sidebar: { inspector } })).toEqual({
+      sidebar: { inspector },
+    })
+  }
   expect(() => decode({ sidebar: { inspector: "always" } })).toThrow()
   expect(decode({ prompt: { imagePreview: true } })).toEqual({ prompt: { imagePreview: true } })
   expect(decode({ session: { imagePreview: true } })).toEqual({ session: { imagePreview: true } })
@@ -87,77 +77,71 @@ test("resolves nested config and keybind defaults", () => {
   expect(config.scroll).toEqual({ speed: 2, acceleration: true })
   expect(config.diffs).toEqual({ view: "split" })
   expect(config.debug).toEqual({ turnTokens: true })
-  expect(config.tabs).toEqual({
-    mode: "auto",
-    enabled: true,
-    scope: "cwd",
-    layout: "vertical",
-    indicators: "status",
-  })
   expect(config.sidebar).toEqual({
     inspector: "auto",
+    placement: "left",
     inspectorEnabled: true,
   })
   expect(config.session.newLocation).toBe("launch")
   expect(config.session.tps).toBe(true)
 })
 
-test("resolves automatic tabs and sidebar inspector from the terminal environment", () => {
-  expect(resolve({}, { terminalSuspend: true, environment: {} }).tabs.enabled).toBe(true)
-  expect(resolve({}, { terminalSuspend: true, environment: { HERDR_ENV: "1" } }).tabs.enabled).toBe(false)
-  expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "term-1" } }).tabs.enabled).toBe(false)
-  expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "" } }).tabs.enabled).toBe(true)
-  expect(resolve({}, { terminalSuspend: true, environment: { REX_SERVER: "1" } }).tabs.enabled).toBe(false)
-  expect(resolve({}, { terminalSuspend: true, environment: { CMUX_WORKSPACE_ID: "ws-1" } }).tabs.enabled).toBe(false)
-  expect(resolve({}, { terminalSuspend: true, environment: { TMUX: "/tmp/tmux-1000/default,1,0" } }).tabs.enabled).toBe(
-    true,
+test("resolves automatic and explicit sidebar inspector placements from the terminal environment", () => {
+  expect(resolve({}, { terminalSuspend: true, environment: {} }).sidebar).toEqual({
+    inspector: "auto",
+    placement: "left",
+    inspectorEnabled: true,
+  })
+  expect(resolve({}, { terminalSuspend: true, environment: { HERDR_ENV: "1" } }).sidebar).toEqual({
+    inspector: "auto",
+    placement: "off",
+    inspectorEnabled: false,
+  })
+  expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "term-1" } }).sidebar.placement).toBe("off")
+  expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "" } }).sidebar.placement).toBe("left")
+  expect(resolve({}, { terminalSuspend: true, environment: { REX_SERVER: "1" } }).sidebar.placement).toBe("off")
+  expect(resolve({}, { terminalSuspend: true, environment: { CMUX_WORKSPACE_ID: "ws-1" } }).sidebar.placement).toBe(
+    "off",
   )
   expect(
-    resolve({ tabs: { mode: "on" } }, { terminalSuspend: true, environment: { HERDR_ENV: "1" } }).tabs.enabled,
-  ).toBe(true)
-  expect(resolve({ tabs: { mode: "off" } }, { terminalSuspend: true, environment: {} }).tabs.enabled).toBe(false)
-
-  expect(resolve({}, { terminalSuspend: true, environment: {} }).sidebar.inspectorEnabled).toBe(true)
-  expect(resolve({}, { terminalSuspend: true, environment: { HERDR_ENV: "1" } }).sidebar.inspectorEnabled).toBe(false)
-  expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "term-1" } }).sidebar.inspectorEnabled).toBe(
-    false,
-  )
-  expect(resolve({}, { terminalSuspend: true, environment: { HC_TERMINAL_ID: "" } }).sidebar.inspectorEnabled).toBe(true)
-  expect(resolve({}, { terminalSuspend: true, environment: { REX_SERVER: "1" } }).sidebar.inspectorEnabled).toBe(false)
-  expect(resolve({}, { terminalSuspend: true, environment: { CMUX_WORKSPACE_ID: "ws-1" } }).sidebar.inspectorEnabled).toBe(
-    false,
-  )
+    resolve({}, { terminalSuspend: true, environment: { TMUX: "/tmp/tmux-1000/default,1,0" } }).sidebar.placement,
+  ).toBe("left")
+  for (const placement of ["left", "right", "top", "bottom"] as const) {
+    expect(
+      resolve({ sidebar: { inspector: placement } }, { terminalSuspend: true, environment: { HERDR_ENV: "1" } })
+        .sidebar,
+    ).toEqual({
+      inspector: placement,
+      placement,
+      inspectorEnabled: true,
+    })
+  }
+  expect(resolve({ sidebar: { inspector: "off" } }, { terminalSuspend: true, environment: {} }).sidebar).toEqual({
+    inspector: "off",
+    placement: "off",
+    inspectorEnabled: false,
+  })
+  // Legacy config values normalize cleanly without crashing.
   expect(
-    resolve({}, { terminalSuspend: true, environment: { TMUX: "/tmp/tmux-1000/default,1,0" } }).sidebar.inspectorEnabled,
-  ).toBe(true)
+    resolve({ sidebar: { inspector: "show" as any } }, { terminalSuspend: true, environment: { HERDR_ENV: "1" } })
+      .sidebar.placement,
+  ).toBe("left")
   expect(
-    resolve({ sidebar: { inspector: "show" } }, { terminalSuspend: true, environment: { HERDR_ENV: "1" } }).sidebar
-      .inspectorEnabled,
-  ).toBe(true)
-  expect(
-    resolve({ sidebar: { inspector: "hide" } }, { terminalSuspend: true, environment: {} }).sidebar.inspectorEnabled,
-  ).toBe(false)
+    resolve({ sidebar: { inspector: "hide" as any } }, { terminalSuspend: true, environment: {} }).sidebar.placement,
+  ).toBe("off")
 })
 
 test("shows the default theme in settings", () => {
   expect(settings.find((setting) => setting.path.join(".") === "theme.name")?.default).toBe("mi")
 })
 
-test("shows resolved tab and sidebar inspector defaults in settings", () => {
+test("shows session inspector placement options in settings and omits tabs settings", () => {
   expect(settings.find((setting) => setting.path.join(".") === "sidebar.inspector")).toMatchObject({
     default: "auto",
-    values: ["hide", "show", "auto"],
+    values: ["auto", "off", "left", "right", "top", "bottom"],
   })
-  expect(settings.find((setting) => setting.path.join(".") === "tabs.mode")).toMatchObject({
-    default: "auto",
-    values: ["off", "on", "auto"],
-  })
-  expect(settings.find((setting) => setting.path.join(".") === "tabs.scope")?.default).toBe("cwd")
-  expect(settings.find((setting) => setting.path.join(".") === "tabs.layout")?.default).toBe("vertical")
-  expect(settings.find((setting) => setting.path.join(".") === "tabs.indicators")).toMatchObject({
-    default: "status",
-    values: ["status", "numbers"],
-  })
+  expect(settings.find((setting) => setting.path.join(".") === "layout.sidebar")).toBeUndefined()
+  expect(settings.filter((setting) => setting.category === "Tabs")).toEqual([])
 })
 
 test("shows the new session location default in settings", () => {
@@ -222,12 +206,8 @@ test("uses command IDs as keybind keys", () => {
 test("preserves current navigation defaults", () => {
   const config = resolve({}, { terminalSuspend: true })
 
-  expect(config.keybinds.get("session.tab.next")).toMatchObject([{ key: "ctrl+tab,alt+down" }])
-  expect(config.keybinds.get("session.tab.previous")).toMatchObject([{ key: "ctrl+shift+tab,alt+up" }])
-  expect(config.keybinds.get("session.tab.next_unread")).toMatchObject([{ key: "alt+shift+down" }])
-  expect(config.keybinds.get("session.tab.previous_unread")).toMatchObject([{ key: "alt+shift+up" }])
-  expect(config.keybinds.get("session.tab.reopen")).toMatchObject([{ key: "ctrl+shift+t" }])
-  expect(config.keybinds.get("session.tab.select.10")).toMatchObject([{ key: "<leader>0,ctrl+0" }])
+  expect(config.keybinds.get("session.quick_switch.1")).toMatchObject([{ key: "<leader>1" }])
+  expect(config.keybinds.get("session.quick_switch.9")).toMatchObject([{ key: "<leader>9" }])
   expect(config.keybinds.get("session.message.next")).toEqual([])
   expect(config.keybinds.get("session.message.previous")).toEqual([])
   expect(config.keybinds.get("session.message.user.next")).toEqual([])

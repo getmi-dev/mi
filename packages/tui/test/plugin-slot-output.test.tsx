@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { takeDraft } from "../src/component/prompt/draft-stash"
+import { forgetDraft } from "../src/component/prompt/draft-stash"
 import { createAppFixture } from "./fixture/app"
 import { copyPlugin } from "./fixture/fixture"
 
@@ -14,7 +14,7 @@ test("a slot that renders bare text crashes only its own contribution", async ()
 })
 
 test("a dialog that throws while rendering closes instead of crashing the app", async () => {
-  takeDraft(undefined)
+  forgetDraft(undefined)
   try {
     await using plugin = await copyPlugin("dialog-throw")
     await using setup = await createAppFixture({ config: { animations: false, plugins: { [plugin.directory]: true } } })
@@ -24,6 +24,6 @@ test("a dialog that throws while rendering closes instead of crashing the app", 
     await setup.mockInput.typeText("still usable")
     await setup.waitForFrame((frame) => frame.includes("still usable"))
   } finally {
-    takeDraft(undefined)
+    forgetDraft(undefined)
   }
 })

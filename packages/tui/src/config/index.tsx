@@ -32,6 +32,12 @@ export const Plugin = Schema.Union([
   Schema.Record(Schema.String, Schema.Any),
 ])
 
+export type InspectorPlacement = "off" | "left" | "right" | "top" | "bottom"
+export type InspectorSetting = "auto" | InspectorPlacement
+
+export const InspectorSchema = Schema.Literals(["auto", "off", "left", "right", "top", "bottom"])
+
+
 export const Info = Schema.Struct({
   keybinds: Schema.optional(TuiKeybind.KeybindOverrides).annotate({ description: "Custom key bindings" }),
   // Mi: slash command overrides (util/slash-commands.ts).
@@ -159,12 +165,12 @@ export const Info = Schema.Struct({
   ).annotate({ description: "Prompt input behavior" }),
   sidebar: Schema.optional(
     Schema.Struct({
-      inspector: Schema.optional(Schema.Literals(["auto", "show", "hide"])).annotate({
+      inspector: Schema.optional(InspectorSchema).annotate({
         description:
-          "Show compact session inspector (context, limits, todos, subagents, files) always, never, or automatically (hidden inside Herdr, Rex, and cmux)",
+          "Where to show the session inspector (context, limits, todos, subagents, files): auto (left outside Herdr/Rex/cmux, off inside), off, left, right, top, or bottom",
       }),
     }),
-  ).annotate({ description: "Left sidebar inspector settings" }),
+  ).annotate({ description: "Session inspector settings" }),
   session: Schema.optional(
     Schema.Struct({
       scrollbar: Schema.optional(Schema.Boolean).annotate({ description: "Show the session transcript scrollbar" }),
@@ -198,22 +204,6 @@ export const Info = Schema.Struct({
       }),
     }),
   ).annotate({ description: "Session transcript presentation settings" }),
-  tabs: Schema.optional(
-    Schema.Struct({
-      mode: Schema.optional(Schema.Literals(["auto", "on", "off"])).annotate({
-        description: "Use session tabs always, never, or when the terminal environment supports them",
-      }),
-      scope: Schema.optional(Schema.Literals(["global", "cwd"])).annotate({
-        description: "Share tabs globally or keep a separate set for each working directory",
-      }),
-      layout: Schema.optional(Schema.Literals(["horizontal", "vertical"])).annotate({
-        description: "Show tabs and session info in a left sidebar or a horizontal top strip",
-      }),
-      indicators: Schema.optional(Schema.Literals(["status", "numbers"])).annotate({
-        description: "Show status icons or always show tab numbers",
-      }),
-    }),
-  ).annotate({ description: "Tab strip settings" }),
   debug: Schema.optional(
     Schema.Struct({
       turnTokens: Schema.optional(Schema.Union([Schema.Boolean, Schema.Literal("verbose")])).annotate({
@@ -308,10 +298,7 @@ export const Info = Schema.Struct({
 })
 export type Info = Schema.Schema.Type<typeof Info>
 
-export type Resolved = Omit<
-  Info,
-  "attention" | "keybinds" | "leader" | "mouse" | "sidebar" | "session" | "tabs"
-> & {
+export type Resolved = Omit<Info, "attention" | "keybinds" | "leader" | "mouse" | "sidebar" | "session"> & {
   attention: {
     notifications: boolean
     sound: boolean
@@ -322,20 +309,30 @@ export type Resolved = Omit<
   leader: { timeout: number }
   mouse: boolean
   sidebar: {
-    inspector: "auto" | "show" | "hide"
+    inspector: InspectorSetting
+    placement: InspectorPlacement
     inspectorEnabled: boolean
   }
   session: Omit<NonNullable<Info["session"]>, "newLocation" | "tps"> & {
     newLocation: "launch" | "inherit"
     tps: boolean
   }
-  tabs: {
-    mode: "auto" | "on" | "off"
-    enabled: boolean
-    scope: "global" | "cwd"
-    layout: "horizontal" | "vertical"
-    indicators: "status" | "numbers"
+}
+
+function normalizeInspector(value: unknown): InspectorSetting {
+  if (value === "show") return "left"
+  if (value === "hide") return "off"
+  if (
+    value === "auto" ||
+    value === "off" ||
+    value === "left" ||
+    value === "right" ||
+    value === "top" ||
+    value === "bottom"
+  ) {
+    return value
   }
+  return "auto"
 }
 
 export function resolve(
@@ -344,8 +341,8 @@ export function resolve(
 ): Resolved {
   const environment = options.environment ?? process.env
   const inWorkspaceMux = isAgentWorkspaceMultiplexer(environment)
-  const tabsMode = input.tabs?.mode ?? "auto"
-  const inspector = input.sidebar?.inspector ?? "auto"
+  const inspector = normalizeInspector(input.sidebar?.inspector)
+  const placement: InspectorPlacement = inspector === "auto" ? (inWorkspaceMux ? "off" : "left") : inspector
   const keybinds: TuiKeybind.KeybindOverrides = { ...input.keybinds }
   if (!options.terminalSuspend) {
     keybinds["terminal.suspend"] = "none"
@@ -373,21 +370,13 @@ export function resolve(
     sidebar: {
       inspector,
       // Auto-hide the session inspector inside workspace-managed agent multiplexers (Herdr, Rex, cmux).
-      inspectorEnabled: inspector === "show" || (inspector === "auto" && !inWorkspaceMux),
+      placement,
+      inspectorEnabled: placement !== "off",
     },
     session: {
       ...input.session,
       newLocation: input.session?.newLocation ?? "launch",
       tps: input.session?.tps ?? true,
-    },
-    tabs: {
-      ...input.tabs,
-      mode: tabsMode,
-      // Auto-hide built-in tabs inside workspace-managed agent multiplexers (Herdr, Rex, cmux).
-      enabled: tabsMode === "on" || (tabsMode === "auto" && !inWorkspaceMux),
-      scope: input.tabs?.scope ?? "cwd",
-      layout: input.tabs?.layout ?? "vertical",
-      indicators: input.tabs?.indicators ?? "status",
     },
   }
 }

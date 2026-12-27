@@ -188,13 +188,12 @@ test("formatSidebarFilePath keeps short paths, uses clean basenames when unique,
   expect(formatSidebarFilePath(files[3]!, files, 18)).toBe("prompt/index.tsx")
 })
 
-test("default vertical layout renders a single unified left sidebar with sessions and inspector", async () => {
-  await using state = await tmpdir()
-  const location = { directory, project: { id: "proj_sidebar", directory, canonical: directory } }
+function inspectorFixture(sessionID: string, title: string, messageText: string) {
+  const location = { directory, project: { id: `proj_${sessionID}`, directory, canonical: directory } }
   const session = {
-    id: "ses_unified",
-    title: "Fix queue off-by-one",
-    projectID: "proj_sidebar",
+    id: sessionID,
+    title,
+    projectID: location.project.id,
     location: { directory },
     agent: "build",
     model: { providerID: "provider", id: "model" },
@@ -203,157 +202,25 @@ test("default vertical layout renders a single unified left sidebar with session
     time: { created: 1, updated: 2 },
   }
   const child = {
-    id: "ses_child_codex",
+    id: `${sessionID}_child`,
     parentID: session.id,
     title: "review diff",
     agent: "codex",
-    projectID: "proj_sidebar",
+    projectID: location.project.id,
     location: { directory },
     cost: 0,
     tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     time: { created: 2, updated: 3 },
   }
-  await using setup = await createAppFixture({
-    width: 120,
-    height: 30,
-    state: state.path,
-    args: { sessionID: session.id },
-    config: { animations: false, tabs: { mode: "on" } },
-    fetch: (url) => {
-      if (url.pathname === "/api/location") return json(location)
-      if (url.pathname === "/api/model")
-        return json({ location, data: [{ id: "model", providerID: "provider", name: "Model", limit: { context: 200000 }, variants: [] }] })
-      if (url.pathname === "/api/provider") return json({ location, data: [{ id: "provider", name: "Provider" }] })
-      if (url.pathname === "/api/session") return json({ data: [session, child], cursor: {} })
-      if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
-      if (url.pathname === `/api/session/${session.id}/diff`)
-        return json({ data: [{ file: "src/session.ts", additions: 2, deletions: 1, status: "modified" }] })
-      if (url.pathname === `/api/session/${session.id}/message`)
-        return json({
-          data: [
-            {
-              id: "msg_a1",
-              type: "assistant",
-              agent: "build",
-              model: { providerID: "provider", id: "model" },
-              content: [{ type: "text", text: "Fixed the off-by-one bound." }],
-              tokens: { input: 18420, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-              time: { created: 2, completed: 3 },
-            },
-          ],
-          cursor: {},
-        })
-      if (/^\/api\/session\/ses_unified\/(inbox|permission|form)$/.test(url.pathname)) return json({ data: [] })
-      return undefined
-    },
-  })
-
-  await setup.ready
-  const frame = await setup.waitForFrame(
-    (value) =>
-      value.includes("Fix queue off-by-one") &&
-      value.includes("18.4K tokens") &&
-      value.includes("src/session.ts") &&
-      value.includes("codex"),
-  )
-  const lines = frame.split("\n")
-  const leftColumn = lines.map((line) => line.slice(0, 28))
-  // Sessions and active work live at the top of the left sidebar; telemetry docks cleanly at the bottom.
-  const sessionsRow = leftColumn.findIndex((line) => line.includes("SESSIONS"))
-  const activeTabRow = leftColumn.findIndex((line) => line.includes("▎") && line.includes("Fix queue off-by-one"))
-  const subagentsRow = leftColumn.findIndex((line) => line.includes("SUBAGENTS"))
-  const filesRow = leftColumn.findIndex((line) => line.includes("FILES"))
-  const contextRow = leftColumn.findIndex((line) => line.includes("CONTEXT"))
-  expect(sessionsRow).toBeGreaterThanOrEqual(0)
-  expect(activeTabRow).toBeGreaterThan(sessionsRow)
-  expect(subagentsRow).toBeGreaterThan(activeTabRow)
-  expect(filesRow).toBeGreaterThan(subagentsRow)
-  expect(contextRow).toBeGreaterThan(filesRow)
-  expect(leftColumn.some((line) => line.includes("18.4K tokens"))).toBe(true)
-  expect(leftColumn.some((line) => line.includes("src/session.ts"))).toBe(true)
-  expect(leftColumn.some((line) => line.includes("codex"))).toBe(true)
-  expect(lines.some((line) => line.slice(90).includes("CONTEXT"))).toBe(false)
-})
-
-test("horizontal tab layout places compact session summary on the outer right of the top bar", async () => {
-  await using state = await tmpdir()
-  const location = { directory, project: { id: "proj_horiz", directory, canonical: directory } }
-  const session = {
-    id: "ses_horiz",
-    title: "Fix queue off-by-one",
-    projectID: "proj_horiz",
-    location: { directory },
-    agent: "build",
-    model: { providerID: "provider", id: "model" },
-    cost: 0.14,
-    tokens: { input: 18420, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-    time: { created: 1, updated: 2 },
-  }
-  await using setup = await createAppFixture({
-    width: 120,
-    height: 24,
-    state: state.path,
-    args: { sessionID: session.id },
-    config: { animations: false, tabs: { mode: "on", layout: "horizontal" } },
-    fetch: (url) => {
-      if (url.pathname === "/api/location") return json(location)
-      if (url.pathname === "/api/model")
-        return json({ location, data: [{ id: "model", providerID: "provider", name: "Model", limit: { context: 200000 }, variants: [] }] })
-      if (url.pathname === "/api/provider") return json({ location, data: [{ id: "provider", name: "Provider" }] })
-      if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
-      if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
-      if (url.pathname === `/api/session/${session.id}/diff`)
-        return json({ data: [{ file: "src/session.ts", additions: 2, deletions: 1, status: "modified" }] })
-      if (url.pathname === `/api/session/${session.id}/message`)
-        return json({
-          data: [
-            {
-              id: "msg_h1",
-              type: "assistant",
-              agent: "build",
-              model: { providerID: "provider", id: "model" },
-              content: [{ type: "text", text: "Fixed." }],
-              tokens: { input: 18420, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-              time: { created: 2, completed: 3 },
-            },
-          ],
-          cursor: {},
-        })
-      if (/^\/api\/session\/ses_horiz\/(inbox|permission|form)$/.test(url.pathname)) return json({ data: [] })
-      return undefined
-    },
-  })
-
-  await setup.ready
-  const frame = await setup.waitForFrame((value) => {
-    const topBar = value.split("\n")[0] ?? ""
-    return topBar.includes("Fix queue off-by-one") && topBar.includes("18.4K 9%") && topBar.includes("+2 -1")
-  })
-  const topBar = frame.split("\n")[0]!
-  expect(topBar.indexOf("Fix queue off-by-one")).toBeLessThan(topBar.indexOf("18.4K 9%"))
-  expect(topBar.indexOf("18.4K 9%")).toBeGreaterThan(70)
-})
-
-test("sidebar.inspector hide hides inspector in vertical and horizontal views while style layout.sidebar hide hides the left sidebar", async () => {
-  await using state = await tmpdir()
-  const location = { directory, project: { id: "proj_toggle", directory, canonical: directory } }
-  const session = {
-    id: "ses_toggle",
-    title: "Keep sidebar visible",
-    projectID: "proj_toggle",
-    location: { directory },
-    agent: "build",
-    model: { providerID: "provider", id: "model" },
-    cost: 0.14,
-    tokens: { input: 18420, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-    time: { created: 1, updated: 2 },
-  }
-  const fetchMock = (url: URL) => {
+  const fetch = (url: URL) => {
     if (url.pathname === "/api/location") return json(location)
     if (url.pathname === "/api/model")
-      return json({ location, data: [{ id: "model", providerID: "provider", name: "Model", limit: { context: 200000 }, variants: [] }] })
+      return json({
+        location,
+        data: [{ id: "model", providerID: "provider", name: "Model", limit: { context: 200000 }, variants: [] }],
+      })
     if (url.pathname === "/api/provider") return json({ location, data: [{ id: "provider", name: "Provider" }] })
-    if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
+    if (url.pathname === "/api/session") return json({ data: [session, child], cursor: {} })
     if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
     if (url.pathname === `/api/session/${session.id}/diff`)
       return json({ data: [{ file: "src/session.ts", additions: 2, deletions: 1, status: "modified" }] })
@@ -361,76 +228,128 @@ test("sidebar.inspector hide hides inspector in vertical and horizontal views wh
       return json({
         data: [
           {
-            id: "msg_t1",
+            id: `msg_${sessionID}`,
             type: "assistant",
             agent: "build",
             model: { providerID: "provider", id: "model" },
-            content: [{ type: "text", text: "Inspector toggle test." }],
+            content: [{ type: "text", text: messageText }],
             tokens: { input: 18420, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
             time: { created: 2, completed: 3 },
           },
         ],
         cursor: {},
       })
-    if (/^\/api\/session\/ses_toggle\/(inbox|permission|form)$/.test(url.pathname)) return json({ data: [] })
+    if (new RegExp(`^/api/session/${session.id}/(inbox|permission|form)$`).test(url.pathname))
+      return json({ data: [] })
     return undefined
   }
+  return { session, fetch }
+}
 
-  // Vertical layout: sidebar.inspector: "hide" hides only the inspector while keeping tabs in the left sidebar.
-  await using vertical = await createAppFixture({
+test("sidebar.inspector left and right dock the full inspector panel on the chosen edge", async () => {
+  await using state = await tmpdir()
+  const { session, fetch } = inspectorFixture("ses_sides", "Inspect sides", "Fixed the off-by-one bound.")
+
+  await using left = await createAppFixture({
     width: 120,
     height: 30,
     state: state.path,
     args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "hide" }, tabs: { mode: "on", layout: "vertical" } },
-    fetch: fetchMock,
+    config: { animations: false, sidebar: { inspector: "left" } },
+    fetch,
   })
-  await vertical.ready
-  const verticalFrame = await vertical.waitForFrame(
-    (value) => value.includes("Keep sidebar visible") && value.includes("Inspector toggle test."),
+  await left.ready
+  const leftFrame = await left.waitForFrame(
+    (value) => value.includes("18.4K tokens") && value.includes("src/session.ts") && value.includes("codex"),
   )
-  expect(verticalFrame.split("\n").some((line) => line.slice(0, 28).includes("Keep sidebar visible"))).toBe(true)
-  expect(verticalFrame.includes("18.4K tokens")).toBe(false)
-  expect(verticalFrame.includes("src/session.ts")).toBe(false)
+  const leftLines = leftFrame.split("\n")
+  const leftColumn = leftLines.map((line) => line.slice(0, 28))
+  expect(leftColumn.some((line) => line.includes("SUBAGENTS"))).toBe(true)
+  expect(leftColumn.some((line) => line.includes("FILES"))).toBe(true)
+  expect(leftColumn.some((line) => line.includes("CONTEXT"))).toBe(true)
+  expect(leftColumn.some((line) => line.includes("18.4K tokens"))).toBe(true)
+  expect(leftLines.some((line) => line.slice(90).includes("CONTEXT"))).toBe(false)
+  expect(leftFrame).not.toContain("SESSIONS")
 
-  // Horizontal layout: sidebar.inspector: "hide" hides the outer-right inspector summary in the top tab bar.
-  await using horizontal = await createAppFixture({
+  await using right = await createAppFixture({
+    width: 120,
+    height: 30,
+    state: state.path,
+    args: { sessionID: session.id },
+    config: { animations: false, sidebar: { inspector: "right" } },
+    fetch,
+  })
+  await right.ready
+  const rightFrame = await right.waitForFrame(
+    (value) => value.includes("18.4K tokens") && value.includes("src/session.ts") && value.includes("codex"),
+  )
+  const rightLines = rightFrame.split("\n")
+  const rightColumn = rightLines.map((line) => line.slice(92))
+  expect(rightColumn.some((line) => line.includes("SUBAGENTS"))).toBe(true)
+  expect(rightColumn.some((line) => line.includes("FILES"))).toBe(true)
+  expect(rightColumn.some((line) => line.includes("CONTEXT"))).toBe(true)
+  expect(rightLines.some((line) => line.slice(0, 28).includes("CONTEXT"))).toBe(false)
+})
+
+test("sidebar.inspector top and bottom place the compact one-line status bar at the chosen edge", async () => {
+  await using state = await tmpdir()
+  const { session, fetch } = inspectorFixture("ses_bars", "Inspect bars", "Bar placement test.")
+
+  await using top = await createAppFixture({
     width: 120,
     height: 24,
     state: state.path,
     args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "hide" }, tabs: { mode: "on", layout: "horizontal" } },
-    fetch: fetchMock,
+    config: { animations: false, sidebar: { inspector: "top" } },
+    fetch,
   })
-  await horizontal.ready
-  const horizontalFrame = await horizontal.waitForFrame(
-    (value) => (value.split("\n")[0] ?? "").includes("Keep sidebar visible") && value.includes("Inspector toggle test."),
-  )
-  const topBar = horizontalFrame.split("\n")[0]!
-  expect(topBar.includes("Keep sidebar visible")).toBe(true)
-  expect(topBar.includes("18.4K 9%")).toBe(false)
-  expect(topBar.includes("+2 -1")).toBe(false)
+  await top.ready
+  const topFrame = await top.waitForFrame((value) => {
+    const first = value.split("\n")[0] ?? ""
+    return first.includes("18.4K 9%") && first.includes("+2 -1")
+  })
+  const topLines = topFrame.split("\n")
+  expect(topLines[0]).toContain("18.4K 9%")
+  expect(topLines[0]).toContain("+2 -1")
+  expect(topLines.at(-1)).not.toContain("18.4K 9%")
 
-  // Explicit style.toml [layout] sidebar = "hide" hides the docked left sidebar and falls back to top tabs.
-  await using hidden = await createAppFixture({
+  await using bottom = await createAppFixture({
     width: 120,
     height: 24,
     state: state.path,
     args: { sessionID: session.id },
-    style: { sidebar: "hide" },
-    config: { animations: false, tabs: { mode: "on", layout: "vertical" } },
-    fetch: fetchMock,
+    config: { animations: false, sidebar: { inspector: "bottom" } },
+    fetch,
   })
-  await hidden.ready
-  const hiddenFrame = await hidden.waitForFrame(
-    (value) => (value.split("\n")[0] ?? "").includes("Keep sidebar visible") && value.includes("Inspector toggle test."),
-  )
-  const hiddenLines = hiddenFrame.split("\n")
-  expect(hiddenLines[0]!.includes("Keep sidebar visible")).toBe(true)
-  expect(hiddenLines.slice(1).some((line) => line.slice(0, 28).includes("Keep sidebar visible"))).toBe(false)
-  expect(hiddenFrame.includes("18.4K tokens")).toBe(false)
+  await bottom.ready
+  const bottomFrame = await bottom.waitForFrame((value) => {
+    const last = value.trimEnd().split("\n").at(-1) ?? ""
+    return last.includes("18.4K 9%") && last.includes("+2 -1")
+  })
+  const bottomLines = bottomFrame.trimEnd().split("\n")
+  expect(bottomLines.at(-1)).toContain("18.4K 9%")
+  expect(bottomLines.at(-1)).toContain("+2 -1")
+  expect(bottomLines[0]).not.toContain("18.4K 9%")
+})
 
-  // Inside Herdr, default sidebar.inspector ("auto") and tabs.mode ("auto") both hide automatically.
+test("sidebar.inspector off hides the inspector and auto hides it inside Herdr", async () => {
+  await using state = await tmpdir()
+  const { session, fetch } = inspectorFixture("ses_hidden", "Hidden inspector", "Inspector hidden test.")
+
+  await using off = await createAppFixture({
+    width: 120,
+    height: 24,
+    state: state.path,
+    args: { sessionID: session.id },
+    config: { animations: false, sidebar: { inspector: "off" } },
+    fetch,
+  })
+  await off.ready
+  const offFrame = await off.waitForFrame((value) => value.includes("Inspector hidden test."))
+  expect(offFrame).not.toContain("18.4K tokens")
+  expect(offFrame).not.toContain("src/session.ts")
+
+  // Inside Herdr, default sidebar.inspector ("auto") hides automatically.
   await using muxAuto = await createAppFixture({
     width: 120,
     height: 24,
@@ -438,10 +357,10 @@ test("sidebar.inspector hide hides inspector in vertical and horizontal views wh
     args: { sessionID: session.id },
     environment: { HERDR_ENV: "1" },
     config: { animations: false },
-    fetch: fetchMock,
+    fetch,
   })
   await muxAuto.ready
-  const muxAutoFrame = await muxAuto.waitForFrame((value) => value.includes("Inspector toggle test."))
-  expect(muxAutoFrame.includes("18.4K tokens")).toBe(false)
-  expect(muxAutoFrame.includes("src/session.ts")).toBe(false)
+  const muxAutoFrame = await muxAuto.waitForFrame((value) => value.includes("Inspector hidden test."))
+  expect(muxAutoFrame).not.toContain("18.4K tokens")
+  expect(muxAutoFrame).not.toContain("src/session.ts")
 })

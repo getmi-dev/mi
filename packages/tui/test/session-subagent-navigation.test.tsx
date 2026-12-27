@@ -12,7 +12,7 @@ test("Down moves through a multi-line prompt before opening the subagent picker 
     args: { sessionID: active.id },
     config: {
       animations: false,
-      tabs: { mode: "off" },
+      sidebar: { inspector: "off" },
       keybinds: { "prompt.history.next": "none", "prompt.history.previous": "none" },
     },
     fetch: (url) => {
@@ -65,7 +65,7 @@ test("Home and End navigate a subagent transcript", async () => {
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: child.id },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [child], cursor: {} })
@@ -96,7 +96,7 @@ test("running subagents show in the prompt footer and open from the Subagents pi
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: parent.id },
     fetch: (url) => {
       if (url.pathname === "/api/session/active") return json({ data: { [child.id]: { type: "running" } } })
@@ -137,7 +137,7 @@ test("subagent spawned live via session.created fetches and renders its transcri
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: parent.id },
     fetch: (url) => {
       if (url.pathname === "/api/session/active") return json({ data: {} })
@@ -230,7 +230,7 @@ test("inline subagent picker resets inactive filter when switching to another se
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, tabs: { mode: "off" } },
+    config: { animations: false, sidebar: { inspector: "off" } },
     args: { sessionID: sessionA.id },
     fetch: (url) => {
       if (url.pathname === "/api/session/active") return json({ data: { [childB.id]: { type: "running" } } })

@@ -27,7 +27,7 @@ test("a wrapped URL in a user message opens in full from any row without the mes
   await using setup = await createAppFixture({
     width: 64,
     height: 30,
-    config: { animations: false, session: { verbosity: "medium" }, tabs: { mode: "off" } },
+    config: { animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } },
     args: { sessionID: session.id },
     fetch: (request) => {
       if (request.pathname === "/api/session") return json({ data: [session], cursor: {} })
@@ -83,7 +83,7 @@ test("clicking a local PDF link in an assistant reply opens it with the system v
     width: 80,
     height: 24,
     local: true,
-    config: { animations: false, session: { verbosity: "medium" }, tabs: { mode: "off" } },
+    config: { animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } },
     args: { sessionID: session.id },
     fetch: (request) => {
       if (request.pathname === "/api/session") return json({ data: [session], cursor: {} })
@@ -128,7 +128,7 @@ test("clicking a local PDF link on a remote server shows an error without openin
     width: 80,
     height: 24,
     local: false,
-    config: { animations: false, session: { verbosity: "medium" }, tabs: { mode: "off" } },
+    config: { animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } },
     args: { sessionID: session.id },
     fetch: (request) => {
       if (request.pathname === "/api/session") return json({ data: [session], cursor: {} })
@@ -173,7 +173,7 @@ test("clicking a relative file link resolves it against the session directory an
     width: 80,
     height: 24,
     local: true,
-    config: { animations: false, session: { verbosity: "medium" }, tabs: { mode: "off" } },
+    config: { animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } },
     args: { sessionID: localSession.id },
     fetch: (request) => {
       if (request.pathname === "/api/session") return json({ data: [localSession], cursor: {} })
@@ -224,7 +224,7 @@ test("clicking a local image link in an assistant reply still opens Mi's built-i
     width: 80,
     height: 24,
     local: true,
-    config: { animations: false, session: { verbosity: "medium" }, tabs: { mode: "off" } },
+    config: { animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } },
     args: { sessionID: localSession.id },
     fetch: (request) => {
       if (request.pathname === "/api/session") return json({ data: [localSession], cursor: {} })

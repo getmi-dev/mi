@@ -34,7 +34,7 @@ export const SCHEMA = {
   layout: {
     doc: "Interface layout and chrome",
     fields: {
-      sidebar: { kind: "enum", values: ["auto", "hide"], default: "auto", doc: "auto | hide (hides left sidebar; open tabs move to the top bar)" },
+      sidebar: { kind: "enum", values: ["auto", "hide"], default: "auto", doc: "auto | hide (default inspector sidebar visibility when sidebar.inspector is auto)" },
       surfaces: { kind: "enum", values: ["panel", "flat"], default: "panel", doc: "panel (raised prompt and tool surfaces) | flat (transparent terminal surfaces)" },
       prompt_footer: { kind: "enum", values: ["inside", "below", "hidden"], default: "inside", doc: "Where agent/model/mode metadata sits: inside | below | hidden" },
     },
@@ -111,7 +111,7 @@ export const SCHEMA = {
       transcript_padding: { kind: "int", min: 0, max: 8, default: 2, doc: "Left and right padding of the transcript" },
       prompt_padding: { kind: "int", min: 0, max: 8, default: 2, doc: "Left and right padding inside the prompt" },
       dialog_padding: { kind: "int", min: 0, max: 6, default: 0, doc: "Extra padding inside dialogs" },
-      sidebar_width: { kind: "int", min: 20, max: 72, default: 28, doc: "Left sidebar width" },
+      sidebar_width: { kind: "int", min: 20, max: 72, default: 28, doc: "Session inspector sidebar width" },
     },
   },
   icons: {

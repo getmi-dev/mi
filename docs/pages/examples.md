@@ -59,7 +59,7 @@ Let an agent run authenticated smoke tests or scripts without pasting tokens int
 
 Save a reusable preset in `~/.config/mi/presets/<name>.toml` (inheriting from a built-in preset like `claude` with compact density, ASCII borders, and custom icons) and select it in `~/.config/mi/style.toml` for live hot-reload.
 
-In standalone terminals, `tabs.mode` and `sidebar.inspector` default to `"auto"` and show automatically; inside Herdr, Rex, or cmux, both hide automatically so the multiplexer owns panes and chrome (set `tabs.mode: "on"` or `sidebar.inspector: "show"` in `config.json` to keep either visible). See [Custom presets](styling.md#custom-presets) and [Configuration](configuration.md#tabs).
+In standalone terminals, `sidebar.inspector` defaults to `"auto"` (docked left) and hides automatically inside Herdr, Rex, or cmux so the multiplexer owns panes and chrome (set `sidebar.inspector` to `"left"`, `"right"`, `"top"`, `"bottom"`, or `"off"` in `config.json` to place or hide it explicitly). See [Custom presets](styling.md#custom-presets) and [Configuration](configuration.md#session-inspector-view).
 
 ## 6. Weekly hygiene loop: `/mi-improve`
 

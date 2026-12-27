@@ -31,7 +31,7 @@ test("fires user keybinds for status.show and mode.plan", async () => {
     height: 30,
     config: {
       animations: false,
-      tabs: { mode: "off" },
+      sidebar: { inspector: "off" },
       keybinds: {
         "status.show": "f6",
         "mode.plan": "f7",
