@@ -80,7 +80,6 @@ const COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "session.undo": ["undo", "rewind", "checkpoint", "rollback"],
   "messages.copy": ["copy"],
   "session.export": ["export"],
-  "diff.open": ["diff"],
   "session.cd": ["cd", "cwd"],
   "prompt.skills": ["skills", "skill"],
   "worktrees.open": ["worktree", "worktrees"],
