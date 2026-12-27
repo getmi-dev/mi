@@ -229,35 +229,49 @@ function createLayer(input: () => KeymapLayer, meta?: { readonly plugin?: string
   // The keymap rebuilds a re-registered layer when a command's `opencode` object is new,
   // so each command keeps one object while its data is unchanged.
   const stable = new Map<string, KeymapCommand & { readonly id: string }>()
-  useBindings(() => {
+  const compiled = createMemo(() => {
     const layer = input()
     const { commands, bindings, mode, ...options } = layer
     const grouped = groupCommands(commands)
+    const buildCommand = (command: KeymapCommand & { readonly id: string }) => {
+      const previous = stable.get(command.id)
+      if (previous && sameData(previous, command))
+        Object.assign(
+          previous,
+          Object.fromEntries(Object.entries(command).filter(([, value]) => typeof value === "function")),
+        )
+      else stable.set(command.id, command)
+      const kept = stable.get(command.id)!
+      const { id, description, group, palette, bind, run, ...definition } = kept
+      return {
+        ...definition,
+        name: id,
+        opencode: kept,
+        ...(meta?.plugin ? { plugin: meta.plugin } : {}),
+        run: (context: CommandContext<Renderable, KeyEvent>) => run(value.input(id), context.event),
+        ...(description === undefined ? {} : { desc: description }),
+        ...(group === undefined ? {} : { category: group }),
+        ...(palette === undefined ? {} : { namespace: "palette" }),
+      }
+    }
+    // Commands with `palette` or `slash` on a default-mode layer stay reachable while
+    // Command Palette (`dialog` mode) or slash autocomplete (`autocomplete` mode) is open,
+    // without relaxing modal isolation for their keybindings.
+    const promoteDiscoverable = mode === undefined
+    const globalCommands = promoteDiscoverable
+      ? grouped.named.filter((command) => Boolean(command.palette || command.slash)).map(buildCommand)
+      : []
+    const localCommands = (
+      promoteDiscoverable
+        ? grouped.named.filter((command) => !command.palette && !command.slash)
+        : grouped.named
+    ).map(buildCommand)
     return {
-      ...options,
-      enabled: enabled() ? options.enabled : false,
-      ...(mode === "global" ? {} : { mode: mode ?? MODE.base }),
-      commands: grouped.named.map((command) => {
-        const previous = stable.get(command.id)
-        if (previous && sameData(previous, command))
-          Object.assign(
-            previous,
-            Object.fromEntries(Object.entries(command).filter(([, value]) => typeof value === "function")),
-          )
-        else stable.set(command.id, command)
-        const kept = stable.get(command.id)!
-        const { id, description, group, palette, bind, run, ...definition } = kept
-        return {
-          ...definition,
-          name: id,
-          opencode: kept,
-          ...(meta?.plugin ? { plugin: meta.plugin } : {}),
-          run: (context: CommandContext<Renderable, KeyEvent>) => run(value.input(id), context.event),
-          ...(description === undefined ? {} : { desc: description }),
-          ...(group === undefined ? {} : { category: group }),
-          ...(palette === undefined ? {} : { namespace: "palette" }),
-        }
-      }),
+      options,
+      mode,
+      resolvedEnabled: enabled() ? options.enabled : false,
+      localCommands,
+      globalCommands,
       bindings: [
         ...grouped.inline.map((command) => ({
           key: command.bind,
@@ -280,6 +294,27 @@ function createLayer(input: () => KeymapLayer, meta?: { readonly plugin?: string
         }),
         ...(bindings ?? []).flatMap((id) => value.config.keybinds.get(id)),
       ],
+    }
+  })
+
+  useBindings(() => {
+    const state = compiled()
+    return {
+      ...state.options,
+      enabled: state.resolvedEnabled,
+      ...(state.mode === "global" ? {} : { mode: state.mode ?? MODE.base }),
+      commands: state.localCommands,
+      bindings: state.bindings,
+    }
+  })
+
+  useBindings(() => {
+    const state = compiled()
+    return {
+      ...state.options,
+      enabled: state.globalCommands.length > 0 ? state.resolvedEnabled : false,
+      commands: state.globalCommands,
+      bindings: [],
     }
   })
 }
