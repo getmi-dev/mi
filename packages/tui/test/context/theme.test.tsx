@@ -2,9 +2,11 @@
 import { CliRenderEvents, RGBA, type TerminalColors } from "@opentui/core"
 import { testRender } from "@opentui/solid"
 import { expect, test } from "bun:test"
+import { mkdir, writeFile } from "node:fs/promises"
+import path from "node:path"
 import { resolveThemeDocument } from "@opencode/theme/tui"
 import { ConfigProvider, type Info } from "../../src/config"
-import { ThemeProvider, useTheme, useThemes } from "../../src/context/theme"
+import { createThemeSource, ThemeProvider, useTheme, useThemes } from "../../src/context/theme"
 import { DEFAULT_THEMES, parseTheme } from "../../src/theme"
 import { emptyThemeSource, tmpdir } from "../fixture/fixture"
 import { sampleThemeV2 } from "../fixture/theme"
@@ -190,5 +192,70 @@ test("isolates theme state, custom themes, and mode across concurrent ThemeProvi
   } finally {
     if (!appB.renderer.isDestroyed) appB.renderer.destroy()
     if (!appA.renderer.isDestroyed) appA.renderer.destroy()
+  }
+})
+
+test("hot-reloads custom .json themes on create and save in config and project .mi/themes", async () => {
+  await using temporary = await tmpdir()
+  const configDir = path.join(temporary.path, "config")
+  const projectDir = path.join(temporary.path, "project")
+  await mkdir(path.join(configDir, "themes"), { recursive: true })
+  await mkdir(path.join(projectDir, ".mi", "themes"), { recursive: true })
+
+  const settings: Info = {}
+  let themes!: ReturnType<typeof useThemes>
+  let theme!: ReturnType<typeof useTheme>
+  function Probe() {
+    themes = useThemes()
+    theme = useTheme()
+    return null
+  }
+  const app = await testRender(() => (
+    <TestTuiContexts paths={{ state: temporary.path }}>
+      <ConfigProvider
+        config={createTuiResolvedConfig(settings)}
+        service={{ get: async () => settings, update: async () => settings }}
+      >
+        <ThemeProvider
+          mode="dark"
+          initialTheme={{ name: "mi", mode: "dark" }}
+          source={createThemeSource(configDir, { cwd: projectDir })}
+        >
+          <Probe />
+        </ThemeProvider>
+      </ConfigProvider>
+    </TestTuiContexts>
+  ))
+
+  try {
+    app.renderer.start()
+    await app.waitFor(() => themes?.ready === true)
+    expect(themes.has("live-json")).toBeFalse()
+
+    // Create a partial custom .json theme in ~/.config/mi/themes -> discovered automatically.
+    const configThemeFile = path.join(configDir, "themes", "live-json.json")
+    await writeFile(
+      configThemeFile,
+      JSON.stringify({ theme: { background: "#112233", text: "#f0f0f0", primary: "#ff5500" } }),
+    )
+    await app.waitFor(() => themes.has("live-json"))
+    expect(themes.set("live-json")).toBeTrue()
+    expect(theme.background.base.equals(RGBA.fromHex("#112233"))).toBeTrue()
+
+    // Edit and save the .json theme -> live background updates immediately.
+    await writeFile(
+      configThemeFile,
+      JSON.stringify({ theme: { background: "#223344", text: "#f0f0f0", primary: "#ff5500" } }),
+    )
+    await app.waitFor(() => theme.background.base.equals(RGBA.fromHex("#223344")))
+
+    // Create a project-scoped .mi/themes/*.json override -> hot-reloads and overrides global.
+    await writeFile(
+      path.join(projectDir, ".mi", "themes", "live-json.json"),
+      JSON.stringify({ theme: { background: "#334455", text: "#f0f0f0", primary: "#ff5500" } }),
+    )
+    await app.waitFor(() => theme.background.base.equals(RGBA.fromHex("#334455")))
+  } finally {
+    app.renderer.destroy()
   }
 })

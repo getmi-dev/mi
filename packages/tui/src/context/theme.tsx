@@ -20,7 +20,7 @@ import type { StyleSnapshot } from "../style/load"
 import { derivePalette, overlayTheme, resolveStyleColors, type StyleColors } from "../style/colors"
 import { generateThinkingSyntax } from "../routes/session/thinking-syntax"
 import { generateSystem, terminalMode } from "../theme/system"
-import { discoverThemes } from "../theme/discovery"
+import { discoverThemes, watchThemes } from "../theme/discovery"
 import { createComponentTheme, type ComponentTheme } from "../theme/component"
 import {
   createEffect,
@@ -69,21 +69,29 @@ function createThemeErrors() {
 export type ThemeSource = Readonly<{
   discover(): Promise<Record<string, unknown>>
   subscribeRefresh?(refresh: () => void): () => void
+  watch?(onChange: () => void): () => void
 }>
 
 export const createThemeSource = (
   config: string,
   options?: { cwd?: string; subscribeRefresh?: (refresh: () => void) => () => void },
-): ThemeSource => ({
-  async discover() {
-    return discoverThemes(configDirectories(config, options?.cwd ?? process.cwd()))
-  },
-  subscribeRefresh(refresh) {
-    if (options?.subscribeRefresh) return options.subscribeRefresh(refresh)
-    process.on("SIGUSR2", refresh)
-    return () => process.off("SIGUSR2", refresh)
-  },
-})
+): ThemeSource => {
+  const cwd = options?.cwd ?? process.cwd()
+  const directories = () => configDirectories(config, cwd)
+  return {
+    async discover() {
+      return discoverThemes(directories())
+    },
+    subscribeRefresh(refresh) {
+      if (options?.subscribeRefresh) return options.subscribeRefresh(refresh)
+      process.on("SIGUSR2", refresh)
+      return () => process.off("SIGUSR2", refresh)
+    },
+    watch(onChange) {
+      return watchThemes(directories(), onChange, { cwd })
+    },
+  }
+}
 
 const THEME_REFRESH_DELAYS = [250, 1000] as const
 
@@ -336,6 +344,9 @@ const themeContext = createSimpleContext({
       )
     }
     const unsubscribeRefresh = themes.subscribeRefresh?.(refreshThemes)
+    const unsubscribeWatch = themes.watch?.(() => {
+      void syncCustomThemes()
+    })
 
     onCleanup(() => {
       disposed = true
@@ -343,6 +354,7 @@ const themeContext = createSimpleContext({
       renderer.off(CliRenderEvents.PALETTE, handlePalette)
       renderer.removeInputHandler(handleThemeNotification)
       unsubscribeRefresh?.()
+      unsubscribeWatch?.()
       for (const timeout of themeRefreshTimeouts) clearTimeout(timeout)
       themeRefreshTimeouts.length = 0
     })
