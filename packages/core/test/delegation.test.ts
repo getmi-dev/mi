@@ -22,7 +22,14 @@ beforeEach(() => {
   project = mkdtempSync(path.join(os.tmpdir(), "mi-project-"))
   fake = new FakeDriver("fake", "Fake")
   other = new FakeDriver("other", "Other")
-  core = new Core({ dataDir: root, configFile: path.join(root, "config.json"), log: () => {}, drivers: [fake, other], flushMs: 0 })
+  core = new Core({
+    dataDir: root,
+    configFile: path.join(root, "config.json"),
+    log: () => {},
+    drivers: [fake, other],
+    flushMs: 0,
+    sudoAvailable: () => true,
+  })
   core.mcpEndpoint = "http://127.0.0.1:1/mcp"
 })
 
@@ -108,7 +115,7 @@ describe("Mi's MCP server", () => {
 
   test("omits switch_harness automatically when only one usable harness exists", async () => {
     const soloFake = new FakeDriver("fake", "Fake")
-    const soloCore = new Core({ dataDir: path.join(root, "solo"), configFile: path.join(root, "solo-config.json"), log: () => {}, drivers: [soloFake], flushMs: 0 })
+    const soloCore = new Core({ dataDir: path.join(root, "solo"), configFile: path.join(root, "solo-config.json"), log: () => {}, drivers: [soloFake], flushMs: 0, sudoAvailable: () => true })
     soloCore.mcpEndpoint = "http://127.0.0.1:1/mcp"
     try {
       const { id } = soloCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
@@ -557,5 +564,30 @@ describe("worktree tool & isolated subagents", () => {
     expect(text).toContain("feat: child commit")
     expect(text).toContain("Uncommitted changes remain in")
     expect(text).toContain("?? .env")
+  })
+
+  test("read-only sandbox hides worktree and sudo in tools/list and blocks worktree mutations even in full-access", async () => {
+    repo()
+    git("add", "-A")
+    git("commit", "-q", "-m", "init")
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ sandbox: "read-only" }))
+    const { token } = await started()
+
+    const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18" })
+    expect(init.result.instructions).toBeUndefined()
+    const { tools } = (await rpc(token, "tools/list")).result
+    const names = tools.map((tool: { name: string }) => tool.name)
+    expect(names).not.toContain("worktree")
+    expect(names).not.toContain("sudo")
+
+    expect((await callTool(token, "worktree", { branch: "feat/ro" })).result).toMatchObject({
+      isError: true,
+      content: [{ text: 'Blocked by Mi permission rule git.worktree "*"' }],
+    })
+    expect((await callTool(token, "subagent", { harness: "other", prompt: "edit", worktree: true })).result).toMatchObject({
+      isError: true,
+      content: [{ text: 'Blocked by Mi permission rule git.worktree "*"' }],
+    })
+    expect(core.store.worktrees()).toEqual([])
   })
 })

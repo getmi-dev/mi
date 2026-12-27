@@ -3,8 +3,9 @@ import { chmodSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:f
 import os from "node:os"
 import path from "node:path"
 import { Core } from "../src/core"
-import { execSudo, sudoCommandResources } from "../src/sudo"
+import { execSudo, nativeSudoAvailability, sudoCommandResources, sudoSubject } from "../src/sudo"
 import { FakeDriver } from "./fake-driver"
+import { waitUntil } from "./fixture"
 
 let root: string
 let project: string
@@ -21,7 +22,7 @@ async function rpc(token: string, method: string, params?: Record<string, unknow
     token,
   )
   return res?.json() as Promise<{
-    result?: { tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean }
+    result?: { instructions?: string; tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean }
     error?: { message: string }
   }>
 }
@@ -37,6 +38,7 @@ beforeEach(() => {
     log: () => {},
     drivers: [fake],
     flushMs: 0,
+    sudoAvailable: () => true,
   })
   core.mcpEndpoint = "http://127.0.0.1:1/mcp"
 })
@@ -269,6 +271,8 @@ exit 127
 
 describe("execSudo (macOS osascript)", () => {
   test("runs via osascript SecurityAgent, preserves cwd/stdout/stderr/exit_code, and handles cancel/headless", async () => {
+    const subDir = path.join(project, "sub")
+    mkdirSync(subDir, { recursive: true })
     const promptLog = path.join(root, "osa-prompt.log")
     const fakeOsascript = path.join(root, "fake-osascript")
     writeFileSync(
@@ -283,7 +287,7 @@ printf '%s' "$4" > ${JSON.stringify(promptLog)}
     chmodSync(fakeOsascript, 0o700)
 
     const output = await execSudo(
-      { command: "pwd; echo out-line; echo err-line >&2; exit 3", reason: "Inspect system service" },
+      { command: "pwd; echo out-line; echo err-line >&2; exit 3", reason: "Inspect system service", cwd: "sub" },
       {
         directory: project,
         harness: "claude",
@@ -296,11 +300,12 @@ printf '%s' "$4" > ${JSON.stringify(promptLog)}
     )
 
     expect(output).toContain("exit_code: 3")
-    expect(output).toContain(project)
+    expect(output).toContain(path.join(project, "sub"))
     expect(output).toContain("out-line")
     expect(output).toContain("err-line")
     const shownPrompt = await Bun.file(promptLog).text()
     expect(shownPrompt).toContain("Mi (claude): Inspect system service")
+    expect(shownPrompt).toContain(`Directory: ${path.join(project, "sub")}`)
     expect(shownPrompt).toContain("$ sudo pwd; echo out-line")
 
     const fakeCancelOsa = path.join(root, "fake-osascript-cancel")
@@ -394,6 +399,7 @@ describe("Core MCP sudo tool & permissions", () => {
       log: (message, extra) => logged.push({ message, extra }),
       drivers: [denyFake],
       flushMs: 0,
+      sudoAvailable: () => true,
     })
     denyCore.mcpEndpoint = "http://127.0.0.1:1/mcp"
     try {
@@ -437,13 +443,186 @@ describe("Core MCP sudo tool & permissions", () => {
     }
   })
 
-  test("plan mode denies sudo tool calls", async () => {
+  test("plan mode hides sudo in tools/list and instructions and denies stale sudo calls", async () => {
     const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access", agent: "plan" })
     await core.prompt(id, { id: "msg_1", text: "go", files: [], delivery: "steer" })
     const mi = fake.last.input.mcpServers?.find((s) => s.name === "mi")
     const mcpToken = mi?.type === "remote" ? mi.url.split("/").pop()! : ""
+    const init = await rpc(mcpToken, "initialize", { protocolVersion: "2025-06-18" })
+    expect(init?.result?.instructions).toBeUndefined()
+    const list = await rpc(mcpToken, "tools/list")
+    expect(list?.result?.tools?.some((t) => t.name === "sudo")).toBe(false)
     const res = await rpc(mcpToken, "tools/call", { name: "sudo", arguments: { command: "id" } })
     expect(res?.result?.isError).toBe(true)
     expect(res?.result?.content?.[0]?.text).toContain("Blocked by Mi permission rule")
+  })
+
+  test("nativeSudoAvailability detects desktop, headless, SSH, Windows, and missing binaries", () => {
+    const fakeBin = path.join(root, "fake-bin")
+    writeFileSync(fakeBin, "#!/bin/sh\nexit 0\n", { mode: 0o700 })
+    chmodSync(fakeBin, 0o700)
+
+    expect(nativeSudoAvailability({ platform: "win32", env: {} })).toMatchObject({ available: false })
+    expect(nativeSudoAvailability({ platform: "linux", env: { DISPLAY: ":0", SSH_CONNECTION: "1 2 3 4" }, pkexecBin: fakeBin })).toMatchObject({
+      available: false,
+    })
+    expect(nativeSudoAvailability({ platform: "linux", env: {}, pkexecBin: fakeBin })).toMatchObject({ available: false })
+    expect(nativeSudoAvailability({ platform: "linux", env: { WAYLAND_DISPLAY: "wayland-1" }, pkexecBin: fakeBin })).toEqual({
+      available: true,
+    })
+    expect(nativeSudoAvailability({ platform: "darwin", env: {}, osascriptBin: fakeBin })).toEqual({ available: true })
+    expect(nativeSudoAvailability({ platform: "darwin", env: { SSH_TTY: "/dev/ttys0" }, osascriptBin: fakeBin })).toMatchObject({
+      available: false,
+    })
+  })
+
+  test("sudoSubject resolves cwd, external directories, opaque warnings, and always forces one-shot confirmation", () => {
+    const sub = sudoSubject(
+      { command: "cat passwd", reason: "Check users", cwd: "/etc" },
+      project,
+      { sandbox: { mode: "workspace-write", network: false, writable: [] } },
+    )
+    expect(sub.cwd).toBe("/etc")
+    expect(sub.subject.action).toBe("sudo")
+    expect(sub.subject.resources).toEqual(["cat passwd"])
+    expect(sub.subject.external).toContain("/etc/*")
+    expect(sub.subject.reads).toEqual({ resources: ["/etc/passwd"], external: ["/etc/*"] })
+    expect(sub.subject.save).toEqual([])
+    expect(sub.subject.askReason).toContain("outside the workspace-write sandbox")
+    expect(sub.subject.askReason).toContain("network access")
+    expect(sub.subject.metadata).toMatchObject({
+      command: "cat passwd",
+      reason: "Check users",
+      cwd: "/etc",
+      required: true,
+    })
+
+    const opaque = sudoSubject({ command: "$(printf rm) -rf /tmp/x" }, project)
+    expect(opaque.subject.resources).toEqual(["$(printf rm) -rf /tmp/x"])
+    expect(opaque.subject.unverifiable).toContain("command substitution")
+    expect(opaque.subject.askReason).toContain("command substitution")
+    expect(opaque.subject.save).toEqual([])
+  })
+
+  test("sudo always requires Mi TUI one-shot confirmation even in full-access + workspace-write sandbox and rejects on decline", async () => {
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ sandbox: { mode: "workspace-write", network: false } }))
+    const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+    await core.prompt(id, { id: "msg_1", text: "go", files: [], delivery: "steer" })
+    const mi = fake.last.input.mcpServers?.find((s) => s.name === "mi")
+    const mcpToken = mi?.type === "remote" ? mi.url.split("/").pop()! : ""
+
+    const pending = rpc(mcpToken, "tools/call", {
+      name: "sudo",
+      arguments: { command: "systemctl restart nginx", reason: "Reload config", cwd: "/etc" },
+    })
+    await waitUntil(() => core.view(id).permissions.length === 1)
+    const req = core.view(id).permissions[0]!
+    expect(req.action).toBe("sudo")
+    expect(req.save).toBeUndefined()
+    expect(req.metadata).toMatchObject({
+      command: "systemctl restart nginx",
+      reason: "Reload config",
+      cwd: "/etc",
+      required: true,
+      warning: expect.stringContaining("outside the workspace-write sandbox"),
+    })
+
+    core.session(id).reply(req.id, { decision: "reject", message: "Not now" })
+    const res = await pending
+    expect(res?.result?.isError).toBe(true)
+    expect(res?.result?.content?.[0]?.text).toContain("Not now")
+  })
+
+  test("sudo enforces shell, read, edit, and external_directory deny rules before prompting", async () => {
+    writeFileSync(
+      path.join(root, "config.json"),
+      JSON.stringify({
+        permissions: {
+          shell: { "rm *": "deny" },
+          read: { "*.env": "deny" },
+          edit: { "*.secret": "deny" },
+          external_directory: { "/etc/*": "deny" },
+        },
+      }),
+    )
+    const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+    await core.prompt(id, { id: "msg_1", text: "go", files: [], delivery: "steer" })
+    const mi = fake.last.input.mcpServers?.find((s) => s.name === "mi")
+    const mcpToken = mi?.type === "remote" ? mi.url.split("/").pop()! : ""
+
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ command: "rm -rf /tmp/x" }, 'shell "rm *"'],
+      [{ command: "cat .env" }, 'read "*.env"'],
+      [{ command: "tee app.secret" }, 'edit "*.secret"'],
+      [{ command: "ls", cwd: "/etc" }, 'external_directory "/etc/*"'],
+    ]
+    for (const [args, rule] of cases) {
+      const res = await rpc(mcpToken, "tools/call", { name: "sudo", arguments: args })
+      expect(res?.result?.isError).toBe(true)
+      expect(res?.result?.content?.[0]?.text).toContain(`Blocked by Mi permission rule ${rule}`)
+      expect(core.view(id).permissions).toHaveLength(0)
+    }
+  })
+
+  test("sudo is hidden in read-only sandbox, blanket deny, unavailable host env, and subagents (but stays exposed with narrower exceptions)", async () => {
+    // 1. read-only sandbox
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ sandbox: "read-only" }))
+    const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+    await core.prompt(id, { id: "msg_1", text: "go", files: [], delivery: "steer" })
+    const mi = fake.last.input.mcpServers?.find((s) => s.name === "mi")
+    const mcpToken = mi?.type === "remote" ? mi.url.split("/").pop()! : ""
+    expect((await rpc(mcpToken, "tools/list"))?.result?.tools?.some((t) => t.name === "sudo")).toBe(false)
+    expect((await rpc(mcpToken, "initialize", { protocolVersion: "2025-06-18" }))?.result?.instructions).toBeUndefined()
+    const stale = await rpc(mcpToken, "tools/call", { name: "sudo", arguments: { command: "id" } })
+    expect(stale?.result?.isError).toBe(true)
+    expect(stale?.result?.content?.[0]?.text).toContain('Blocked by Mi permission rule sudo "*"')
+
+    // 2. blanket deny
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ permissions: { sudo: "deny" } }))
+    expect((await rpc(mcpToken, "tools/list"))?.result?.tools?.some((t) => t.name === "sudo")).toBe(false)
+
+    // 3. deny-by-default with narrower allow exception keeps sudo exposed
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ permissions: { sudo: { "*": "deny", "apt *": "allow" } } }))
+    expect((await rpc(mcpToken, "tools/list"))?.result?.tools?.some((t) => t.name === "sudo")).toBe(true)
+
+    // 4. subagent sessions never expose or accept sudo even when Mi's MCP server is mounted
+    const child = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access", parent: id })
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({}))
+    const childToken = (core as unknown as { mcpToken(session: string): string }).mcpToken(child.id)
+    expect((await rpc(childToken, "tools/list"))?.result?.tools?.some((t) => t.name === "sudo")).toBe(false)
+    expect((await rpc(childToken, "initialize", { protocolVersion: "2025-06-18" }))?.result?.instructions).toBeUndefined()
+    const childCall = await rpc(childToken, "tools/call", { name: "sudo", arguments: { command: "id" } })
+    expect(childCall?.result?.isError).toBe(true)
+    expect(childCall?.result?.content?.[0]?.text).toContain("Unknown tool sudo")
+
+    // 5. unavailable host environment (headless / SSH / Windows)
+    const headlessFake = new FakeDriver("fake", "Fake")
+    const headlessCore = new Core({
+      dataDir: path.join(root, "headless-data"),
+      configFile: path.join(root, "headless-config.json"),
+      log: () => {},
+      drivers: [headlessFake],
+      flushMs: 0,
+      sudoAvailable: () => false,
+    })
+    headlessCore.mcpEndpoint = "http://127.0.0.1:1/mcp"
+    try {
+      const { id: hid } = headlessCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      await headlessCore.prompt(hid, { id: "msg_h", text: "go", files: [], delivery: "steer" })
+      const hmi = headlessFake.last.input.mcpServers?.find((s) => s.name === "mi")
+      const hToken = hmi?.type === "remote" ? hmi.url.split("/").pop()! : ""
+      const listRes = await headlessCore.serveMcp(
+        new Request(`http://127.0.0.1:1/mcp/${hToken}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        }),
+        hToken,
+      )
+      const listJson = (await listRes!.json()) as { result?: { tools?: Array<{ name: string }> } }
+      expect(listJson.result?.tools?.some((t) => t.name === "sudo")).toBe(false)
+    } finally {
+      await headlessCore.close()
+    }
   })
 })

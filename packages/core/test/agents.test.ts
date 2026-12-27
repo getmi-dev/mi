@@ -147,6 +147,8 @@ describe("subagent preset files", () => {
       expect(check("bash", { command: "sed -i 's/a/b/' src/math.ts" })).toBe("deny")
       expect(check("bash", { command: "cat src/math.ts > copy.ts" })).toBe("deny")
       expect(check("bash", { command: "cat .env" })).toBe("deny")
+      expect(judge(policy, { action: "sudo", resources: ["id"], external: [], save: [], metadata: {} }).effect).toBe("deny")
+      expect(judge(policy, { action: "git.worktree", resources: ["mi/x"], external: [], save: [], metadata: {} }).effect).toBe("deny")
     }
   })
 })

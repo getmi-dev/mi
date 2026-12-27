@@ -52,7 +52,7 @@ import {
 import { parseMcp, type McpServer } from "./mcp"
 import { parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
 import { PluginManager, type MiToolContext, type PluginInventory, type PluginUiRequest } from "./plugins"
-import { execSudo } from "./sudo"
+import { execSudo, nativeSudoAvailability } from "./sudo"
 import { LiveSession, type PromptInput } from "./session"
 import { Store, type SessionRecord } from "./store"
 import { TrustStore, type ProjectTrustStatus } from "./trust"
@@ -76,6 +76,8 @@ export interface CoreOptions {
   readonly dbFile?: string
   /** The user's subagent presets; `<config>/agents` by default. */
   readonly agentsDir?: string
+  /** Override native OS sudo availability detection (tests). */
+  readonly sudoAvailable?: () => boolean
 }
 
 export interface HarnessEntry {
@@ -846,6 +848,10 @@ export class Core {
     return this.readJsonCached(this.options.configFile) as Promise<Record<string, unknown> | undefined>
   }
 
+  private isSudoAvailable(): boolean {
+    return this.options.sudoAvailable ? this.options.sudoAvailable() : nativeSudoAvailability().available
+  }
+
   /** Effective built-in Mi MCP tools for a session, combining `builtinTools` / `subagents` config with session context. */
   private async enabledBuiltinTools(record: SessionRecord, config: Record<string, unknown> | undefined): Promise<Set<MiTool>> {
     const enabled = new Set<MiTool>()
@@ -859,7 +865,7 @@ export class Core {
     if (configured.worktree && (await repoRoot(record.directory))) {
       enabled.add("worktree")
     }
-    if (configured.sudo && process.platform !== "win32") {
+    if (configured.sudo && this.isSudoAvailable()) {
       enabled.add("sudo")
     }
     return enabled
@@ -972,6 +978,13 @@ export class Core {
           return typeof raw === "string" ? raw : JSON.stringify(raw)
         },
       }))
+      const sandbox = await session.resolvedSandbox()
+      const readOnlySandbox = sandbox?.mode === "read-only"
+      const isPlan = session.record.agent === "plan"
+      const sudoEnabled = enabledTools.has("sudo")
+      const sudoBlanketDenied = sudoEnabled ? await session.isActionBlanketDenied("sudo") : true
+      const sudoExposed = sudoEnabled && !isPlan && !readOnlySandbox && !sudoBlanketDenied
+      const worktreeExposed = enabledTools.has("worktree") && !isPlan && !readOnlySandbox
       const delegation: Delegation = {
         harness: session.record.harness,
         harnesses: this.harnesses(),
@@ -981,17 +994,25 @@ export class Core {
           ? { switchHarness: (input) => session.requestSwitch({ ...input, model: input.model ?? this.defaultModel(input.harness) }) }
           : {}),
         ...(enabledTools.has("session_read") ? { readSession: (input) => this.readSessionFor(session, input) } : {}),
-        ...(enabledTools.has("worktree") ? { worktree: (input, signal) => this.worktreeFor(session, input, signal) } : {}),
-        ...(enabledTools.has("sudo")
+        ...(enabledTools.has("worktree")
+          ? {
+              worktree: {
+                exposed: worktreeExposed,
+                run: (input, signal) => this.worktreeFor(session, input, signal),
+              },
+            }
+          : {}),
+        ...(sudoEnabled
           ? {
               sudo: {
+                exposed: sudoExposed,
                 exec: (input, signal) =>
                   execSudo(
                     input,
                     {
                       directory: session.record.directory,
                       harness: session.record.harness,
-                      checkDeny: (action, resources) => session.checkDeny(action, resources),
+                      authorize: (req, _cwd, sig) => session.authorizeSudo(req, sig),
                     },
                     signal,
                   ),

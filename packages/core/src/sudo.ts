@@ -6,7 +6,8 @@ import { spawn, spawnSync } from "node:child_process"
 import { accessSync, chmodSync, closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { parseShell } from "./subject"
+import type { ResolvedSandbox } from "./permissions"
+import { parseShell, subjectFor, type Subject } from "./subject"
 
 export interface SudoExecInput {
   readonly command: string
@@ -18,7 +19,9 @@ export interface SudoExecInput {
 export interface SudoOpContext {
   readonly directory: string
   readonly harness?: string
-  /** Returns a block message if Mi's permission rules deny this sudo command. */
+  /** Evaluates Mi's permission rules and confirms the command in Mi's TUI before invoking native OS auth. */
+  authorize?: (input: SudoExecInput, cwd: string, signal: AbortSignal) => Promise<void>
+  /** Returns a block message if Mi's permission rules deny this sudo command (legacy fallback when `authorize` is unset). */
   checkDeny?: (action: string, resources: ReadonlyArray<string>) => Promise<string | undefined>
   /** Optional output scrubber. */
   scrub?: (text: string) => string
@@ -112,6 +115,37 @@ function supportsPkexecKeepCwd(pkexecBin: string): boolean {
 
 function unavailableError(reason: string): Error {
   return new Error(`Native OS sudo prompt is unavailable: ${reason}`)
+}
+
+export type NativeSudoAvailability =
+  | { readonly available: true }
+  | { readonly available: false; readonly reason: string }
+
+/** Checks whether the current host environment can display a native OS sudo authentication dialog. */
+export function nativeSudoAvailability(options?: {
+  readonly platform?: NodeJS.Platform
+  readonly env?: Record<string, string | undefined>
+  readonly pkexecBin?: string
+  readonly osascriptBin?: string
+}): NativeSudoAvailability {
+  const platform = options?.platform ?? process.platform
+  const env = options?.env ?? process.env
+  if (platform === "win32") return { available: false, reason: "`sudo` is not supported on Windows" }
+  if (env.SSH_CONNECTION || env.SSH_TTY) return { available: false, reason: "SSH session detected" }
+  if (platform === "linux") {
+    if (!env.WAYLAND_DISPLAY && !env.DISPLAY) {
+      return { available: false, reason: "no graphical display (WAYLAND_DISPLAY/DISPLAY unset)" }
+    }
+    const pkexecBin = options?.pkexecBin ?? findExecutable("pkexec", FALLBACK_PKEXEC_PATHS, env.PATH ?? "")
+    if (!pkexecBin) return { available: false, reason: "`pkexec` was not found on PATH" }
+    return { available: true }
+  }
+  if (platform === "darwin") {
+    const osascriptBin = options?.osascriptBin ?? findExecutable("osascript", FALLBACK_OSASCRIPT_PATHS, env.PATH ?? "")
+    if (!osascriptBin) return { available: false, reason: "`osascript` was not found on PATH" }
+    return { available: true }
+  }
+  return { available: false, reason: `no native sudo prompt for platform ${platform}` }
 }
 
 /** Runs an elevated command via Linux Polkit (`pkexec --disable-internal-agent`). */
@@ -272,8 +306,10 @@ async function execSudoDarwin(options: {
   }
 
   const actor = ctx.harness ? `Mi (${ctx.harness})` : "Mi"
+  const sessionDir = path.resolve(ctx.directory)
   const promptText = [
     reason ? `${actor}: ${singleLine(reason)}` : `${actor} wants to run a command with administrator privileges.`,
+    ...(cwd !== sessionDir ? [`Directory: ${cwd}`] : []),
     "",
     `$ sudo ${command}`,
   ].join("\n")
@@ -373,6 +409,19 @@ async function execSudoDarwin(options: {
   }
 }
 
+const expandHome = (file: string) =>
+  file === "~" ? os.homedir() : file.startsWith("~/") ? path.join(os.homedir(), file.slice(2)) : file
+
+function externalDirPattern(dir: string): string {
+  const normalized = dir.replaceAll("\\", "/").replace(/\/+$/, "")
+  return normalized ? `${normalized}/*` : "/*"
+}
+
+export function resolveSudoCwd(directory: string, rawCwd?: string): string {
+  const trimmed = rawCwd?.trim()
+  return trimmed ? path.resolve(directory, expandHome(trimmed)) : path.resolve(directory)
+}
+
 /** Extracts every normalized simple command resource from a sudo command string (with opaque fallback). */
 export function sudoCommandResources(command: string): string[] {
   const trimmed = command.trim()
@@ -382,17 +431,93 @@ export function sudoCommandResources(command: string): string[] {
   return parsed.commands.map((item) => item.resource)
 }
 
-/** Runs an elevated command through the native OS authentication prompt (used by the `sudo` MCP tool). */
+/**
+ * Builds the permission `Subject` for a `sudo` tool call:
+ * - Unwraps simple commands, reads, writes, and external directories (relative to `cwd`).
+ * - Always requires one-shot Mi TUI confirmation (`save: []`, `askReason`, `metadata.required = true`)
+ *   before triggering native OS auth, even in `full-access` or TUI `autoaccept` mode.
+ */
+export function sudoSubject(
+  input: SudoExecInput,
+  directory: string,
+  options?: { readonly sandbox?: ResolvedSandbox },
+): { readonly subject: Subject; readonly cwd: string } {
+  const command = input.command.trim()
+  const reason = input.reason?.trim() || undefined
+  const baseDir = path.resolve(directory)
+  const cwd = resolveSudoCwd(baseDir, input.cwd)
+  const cwdDiffers = cwd !== baseDir
+  const relCwd = path.relative(baseDir, cwd)
+  const cwdOutside = relCwd.startsWith("..") || path.isAbsolute(relCwd)
+  const cwdExternal = cwdOutside ? [externalDirPattern(cwd)] : []
+
+  const parsedRaw = parseShell(command)
+  let resources: ReadonlyArray<string>
+  let external: ReadonlyArray<string>
+  let reads: Subject["reads"]
+  let writes: Subject["writes"]
+  let unverifiable: string | undefined
+
+  if (parsedRaw.opaque) {
+    resources = [command]
+    external = cwdExternal
+    unverifiable = `Mi can't split this command (${parsedRaw.opaque})`
+  } else {
+    const effective = cwdDiffers ? `cd ${shellQuote(cwd)} && ${command}` : command
+    const shellSubj = subjectFor("shell", { command: effective }, baseDir)
+    resources = shellSubj.resources.length ? shellSubj.resources : [command]
+    external = [...new Set([...cwdExternal, ...shellSubj.external])]
+    reads = shellSubj.reads
+    writes = shellSubj.writes
+    unverifiable = shellSubj.unverifiable
+  }
+
+  const sandbox = options?.sandbox
+  const baseWarning =
+    sandbox && sandbox.mode !== "off"
+      ? `Runs as root outside the ${sandbox.mode} sandbox${sandbox.network === false ? " (with network access)" : ""}`
+      : "Runs as root via native OS authentication"
+  const askReason = unverifiable ? `${baseWarning} — ${unverifiable}` : baseWarning
+
+  return {
+    cwd,
+    subject: {
+      action: "sudo",
+      resources,
+      external,
+      save: [],
+      ...(reads ? { reads } : {}),
+      ...(writes ? { writes } : {}),
+      ...(unverifiable ? { unverifiable } : {}),
+      askReason,
+      metadata: {
+        command,
+        ...(reason ? { reason } : {}),
+        ...(cwdDiffers ? { cwd } : {}),
+        ...(sandbox && sandbox.mode !== "off" ? { sandbox: sandbox.mode, sandboxNetwork: sandbox.network } : {}),
+        ...(unverifiable ? { unverifiable } : {}),
+        warning: askReason,
+        required: true,
+      },
+    },
+  }
+}
+
+/** Runs an elevated command through Mi's TUI confirmation and native OS authentication prompt (`sudo` MCP tool). */
 export async function execSudo(input: SudoExecInput, ctx: SudoOpContext, signal: AbortSignal): Promise<string> {
   const platform = ctx.platform ?? process.platform
   if (platform === "win32") throw new Error("`sudo` is not supported on Windows")
   const command = input.command.trim()
   if (!command) throw new Error("`command` is required")
   const reason = input.reason?.trim() || undefined
-  const cwd = input.cwd ? path.resolve(ctx.directory, input.cwd) : ctx.directory
+  const cwd = resolveSudoCwd(ctx.directory, input.cwd)
 
-  const denied = await ctx.checkDeny?.("sudo", sudoCommandResources(command))
-  if (denied) throw new Error(denied)
+  if (ctx.authorize) {
+    await ctx.authorize({ ...input, command, ...(reason ? { reason } : {}) }, cwd, signal)
+  } else {
+    const denied = await ctx.checkDeny?.("sudo", sudoCommandResources(command))
+    if (denied) throw new Error(denied)
+  }
 
   const env: Record<string, string | undefined> = { ...(ctx.env ?? process.env) }
   const shell = ctx.shell ?? env.SHELL ?? "/bin/sh"

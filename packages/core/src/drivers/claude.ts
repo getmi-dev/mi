@@ -345,7 +345,11 @@ class ClaudeSession implements DriverSession {
             enabled: true,
             allowUnsandboxedCommands: false,
             ...(this.input.sandbox.network === false ? { network: { allowedDomains: [] as string[] } } : {}),
-            ...(this.input.sandbox.writable.length ? { filesystem: { allowWrite: [...this.input.sandbox.writable] } } : {}),
+            ...(this.input.sandbox.mode === "read-only"
+              ? { filesystem: { denyWrite: [this.input.directory] } }
+              : this.input.sandbox.writable.length
+                ? { filesystem: { allowWrite: [...this.input.sandbox.writable] } }
+                : {}),
           }
         : undefined
     const options: Options = {
