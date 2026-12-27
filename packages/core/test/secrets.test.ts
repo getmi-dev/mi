@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { Core, type HostEvent } from "../src/core"
@@ -61,6 +61,29 @@ describe("SecretVault & scrubber", () => {
     expect(clean).not.toContain(urlEncoded)
     expect(clean).not.toContain(b64)
     expect(clean).toBe("raw=[REDACTED:STRIPE_KEY] url=[REDACTED:STRIPE_KEY] b64=[REDACTED:STRIPE_KEY]")
+  })
+
+  test("scrubs leading/trailing whitespace and special characters across WHATWG URL, trimmed JSON, and Authorization variants", () => {
+    const secret = '  tok+a/b="c&d  '
+    const trimmed = secret.trim()
+    const trimEnd = secret.trimEnd()
+    const whatwgQuery = new URL(`http://x/?q=${secret}&ok=1`).search.slice(3, -5)
+    const whatwgTail = new URL(`http://x/?q=${secret}`).search.slice(3)
+    const jsonTrimmed = JSON.stringify(trimmed).slice(1, -1)
+    const input = [
+      `query=${whatwgQuery}`,
+      `tail=${whatwgTail}`,
+      `json="${jsonTrimmed}"`,
+      `auth=Bearer ${trimEnd}`,
+    ].join("\n")
+
+    const clean = scrubValues(input, [{ name: "COMPLEX_SECRET", value: secret }])
+    for (const leaked of [secret, trimmed, trimEnd, whatwgQuery, whatwgTail, jsonTrimmed, 'tok+a/b="c&d', "tok+a/b=%22c&d"]) {
+      expect(clean).not.toContain(leaked)
+    }
+    expect(clean).toBe(
+      ["query=[REDACTED:COMPLEX_SECRET]", "tail=[REDACTED:COMPLEX_SECRET]", 'json="[REDACTED:COMPLEX_SECRET]"', "auth=Bearer [REDACTED:COMPLEX_SECRET]"].join("\n"),
+    )
   })
 
   test("consumes one-shot secrets on first resolve and clears on clear()", () => {
@@ -157,6 +180,78 @@ describe("Built-in Blind Secrets MCP tools", () => {
     })
     expect(traversal?.result?.isError).toBe(true)
     expect(traversal?.result?.content?.[0]?.text).toContain("Refusing to write secrets outside session directory")
+  })
+
+  test("secrets_write_env refuses live symlinks, dangling symlinks, and symlinked directories pointing outside session dir", async () => {
+    const { id, token } = await startSession("full-access")
+    core.secretSet(id, { name: "API_KEY", value: "top-secret-symlink-val", scope: "session" })
+
+    const outsideLive = path.join(root, "outside-live.env")
+    writeFileSync(outsideLive, "ORIGINAL=1\n")
+    symlinkSync(outsideLive, path.join(project, "live-link.env"))
+
+    const outsideDangling = path.join(root, "outside-dangling.env")
+    symlinkSync(outsideDangling, path.join(project, "dangling-link.env"))
+
+    const outsideDir = path.join(root, "outside-dir")
+    mkdirSync(outsideDir, { recursive: true })
+    symlinkSync(outsideDir, path.join(project, "dir-link"))
+
+    symlinkSync("../relative-escape.env", path.join(project, "rel-link.env"))
+
+    for (const badPath of ["live-link.env", "dangling-link.env", "dir-link/nested/.env", "rel-link.env"]) {
+      const res = await callTool(token, "secrets_write_env", { path: badPath, secrets: ["API_KEY"] })
+      expect(res?.result?.isError).toBe(true)
+      expect(res?.result?.content?.[0]?.text).toContain("Refusing to write secrets outside session directory")
+    }
+
+    expect(readFileSync(outsideLive, "utf8")).toBe("ORIGINAL=1\n")
+    expect(existsSync(outsideDangling)).toBe(false)
+    expect(existsSync(path.join(outsideDir, "nested", ".env"))).toBe(false)
+    expect(existsSync(path.join(root, "relative-escape.env"))).toBe(false)
+  })
+
+  test("secrets_http percent-encodes URL query placeholders and scrubs secrets with spaces and + / = \" & across decoded query params, trimmed JSON headers, and Authorization", async () => {
+    const receivedQueries: Array<string | null> = []
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const url = new URL(request.url)
+        const q = url.searchParams.get("q")
+        receivedQueries.push(q)
+        return Response.json({
+          rawUrl: request.url,
+          search: url.search,
+          q,
+          xSecret: request.headers.get("x-secret"),
+          auth: request.headers.get("authorization"),
+        })
+      },
+    })
+    try {
+      const { id, token } = await startSession("full-access")
+      const tricky = '  tok+a/b="c&d  '
+      core.secretSet(id, { name: "TRICKY", value: tricky, scope: "session" })
+      const res = await callTool(token, "secrets_http", {
+        url: `http://127.0.0.1:${server.port}/echo?q={{secret:TRICKY}}&end=1`,
+        method: "GET",
+        headers: {
+          "X-Secret": "{{secret:TRICKY}}",
+          Authorization: "Bearer {{secret:TRICKY}}",
+        },
+        secrets: ["TRICKY"],
+      })
+      const text = res?.result?.content?.[0]?.text ?? ""
+      expect(receivedQueries).toEqual([tricky])
+      expect(text).toContain("status: 200")
+      expect(text).toContain("[REDACTED:TRICKY]")
+      for (const fragment of ["tok+a/b", "tok a/b", 'a/b="c', "a/b=%22c", tricky.trim()]) {
+        expect(text).not.toContain(fragment)
+      }
+    } finally {
+      server.stop(true)
+    }
   })
 
   test("secrets_http substitutes {{secret:NAME}} and scrubs any echoed secret from responses", async () => {

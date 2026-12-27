@@ -1,6 +1,8 @@
 // The Codex driver against a scripted app-server: a turn's items, approvals, steering (read, or too late), plans,
 // interrupts, rewinding a resumed thread, and the server exiting mid-turn.
 import { describe, expect, test } from "bun:test"
+import os from "node:os"
+import path from "node:path"
 import type { DriverEvent, DriverHost, PermissionAnswer, ToolCall } from "../src/driver"
 import type { StartAgent } from "../src/agents"
 import { CodexDriver } from "../src/drivers/codex"
@@ -48,6 +50,8 @@ function start(options: {
   onPermission?: (call: ToolCall, signal: AbortSignal) => Promise<PermissionAnswer>
   model?: string
   agent?: "build" | "plan"
+  access?: "full" | "project"
+  env?: Readonly<Record<string, string>>
   resume?: string
   resumeAt?: string
   replies?: Record<string, (params: any) => unknown>
@@ -76,7 +80,7 @@ function start(options: {
       return server
     },
   })
-  const { host, events, permissions, permissionCalls } = createTestHost({
+  const { host, events, permissions, permissionCalls, logs } = createTestHost({
     answer: options.answer,
     onPermission: options.onPermission,
     onQuestion: options.question ? (form, signal) => options.question!(form as never, signal) : async () => ({ q1: "blue" }),
@@ -87,7 +91,8 @@ function start(options: {
       directory: "/p",
       model: options.model ?? "gpt-x",
       agent: options.agent ?? "build",
-      access: "project",
+      access: options.access ?? "project",
+      ...(options.env ? { env: options.env } : {}),
       ...(options.resume ? { resume: options.resume } : {}),
       ...(options.resumeAt ? { resumeAt: options.resumeAt } : {}),
       ...(options.mcpServers ? { mcpServers: options.mcpServers } : {}),
@@ -98,7 +103,7 @@ function start(options: {
     host,
   )
   const kinds = () => events.map((event) => event.type).filter((type) => type !== "commands")
-  return { driver, session, events, kinds, permissions, permissionCalls, server: () => servers.at(-1)!, servers }
+  return { driver, session, events, kinds, permissions, permissionCalls, logs, server: () => servers.at(-1)!, servers }
 }
 
 const commandItem = (status: string, extra: Record<string, unknown> = {}) => ({
@@ -155,9 +160,9 @@ describe("Codex driver", () => {
     expect(plain.server().requests.find((request) => request.method === "thread/start")!.params).not.toHaveProperty("developerInstructions")
   })
 
-  test("explicit sandbox policy and webSearchDenied flow to thread/start and turn/start", async () => {
+  test("explicit sandbox policy, /tmp exclusion, ~ expansion, and webSearchDenied flow to thread/start and turn/start", async () => {
     const { session, server } = start({
-      sandbox: { mode: "workspace-write", network: false, writable: ["/cache"] },
+      sandbox: { mode: "workspace-write", network: false, writable: ["/cache", "~/.cache"] },
       webSearchDenied: true,
     })
     await session.prompt({ id: "msg_1", text: "hi", files: [] })
@@ -167,11 +172,156 @@ describe("Codex driver", () => {
     const turnReq = server().requests.find((r) => r.method === "turn/start")!
     expect(turnReq.params.sandboxPolicy).toEqual({
       type: "workspaceWrite",
-      writableRoots: ["/cache"],
+      writableRoots: ["/cache", path.join(os.homedir(), ".cache")],
+      networkAccess: false,
+      excludeTmpdirEnvVar: true,
+      excludeSlashTmp: true,
+    })
+    await session.close()
+
+    // Explicit /tmp and $TMPDIR in sandbox.writable lift the corresponding exclusions.
+    const withTmp = start({
+      sandbox: { mode: "workspace-write", network: false, writable: ["/tmp", "/custom-tmp"] },
+      env: { TMPDIR: "/custom-tmp" },
+    })
+    await withTmp.session.prompt({ id: "msg_1", text: "hi", files: [] })
+    const tmpTurn = withTmp.server().requests.find((r) => r.method === "turn/start")!
+    expect(tmpTurn.params.sandboxPolicy).toEqual({
+      type: "workspaceWrite",
+      writableRoots: ["/tmp", "/custom-tmp"],
       networkAccess: false,
       excludeTmpdirEnvVar: false,
       excludeSlashTmp: false,
     })
+    await withTmp.session.close()
+  })
+
+  test("unsandboxed escalation retries are denied and logged in full-access mode when OS sandbox is active", async () => {
+    for (const mode of ["workspace-write", "read-only"] as const) {
+      const { session, permissionCalls, logs, server } = start({
+        access: "full",
+        sandbox: { mode, network: false, writable: [] },
+      })
+      await session.prompt({ id: "msg_1", text: "work", files: [] })
+      const rpc = server()
+
+      // 1. Initial sandboxed command approval succeeds normally.
+      expect(await rpc.ask("item/commandExecution/requestApproval", { itemId: "c1", command: "touch /outside" })).toEqual({ decision: "accept" })
+      expect(permissionCalls).toHaveLength(1)
+
+      // 2. Repeated itemId (unsandboxed retry after sandbox failure) is declined directly and logged.
+      expect(
+        await rpc.ask("item/commandExecution/requestApproval", {
+          itemId: "c1",
+          approvalId: "retry-1",
+          reason: "Command failed in sandbox; retry without sandbox",
+          command: "touch /outside",
+        }),
+      ).toEqual({ decision: "decline" })
+      expect(permissionCalls).toHaveLength(1)
+      expect(logs.at(-1)).toMatchObject({
+        message: "permission",
+        extra: { action: "shell", effect: "deny", rule: `sandbox "${mode}"` },
+      })
+
+      // 3. First-time approval carrying escalation signals (networkApprovalContext / additionalPermissions / approvalId / reason) is also declined.
+      expect(
+        await rpc.ask("item/commandExecution/requestApproval", {
+          itemId: "c2",
+          command: "curl https://example.com",
+          networkApprovalContext: { host: "example.com", protocol: "https" },
+        }),
+      ).toEqual({ decision: "decline" })
+      expect(
+        await rpc.ask("item/commandExecution/requestApproval", {
+          itemId: "c3",
+          command: "cat /etc/shadow",
+          additionalPermissions: { fileSystem: { read: ["/etc"] } },
+        }),
+      ).toEqual({ decision: "decline" })
+
+      // 4. Legacy execCommandApproval escalation retry is also declined and logged.
+      expect(await rpc.ask("execCommandApproval", { callId: "e1", command: ["touch", "/outside"] })).toEqual({ decision: "approved" })
+      const legacyRetry = await rpc.ask("execCommandApproval", {
+        callId: "e1",
+        approvalId: "retry-legacy",
+        reason: "Retry outside sandbox",
+        command: ["touch", "/outside"],
+      })
+      expect(legacyRetry).toEqual({
+        decision: { denied: { rejection: `Blocked unsandboxed escalation outside Codex ${mode} sandbox` } },
+      })
+      expect(permissionCalls).toHaveLength(2)
+      await session.close()
+    }
+
+    // With sandbox off, escalation fields do not block commands.
+    const unsandboxed = start({ access: "full", sandbox: { mode: "off", network: true, writable: [] } })
+    await unsandboxed.session.prompt({ id: "msg_1", text: "work", files: [] })
+    expect(
+      await unsandboxed.server().ask("item/commandExecution/requestApproval", {
+        itemId: "c1",
+        approvalId: "cb-1",
+        reason: "Needs network",
+        command: "curl https://example.com",
+      }),
+    ).toEqual({ decision: "accept" })
+    expect(unsandboxed.permissionCalls).toHaveLength(1)
+    expect(unsandboxed.permissionCalls[0]!.native.input.unsandboxed).toBeUndefined()
+    await unsandboxed.session.close()
+  })
+
+  test("unsandboxed escalation retries in ask/accept-edits mode prompt explicitly and never auto-allow", async () => {
+    const { session, permissionCalls, server } = start({
+      access: "project",
+      sandbox: { mode: "workspace-write", network: false, writable: [] },
+      onPermission: async (call) => {
+        const subject = subjectFor(call.native.name, call.native.input, "/p")
+        // Even with an explicit allow rule and session approval, unsandboxed escalation must ask (never auto-allow).
+        const permissivePolicy = policyFor({
+          mode: "accept-edits",
+          user: [{ action: "shell", resource: "curl *", effect: "allow" }, { action: "shell", resource: "rm *", effect: "deny" }],
+          approved: [{ action: "shell", resource: "curl *", effect: "allow" }],
+        })
+        const result = judge(permissivePolicy, subject)
+        return result.effect === "allow" ? { allow: true } : { allow: false, message: result.reason ?? "denied" }
+      },
+    })
+    await session.prompt({ id: "msg_1", text: "fetch", files: [] })
+    const rpc = server()
+
+    // Initial sandboxed curl matches allow rule.
+    expect(await rpc.ask("item/commandExecution/requestApproval", { itemId: "c1", command: "curl https://example.com" })).toEqual({ decision: "accept" })
+
+    // Escalation retry carries unsandboxed warning, clears save patterns, and forces ask instead of allow.
+    expect(
+      await rpc.ask("item/commandExecution/requestApproval", {
+        itemId: "c1",
+        approvalId: "retry-1",
+        reason: "Network blocked by sandbox",
+        command: "curl https://example.com",
+      }),
+    ).toEqual({ decision: "decline" })
+    const retrySubject = subjectFor(permissionCalls[1]!.native.name, permissionCalls[1]!.native.input, "/p")
+    expect(retrySubject.askReason).toContain("Unsandboxed escalation outside Codex workspace-write sandbox")
+    expect(retrySubject.askReason).toContain("Network blocked by sandbox")
+    expect(retrySubject.save).toEqual([])
+    const decision = judge(
+      policyFor({ mode: "accept-edits", user: [{ action: "shell", resource: "curl *", effect: "allow" }] }),
+      retrySubject,
+    )
+    expect(decision).toMatchObject({ effect: "ask", reason: expect.stringContaining("Unsandboxed escalation") })
+
+    // Deny rules still deny immediately even on escalation retries.
+    await rpc.ask("item/commandExecution/requestApproval", {
+      itemId: "c2",
+      reason: "Retry outside sandbox",
+      command: "rm /outside",
+    })
+    const denySubject = subjectFor(permissionCalls[2]!.native.name, permissionCalls[2]!.native.input, "/p")
+    expect(
+      judge(policyFor({ mode: "ask", user: [{ action: "shell", resource: "rm *", effect: "deny" }] }), denySubject).effect,
+    ).toBe("deny")
     await session.close()
   })
 

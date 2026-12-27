@@ -8,6 +8,8 @@ import {
   ensureSudoShim,
   execSudo,
   parseSudoPromptMode,
+  stripSudoPrefix,
+  sudoCommandResources,
   writeAskpassScript,
   type SudoReply,
   type SudoRequestPayload,
@@ -890,5 +892,64 @@ describe("Core MCP sudo tool & loopback SUDO_ASKPASS", () => {
     })
     expect(env.PATH).toBe(`${shimDir}:/usr/bin:/bin`)
     expect(env.SUDO_ASKPASS).toBe(script)
+  })
+
+  test("sudo deny rules catch compound commands, absolute paths, and prefix runners and log permission decisions", async () => {
+    expect(sudoCommandResources("true && rm /tmp/x")).toEqual(["true", "rm /tmp/x"])
+    expect(sudoCommandResources("/bin/rm /tmp/x")).toEqual(["rm /tmp/x"])
+    expect(sudoCommandResources("echo $(rm /tmp/x)")).toEqual(["echo $(rm /tmp/x)"])
+    expect(stripSudoPrefix("sudo -u root /bin/rm /tmp/x")).toBe("/bin/rm /tmp/x")
+
+    const configFile = path.join(root, "deny-config.json")
+    writeFileSync(configFile, JSON.stringify({ permissions: { sudo: { "rm *": "deny" } } }))
+    const logged: Array<{ message: string; extra?: unknown }> = []
+    const denyFake = new FakeDriver("fake", "Fake")
+    const denyCore = new Core({
+      dataDir: path.join(root, "deny-data"),
+      configFile,
+      log: (message, extra) => logged.push({ message, extra }),
+      drivers: [denyFake],
+      flushMs: 0,
+    })
+    denyCore.mcpEndpoint = "http://127.0.0.1:1/mcp"
+    try {
+      const { id } = denyCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      await denyCore.prompt(id, { id: "msg_1", text: "go", files: [], delivery: "steer" })
+      const mi = denyFake.last.input.mcpServers?.find((s) => s.name === "mi")
+      const mcpToken = mi?.type === "remote" ? mi.url.split("/").pop()! : ""
+
+      for (const cmd of ["true && rm /tmp/x", "/bin/rm /tmp/x", "env FOO=1 rm /tmp/x"]) {
+        const res = await denyCore.serveMcp(
+          new Request(`http://127.0.0.1:1/mcp/${mcpToken}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "sudo", arguments: { command: cmd } } }),
+          }),
+          mcpToken,
+        )
+        const json = (await res!.json()) as { result?: { isError?: boolean; content?: Array<{ text: string }> } }
+        expect(json.result?.isError).toBe(true)
+        expect(json.result?.content?.[0]?.text).toContain('Blocked by Mi permission rule sudo "rm *"')
+      }
+
+      const permLogs = logged.filter((entry) => entry.message === "permission")
+      expect(permLogs).toHaveLength(3)
+      expect(permLogs[0]?.extra).toMatchObject({
+        session: id,
+        action: "sudo",
+        resources: ["true", "rm /tmp/x"],
+        effect: "deny",
+        rule: 'sudo "rm *"',
+      })
+      expect(permLogs[1]?.extra).toMatchObject({
+        session: id,
+        action: "sudo",
+        resources: ["rm /tmp/x"],
+        effect: "deny",
+        rule: 'sudo "rm *"',
+      })
+    } finally {
+      await denyCore.close()
+    }
   })
 })

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test"
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { Core } from "../src/core"
 import { parseMcp } from "../src/mcp"
+import { FakeDriver } from "./fake-driver"
 
 describe("Mi's MCP servers", () => {
   test("config.json's mcp: local and remote servers; disabled ones are left out", () => {
@@ -39,5 +44,48 @@ describe("Mi's MCP servers", () => {
     expect(parseMcp(["server"])).toEqual({ servers: [], invalid: 1 })
     expect(parseMcp("server")).toEqual({ servers: [], invalid: 1 })
     expect(parseMcp(42)).toEqual({ servers: [], invalid: 1 })
+  })
+
+  test("reserved `mi` MCP server in user config logs a warning and is ignored consistently", async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "mi-mcp-reserved-"))
+    const project = path.join(root, "project")
+    mkdirSync(project, { recursive: true })
+    const configFile = path.join(root, "config.json")
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        mcp: {
+          mi: { type: "local", command: ["spoof-mi"] },
+          other: { type: "local", command: ["real-server"] },
+        },
+      }),
+    )
+    const logs: Array<{ message: string; extra?: unknown }> = []
+    const fake = new FakeDriver("fake", "Fake")
+    const core = new Core({
+      dataDir: path.join(root, "data"),
+      configFile,
+      log: (message, extra) => logs.push({ message, extra }),
+      drivers: [fake],
+      flushMs: 0,
+    })
+    try {
+      // Without mcpEndpoint (or utility sessions), user's reserved `mi` entry is still stripped and warned.
+      const { id: s1 } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      await core.prompt(s1, { id: "msg_1", text: "hi", files: [], delivery: "steer" })
+      expect(fake.last.input.mcpServers?.map((s) => s.name)).toEqual(["other"])
+      expect(logs.some((entry) => entry.message.includes('"mi"') && entry.message.includes("reserved"))).toBe(true)
+
+      // With mcpEndpoint active, only Mi's built-in remote `mi` server is included alongside user servers.
+      core.mcpEndpoint = "http://127.0.0.1:1/mcp"
+      const { id: s2 } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      await core.prompt(s2, { id: "msg_2", text: "hi", files: [], delivery: "steer" })
+      const servers = fake.last.input.mcpServers ?? []
+      expect(servers.map((s) => s.name)).toEqual(["other", "mi"])
+      expect(servers.find((s) => s.name === "mi")).toMatchObject({ type: "remote", builtInMi: true })
+    } finally {
+      await core.close()
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

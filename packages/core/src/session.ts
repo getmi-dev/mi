@@ -1711,7 +1711,12 @@ export class LiveSession {
     })
     const subject = { action, resources, external: [], save: [], metadata: { resources } }
     const result = judge(policy, subject)
-    return result.effect === "deny" ? blockedMessage(result.rule) : undefined
+    if (result.effect === "deny") {
+      const rule = result.rule ? describe(result.rule) : undefined
+      this.deps.log("permission", { session: this.id, action, resources, effect: "deny", rule })
+      return blockedMessage(result.rule)
+    }
+    return undefined
   }
 
   private async check(subject: Subject, signal: AbortSignal, callId?: string, startedTurn = this.turn): Promise<PermissionAnswer> {

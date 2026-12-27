@@ -2,7 +2,7 @@
 // in `mi host` memory, scoped to a session. Secret values NEVER enter LLM context, tool outputs,
 // error messages, SQLite transcripts, handoffs, or logs.
 import { spawn } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 export type SecretKind = "secret" | "login"
@@ -69,7 +69,7 @@ export function scopeExpiry(scope: SecretScope, now = Date.now()): number | unde
 }
 
 /**
- * Scrubs all secret values (raw, trimmed, URL-encoded, base64-encoded, and JSON-escaped)
+ * Scrubs all secret values (raw, trimmed variants, URL/query-encoded, base64-encoded, and JSON-escaped)
  * from text before returning anything to an agent or writing to logs.
  */
 export function scrubValues(text: string, entries: ReadonlyArray<Pick<SecretRecord, "name" | "value">>): string {
@@ -79,16 +79,35 @@ export function scrubValues(text: string, entries: ReadonlyArray<Pick<SecretReco
     const raw = entry.value
     if (!raw) continue
     const label = `[REDACTED:${entry.name}]`
-    const candidates = new Set<string>([raw])
-    const trimmed = raw.trim()
-    if (trimmed.length >= 3) candidates.add(trimmed)
-    if (raw.length >= 4) {
+    const bases = new Set<string>([raw, raw.trim(), raw.trimStart(), raw.trimEnd()])
+    const candidates = new Set<string>()
+    for (const base of bases) {
+      if (base.length < 3) continue
+      candidates.add(base)
       try {
-        candidates.add(encodeURIComponent(raw))
+        candidates.add(encodeURIComponent(base))
       } catch {}
-      candidates.add(Buffer.from(raw, "utf8").toString("base64"))
-      const jsonEscaped = JSON.stringify(raw).slice(1, -1)
-      if (jsonEscaped && jsonEscaped !== raw) candidates.add(jsonEscaped)
+      try {
+        candidates.add(encodeURI(base))
+      } catch {}
+      try {
+        const midSearch = new URL(`http://x/?q=${base}&_=1`).search
+        if (midSearch.startsWith("?q=") && midSearch.endsWith("&_=1")) {
+          candidates.add(midSearch.slice(3, -4))
+        } else if (midSearch.startsWith("?q=")) {
+          candidates.add(midSearch.slice(3))
+        }
+        const tailSearch = new URL(`http://x/?q=${base}`).search
+        if (tailSearch.startsWith("?q=")) {
+          candidates.add(tailSearch.slice(3))
+        }
+      } catch {}
+      try {
+        candidates.add(new URLSearchParams({ q: base }).toString().slice(2))
+      } catch {}
+      candidates.add(Buffer.from(base, "utf8").toString("base64"))
+      const jsonEscaped = JSON.stringify(base).slice(1, -1)
+      if (jsonEscaped && jsonEscaped !== base) candidates.add(jsonEscaped)
     }
     for (const needle of candidates) {
       if (needle.length >= 3) replacements.push({ needle, label })
@@ -340,17 +359,60 @@ function formatEnvValue(value: string): string {
   return JSON.stringify(value)
 }
 
+function resolveRealPath(target: string, depth = 0): string {
+  if (depth > 40) throw new Error(`Too many levels of symbolic links: ${target}`)
+  let current = path.resolve(target)
+  const tail: string[] = []
+  for (;;) {
+    try {
+      const stat = lstatSync(current)
+      if (stat.isSymbolicLink()) {
+        const linkTarget = readlinkSync(current)
+        const next = path.resolve(path.dirname(current), linkTarget, ...tail)
+        return resolveRealPath(next, depth + 1)
+      }
+      const real = realpathSync(current)
+      return tail.length ? path.join(real, ...tail) : real
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException)?.code
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error
+      const parent = path.dirname(current)
+      if (parent === current) return tail.length ? path.join(current, ...tail) : current
+      tail.unshift(path.basename(current))
+      current = parent
+    }
+  }
+}
+
+function assertContainedEnvPath(directory: string, rawPath: string): { target: string; rel: string } {
+  const realBase = realpathSync(directory)
+  const target = path.resolve(directory, rawPath)
+  const rel = path.relative(directory, target)
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`Refusing to write secrets outside session directory: ${rawPath}`)
+  }
+  let realTarget: string
+  try {
+    realTarget = resolveRealPath(target)
+  } catch {
+    throw new Error(`Refusing to write secrets outside session directory: ${rawPath}`)
+  }
+  const realRel = path.relative(realBase, realTarget)
+  if (!realRel || realRel.startsWith("..") || path.isAbsolute(realRel)) {
+    throw new Error(`Refusing to write secrets outside session directory: ${rawPath}`)
+  }
+  return { target: realTarget, rel }
+}
+
 export async function writeEnvWithSecrets(input: SecretWriteEnvInput, ctx: SecretOpContext, signal: AbortSignal): Promise<string> {
   const rawPath = input.path.trim()
   if (!rawPath) throw new Error("`path` is required")
   if (!input.secrets.length) throw new Error("`secrets` must name at least one secret")
-  const target = path.resolve(ctx.directory, rawPath)
-  const rel = path.relative(ctx.directory, target)
-  if (rel.startsWith("..") || path.isAbsolute(rel)) {
-    throw new Error(`Refusing to write secrets outside session directory: ${rawPath}`)
-  }
-  await ctx.authorize("secrets.write_env", [rel, ...input.secrets], signal)
+  const initial = assertContainedEnvPath(ctx.directory, rawPath)
+  await ctx.authorize("secrets.write_env", [initial.rel, ...input.secrets], signal)
 
+  // Re-verify real path after authorization to close TOCTOU symlink swaps.
+  const { target, rel } = assertContainedEnvPath(ctx.directory, rawPath)
   const resolved = ctx.vault.resolve(ctx.sessionId, input.secrets)
   const updates = new Map<string, string>()
   for (const entry of resolved) {
@@ -396,15 +458,33 @@ export interface SecretHttpInput {
 
 const PLACEHOLDER_RE = /\{\{secret:([A-Za-z_][A-Za-z0-9_.-]{0,63})(?:\.(username|password))?\}\}/g
 
+function resolvePlaceholder(full: string, name: string, field: "username" | "password" | undefined, byName: Map<string, SecretRecord>): string {
+  const entry = byName.get(name)
+  if (!entry) throw new Error(`Placeholder ${full} references secret "${name}" not listed in \`secrets\``)
+  if (field === "username") {
+    if (!entry.username) throw new Error(`Secret "${name}" has no username`)
+    return entry.username
+  }
+  return entry.value
+}
+
 function interpolateSecrets(text: string, byName: Map<string, SecretRecord>): string {
-  return text.replace(PLACEHOLDER_RE, (full, name: string, field?: "username" | "password") => {
-    const entry = byName.get(name)
-    if (!entry) throw new Error(`Placeholder ${full} references secret "${name}" not listed in \`secrets\``)
-    if (field === "username") {
-      if (!entry.username) throw new Error(`Secret "${name}" has no username`)
-      return entry.username
-    }
-    return entry.value
+  return text.replace(PLACEHOLDER_RE, (full, name: string, field?: "username" | "password") => resolvePlaceholder(full, name, field, byName))
+}
+
+/** Percent-encodes placeholders substituted inside URL userinfo, path, query, or fragment components. */
+function interpolateUrlSecrets(rawUrl: string, byName: Map<string, SecretRecord>): string {
+  return rawUrl.replace(PLACEHOLDER_RE, (full, name: string, field: "username" | "password" | undefined, offset: number) => {
+    const value = resolvePlaceholder(full, name, field, byName)
+    const before = rawUrl.slice(0, offset)
+    const after = rawUrl.slice(offset + full.length)
+    const schemeEnd = before.indexOf("://")
+    const inQueryOrFragment = before.includes("?") || before.includes("#")
+    const inPath = schemeEnd !== -1 && before.indexOf("/", schemeEnd + 3) !== -1
+    const atIndex = after.indexOf("@")
+    const slashIndex = after.indexOf("/")
+    const inUserinfo = schemeEnd !== -1 && !inPath && !inQueryOrFragment && atIndex !== -1 && (slashIndex === -1 || atIndex < slashIndex)
+    return inQueryOrFragment || inPath || inUserinfo ? encodeURIComponent(value) : value
   })
 }
 
@@ -423,7 +503,7 @@ export async function httpWithSecrets(input: SecretHttpInput, ctx: SecretOpConte
   const headers: Record<string, string> = {}
   let body: string | undefined
   try {
-    url = interpolateSecrets(rawUrl, byName)
+    url = interpolateUrlSecrets(rawUrl, byName)
     const parsed = new URL(url)
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       throw new Error(`Unsupported URL protocol: ${parsed.protocol}`)

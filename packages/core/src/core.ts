@@ -69,6 +69,8 @@ import {
   execSudo,
   parseSudoPromptMode,
   removeAskpassScript,
+  stripSudoPrefix,
+  sudoCommandResources,
   writeAskpassScript,
   type SudoReply,
   type SudoRequestPayload,
@@ -924,8 +926,11 @@ export class Core {
   /** The user's MCP servers, and Mi's own (for subagents, switch_harness, session_read, git, secrets, plugins, and custom tools). */
   private async mcpServers(record: SessionRecord): Promise<{ servers: McpServer[]; subagents: boolean; sessionTools: boolean; miMcp: boolean }> {
     const config = await this.readConfig()
-    const { servers, invalid } = parseMcp(config?.mcp)
+    const { servers: parsedServers, invalid } = parseMcp(config?.mcp)
     if (invalid) this.options.log("mcp entries that aren't servers were skipped", { invalid })
+    const reserved = parsedServers.some((server) => server.name === MI_SERVER)
+    if (reserved) this.options.log(`mcp server name "${MI_SERVER}" is reserved by Mi and was ignored`, { server: MI_SERVER })
+    const servers = reserved ? parsedServers.filter((server) => server.name !== MI_SERVER) : parsedServers
     if (!this.mcpEndpoint || record.utility) return { servers, subagents: false, sessionTools: false, miMcp: false }
     const isTopLevel = !record.parent
     const subagents = isTopLevel && parseSubagentsConfig(config?.subagents).enabled
@@ -934,7 +939,7 @@ export class Core {
     const miMcp = isTopLevel || customTools.length > 0
     if (!miMcp) return { servers, subagents: false, sessionTools: false, miMcp: false }
     const mi: McpServer = { type: "remote", name: MI_SERVER, builtInMi: true, url: `${this.mcpEndpoint}/${this.mcpToken(record.id)}`, headers: {}, toolTimeout: MI_TOOL_TIMEOUT_S }
-    return { servers: [...servers.filter((server) => server.name !== MI_SERVER), mi], subagents, sessionTools, miMcp: true }
+    return { servers: [...servers, mi], subagents, sessionTools, miMcp: true }
   }
 
   private async rules(directory: string): Promise<{ user: Rule[]; project: Rule[]; projectLocal: Rule[] }> {
@@ -1189,8 +1194,8 @@ export class Core {
       const cwd = typeof body.cwd === "string" && body.cwd.trim() ? body.cwd.trim() : session.record.directory
 
       if (command) {
-        const bare = command.replace(/^sudo\s+/, "")
-        const denied = await session.checkDeny("sudo", [bare])
+        const bare = stripSudoPrefix(command)
+        const denied = await session.checkDeny("sudo", sudoCommandResources(bare))
         if (denied) return Response.json({ error: denied }, { status: 403 })
       }
 

@@ -27,6 +27,7 @@ import {
 import os from "node:os"
 import path from "node:path"
 import { scrubValues } from "./secrets"
+import { parseShell } from "./subject"
 
 export type SudoSource = "tool" | "askpass"
 export type SudoPromptMode = "auto" | "native" | "tui"
@@ -700,6 +701,43 @@ function spawnSudoCommand(options: {
   })
 }
 
+const SUDO_VALUE_FLAGS = new Set(["-u", "-g", "-C", "-D", "-R", "-T", "-p", "-r", "-t", "-h", "-U", "--user", "--group", "--close-from", "--chdir", "--chroot", "--command-timeout", "--prompt", "--role", "--type", "--host", "--other-user"])
+
+/** Extracts every normalized simple command resource from a sudo command string (with opaque fallback). */
+export function sudoCommandResources(command: string): string[] {
+  const trimmed = command.trim()
+  if (!trimmed) return []
+  const parsed = parseShell(trimmed)
+  if (parsed.opaque || parsed.commands.length === 0) return [trimmed]
+  return parsed.commands.map((item) => item.resource)
+}
+
+/** Strips a leading `sudo` executable and its flags from a recorded `MI_SUDO_CMD` string. */
+export function stripSudoPrefix(command: string): string {
+  const trimmed = command.trim()
+  const match = /^(?:(?:\/\S+\/)?sudo)\s+([\s\S]+)$/.exec(trimmed)
+  if (!match) return trimmed
+  const tokens = match[1]!.trim().split(/\s+/)
+  let i = 0
+  while (i < tokens.length) {
+    const arg = tokens[i]!
+    if (arg === "--") {
+      i++
+      break
+    }
+    if (SUDO_VALUE_FLAGS.has(arg)) {
+      i += i + 1 < tokens.length ? 2 : 1
+      continue
+    }
+    if (arg.startsWith("-") && arg !== "-") {
+      i++
+      continue
+    }
+    break
+  }
+  return tokens.slice(i).join(" ") || match[1]!.trim()
+}
+
 /** Runs an elevated command through Mi's built-in sudo flow (used by the `sudo` MCP tool). */
 export async function execSudo(input: SudoExecInput, ctx: SudoOpContext, signal: AbortSignal): Promise<string> {
   const platform = ctx.platform ?? process.platform
@@ -709,7 +747,7 @@ export async function execSudo(input: SudoExecInput, ctx: SudoOpContext, signal:
   const reason = input.reason?.trim() || undefined
   const cwd = input.cwd ? path.resolve(ctx.directory, input.cwd) : ctx.directory
 
-  const denied = await ctx.checkDeny?.("sudo", [command])
+  const denied = await ctx.checkDeny?.("sudo", sudoCommandResources(command))
   if (denied) throw new Error(denied)
 
   const env = cleanSudoEnv(undefined, ctx.env ?? process.env)
