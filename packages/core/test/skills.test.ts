@@ -110,6 +110,7 @@ describe("built-in skills & deduplicated cross-harness sync", () => {
       expect(lstatSync(path.join(dir, "mi-commit")).isSymbolicLink()).toBe(true)
       expect(lstatSync(path.join(dir, "mi-pr")).isSymbolicLink()).toBe(true)
       expect(lstatSync(path.join(dir, "mi-pr-review")).isSymbolicLink()).toBe(true)
+      expect(lstatSync(path.join(dir, "mi-1password")).isSymbolicLink()).toBe(true)
     }
 
     // Native ~/.agents/skills readers (codex, antigravity, opencode) do NOT get duplicate symlinks

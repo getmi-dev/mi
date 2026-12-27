@@ -26,8 +26,29 @@ import {
 } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { scrubValues } from "./secrets"
 import { parseShell } from "./subject"
+
+function scrubPassword(text: string, password: string): string {
+  if (!text || !password) return text
+  const label = "[REDACTED:SUDO_PASSWORD]"
+  const variants = new Set<string>([password, password.trim()])
+  const candidates = new Set<string>()
+  for (const base of variants) {
+    if (base.length < 3) continue
+    candidates.add(base)
+    try {
+      candidates.add(encodeURIComponent(base))
+    } catch {}
+    candidates.add(Buffer.from(base, "utf8").toString("base64"))
+    const jsonEscaped = JSON.stringify(base).slice(1, -1)
+    if (jsonEscaped && jsonEscaped !== base) candidates.add(jsonEscaped)
+  }
+  let out = text
+  for (const needle of [...candidates].sort((a, b) => b.length - a.length)) {
+    if (out.includes(needle)) out = out.replaceAll(needle, label)
+  }
+  return out
+}
 
 export type SudoSource = "tool" | "askpass"
 export type SudoPromptMode = "auto" | "native" | "tui"
@@ -76,8 +97,6 @@ export interface SudoOpContext {
   checkDeny?: (action: string, resources: ReadonlyArray<string>) => Promise<string | undefined>
   /** Prompts the user in Mi's TUI sudo popup. */
   promptSudo: (request: Omit<SudoRequestPayload, "id" | "sessionID" | "harness">, signal: AbortSignal) => Promise<SudoReply | undefined>
-  /** Additional scrubber (e.g. session blind vault secrets). */
-  scrub?: (text: string) => string
   /** Override sudo executable path (tests). */
   readonly sudoBin?: string
   /** Override pkexec executable path (tests). */
@@ -613,7 +632,7 @@ export function validateSudoPassword(
     child.once("error", (error) => finish({ ok: false, fatal: true, message: error.message }))
     child.once("close", (code) => {
       if (code === 0) return finish({ ok: true })
-      const cleanErr = scrubValues(stderr, [{ name: "SUDO_PASSWORD", value: password }]).trim()
+      const cleanErr = scrubPassword(stderr, password).trim()
       if (/not in the sudoers|may not run sudo|no new privileges|effective uid is not 0/i.test(cleanErr)) {
         return finish({ ok: false, fatal: true, message: cleanErr || "Current user is not allowed to run sudo" })
       }
@@ -753,7 +772,7 @@ export async function execSudo(input: SudoExecInput, ctx: SudoOpContext, signal:
   const env = cleanSudoEnv(undefined, ctx.env ?? process.env)
   const shell = ctx.shell ?? env.SHELL ?? "/bin/sh"
   const timeoutMs = Math.min(Math.max(input.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS)
-  const baseScrub = (text: string) => (ctx.scrub ? ctx.scrub(text) : text)
+  const baseScrub = (text: string) => text
   const promptMode = ctx.promptMode ?? "auto"
 
   if (promptMode !== "tui") {
@@ -836,11 +855,7 @@ export async function execSudo(input: SudoExecInput, ctx: SudoOpContext, signal:
     break
   }
 
-  const scrub = (text: string) => {
-    let out = submittedPassword ? scrubValues(text, [{ name: "SUDO_PASSWORD", value: submittedPassword }]) : text
-    if (ctx.scrub) out = ctx.scrub(out)
-    return out
-  }
+  const scrub = (text: string) => (submittedPassword ? scrubPassword(text, submittedPassword) : text)
 
   try {
     let result = await spawnSudoCommand({ sudoBin, shell, command, cwd, env, passwordForRun, timeoutMs, signal })

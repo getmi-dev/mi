@@ -78,7 +78,6 @@ import { DialogStats } from "./component/dialog-stats"
 import { DialogImprove } from "./component/dialog-improve"
 import { DialogInstructions } from "./component/dialog-instructions"
 import { DialogPlugins } from "./component/dialog-plugins"
-import { DialogSecretRequest, DialogSecrets, type SecretRequestPayload } from "./component/dialog-secret"
 import { DialogSudoRequest, type SudoRequestPayload } from "./component/dialog-sudo"
 import { DialogConfig } from "./component/dialog-config"
 import { DialogDebug } from "./component/dialog-debug"
@@ -928,11 +927,8 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     })
   })
 
-  // Built-in host modal queue (Blind Secrets Vault + Sudo authentication) + project trust notice.
-  type HostModalItem =
-    | { readonly kind: "secret"; readonly id: string; readonly payload: SecretRequestPayload }
-    | { readonly kind: "sudo"; readonly id: string; readonly payload: SudoRequestPayload }
-  const openHostModalQueue: HostModalItem[] = []
+  // Built-in host modal queue (Sudo authentication) + project trust notice.
+  const openHostModalQueue: SudoRequestPayload[] = []
   let activeHostModalId: string | undefined
   const showNextHostModal = () => {
     if (activeHostModalId || openHostModalQueue.length === 0) return
@@ -942,13 +938,9 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       if (activeHostModalId === next.id) activeHostModalId = undefined
       showNextHostModal()
     }
-    if (next.kind === "secret") {
-      dialog.replace(() => <DialogSecretRequest request={next.payload} onDone={finish} />, finish)
-    } else {
-      dialog.replace(() => <DialogSudoRequest request={next.payload} onDone={finish} />, finish)
-    }
+    dialog.replace(() => <DialogSudoRequest request={next} onDone={finish} />, finish)
   }
-  const enqueueHostModal = (item: HostModalItem) => {
+  const enqueueHostModal = (item: SudoRequestPayload) => {
     if (!item.id || activeHostModalId === item.id || openHostModalQueue.some((queued) => queued.id === item.id)) return
     openHostModalQueue.push(item)
     showNextHostModal()
@@ -965,38 +957,22 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   }
   onMount(() => {
     const onEvent = client.event.on as (type: string, cb: (event: { data?: unknown }) => void) => () => void
-    const unsubSecretRequested = onEvent("mi.secret.requested", (event) => {
-      const payload = event.data as SecretRequestPayload | undefined
-      if (payload?.id && payload?.name) enqueueHostModal({ kind: "secret", id: payload.id, payload })
-    })
-    const unsubSecretResolved = onEvent("mi.secret.resolved", (event) => {
-      resolveHostModal((event.data as { id?: string } | undefined)?.id)
-    })
     const unsubSudoRequested = onEvent("mi.sudo.requested", (event) => {
       const payload = event.data as SudoRequestPayload | undefined
-      if (payload?.id) enqueueHostModal({ kind: "sudo", id: payload.id, payload })
+      if (payload?.id) enqueueHostModal(payload)
     })
     const unsubSudoResolved = onEvent("mi.sudo.resolved", (event) => {
       resolveHostModal((event.data as { id?: string } | undefined)?.id)
     })
     onCleanup(() => {
-      unsubSecretRequested()
-      unsubSecretResolved()
       unsubSudoRequested()
       unsubSudoResolved()
     })
     void client.api.rpc
-      .call({ rpcID: "mi.host", method: "secret.pending", input: {} as never })
-      .then((res) => {
-        const list = Array.isArray(res.output) ? (res.output as SecretRequestPayload[]) : []
-        for (const item of list) enqueueHostModal({ kind: "secret", id: item.id, payload: item })
-      })
-      .catch(() => undefined)
-    void client.api.rpc
       .call({ rpcID: "mi.host", method: "sudo.pending", input: {} as never })
       .then((res) => {
         const list = Array.isArray(res.output) ? (res.output as SudoRequestPayload[]) : []
-        for (const item of list) enqueueHostModal({ kind: "sudo", id: item.id, payload: item })
+        for (const item of list) enqueueHostModal(item)
       })
       .catch(() => undefined)
     void client.api.rpc
@@ -1458,16 +1434,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         slash: { name: "settings", aliases: ["config"] },
         run: () => {
           dialog.replace(() => <DialogConfig />)
-        },
-        category: "System",
-      },
-      {
-        name: "mi.secrets",
-        title: "Session blind secrets vault",
-        slash: { name: "secrets" },
-        run: () => {
-          const sessionID = route.data.type === "session" ? route.data.sessionID : active?.id
-          dialog.replace(() => <DialogSecrets sessionID={sessionID} />)
         },
         category: "System",
       },

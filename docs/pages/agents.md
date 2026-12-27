@@ -119,4 +119,4 @@ Both Mi's `subagent` sessions and mirrored harness-native subagents appear in th
 
 ## Disabling subagents
 
-Set `"subagents": false` in `~/.config/mi/config.json` to disable Mi's `subagent` delegation tool (agent presets stay available for main sessions via `/agents` and `mi --agent <name>`; Mi's `switch_harness`, `session_read`, Git, Blind Secrets Vault, `sudo`, and custom tools stay enabled; harnesses keep their own native subagents). To disable individual presets everywhere, map them to `false`: `"subagents": { "worker": false }`.
+Set `"subagents": false` in `~/.config/mi/config.json` to disable Mi's `subagent` delegation tool (agent presets stay available for main sessions via `/agents` and `mi --agent <name>`; Mi's `switch_harness`, `session_read`, `worktree`, `sudo`, and custom tools stay enabled; harnesses keep their own native subagents). To disable individual presets everywhere, map them to `false`: `"subagents": { "worker": false }`.

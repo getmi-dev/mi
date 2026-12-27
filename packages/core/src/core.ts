@@ -66,18 +66,6 @@ import { modeOf, parseRules, parseSandbox, persistRules, resolveSandbox, type Mo
 import { parsePeriod } from "./stats"
 import { PluginManager, type MiToolContext, type PluginInventory, type PluginUiRequest } from "./plugins"
 import {
-  execWithSecrets,
-  httpWithSecrets,
-  SecretVault,
-  writeEnvWithSecrets,
-  type SecretInput,
-  type SecretKind,
-  type SecretMetadata,
-  type SecretReply,
-  type SecretRequestPayload,
-  type SecretScope,
-} from "./secrets"
-import {
   buildSudoEnv,
   ensureSudoShim,
   execSudo,
@@ -148,7 +136,6 @@ export class Core {
   readonly store: Store
   readonly checkpoints: Checkpoints
   readonly trust: TrustStore
-  readonly secrets: SecretVault
   readonly plugins: PluginManager
   private readonly drivers = new Map<string, Driver>()
   private readonly builtinDriverIds: ReadonlySet<string>
@@ -176,11 +163,6 @@ export class Core {
   private readonly sudoScripts = new Map<string, string>()
   /** Recent askpass attempts per session to detect wrong-password retries from `sudo -A`. */
   private readonly lastAskpass = new Map<string, { at: number; command?: string; attempt: number }>()
-  /** Pending masked-secret modal requests waiting on user submission. */
-  private readonly pendingSecrets = new Map<
-    string,
-    { readonly payload: SecretRequestPayload; readonly resolve: (reply: SecretReply | undefined) => void }
-  >()
   /** Pending built-in sudo modal requests waiting on user confirmation/password. */
   private readonly pendingSudo = new Map<
     string,
@@ -202,7 +184,6 @@ export class Core {
     this.store = new Store(options.dbFile ?? (process.env.MI_DB || path.join(options.dataDir, "mi.db")))
     this.checkpoints = new Checkpoints({ dataDir: options.dataDir, log: options.log })
     this.trust = new TrustStore(options.dataDir)
-    this.secrets = new SecretVault()
     this.plugins = new PluginManager(path.dirname(options.configFile), this.trust, options.log)
     const builtIn =
       options.drivers ?? [
@@ -620,13 +601,6 @@ export class Core {
     const record = session?.record ?? this.store.session(id)
     if (!record) return
     for (const childId of this.store.childSessionIds(id)) await this.delete(childId)
-    this.secrets.clear(id)
-    for (const [reqId, pending] of [...this.pendingSecrets]) {
-      if (pending.payload.sessionID === id) {
-        this.pendingSecrets.delete(reqId)
-        pending.resolve(undefined)
-      }
-    }
     for (const [reqId, pending] of [...this.pendingPluginUis]) {
       if (pending.payload.sessionID === id) {
         this.pendingPluginUis.delete(reqId)
@@ -952,7 +926,7 @@ export class Core {
     return this.readJsonCached(this.options.configFile) as Promise<Record<string, unknown> | undefined>
   }
 
-  /** The user's MCP servers, and Mi's own (for subagents, switch_harness, session_read, git, secrets, plugins, and custom tools). */
+  /** The user's MCP servers, and Mi's own (for subagents, switch_harness, session_read, worktree, sudo, plugins, and custom tools). */
   private async mcpServers(record: SessionRecord): Promise<{ servers: McpServer[]; subagents: boolean; sessionTools: boolean; miMcp: boolean }> {
     const config = await this.readConfig()
     const { servers: parsedServers, invalid } = parseMcp(config?.mcp)
@@ -1029,19 +1003,13 @@ export class Core {
     const id = this.mcpSessions.get(token)
     if (!id || !this.store.session(id)) return undefined
     const session = this.session(id)
-    const secretSessionId = this.rootSessionId(session.id)
+    const rootSessionId = this.rootSessionId(session.id)
     const projectDir = session.record.project ?? session.record.directory
     return (async () => {
       const config = await this.readConfig()
       const isTopLevel = !session.record.parent
       const subagentsEnabled = isTopLevel && parseSubagentsConfig(config?.subagents).enabled
       const { agents } = subagentsEnabled ? await this.agentList(projectDir) : { agents: [] }
-      const secretOpCtx = {
-        sessionId: secretSessionId,
-        directory: session.record.directory,
-        vault: this.secrets,
-        authorize: (action: string, resources: ReadonlyArray<string>, signal?: AbortSignal) => session.authorize(action, resources, signal),
-      }
       const registeredTools = await this.plugins.tools(projectDir, config, { isSubagent: Boolean(session.record.parent) })
       const customTools: CustomMcpTool[] = registeredTools.map((registered) => ({
         name: registered.mcpName,
@@ -1063,21 +1031,10 @@ export class Core {
               request: <T = unknown>(kind: string, payload: Record<string, unknown>) =>
                 this.requestPluginUi<T>(session, registered.pluginId, kind, payload, signal),
             },
-            secrets: {
-              request: (input) => this.requestSecretValue(session, secretSessionId, input, signal),
-              has: (name) => this.secrets.has(secretSessionId, name),
-              list: () => this.secrets.list(secretSessionId),
-              withSecrets: (names, fn) => this.secrets.withSecrets(secretSessionId, names, fn),
-            },
             log: (message, extra) => this.options.log(`[tool:${registered.mcpName}] ${message}`, extra),
           }
-          try {
-            const raw = await registered.definition.execute(args, ctx)
-            return this.secrets.scrub(secretSessionId, typeof raw === "string" ? raw : JSON.stringify(raw))
-          } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error)
-            throw new Error(this.secrets.scrub(secretSessionId, msg))
-          }
+          const raw = await registered.definition.execute(args, ctx)
+          return typeof raw === "string" ? raw : JSON.stringify(raw)
         },
       }))
       const delegation: Delegation = {
@@ -1092,40 +1049,18 @@ export class Core {
               worktree: (input, signal) => this.worktreeFor(session, input, signal),
             }
           : {}),
-        secrets: {
-          request: async (input, signal) => {
-            const stored = await this.requestSecretValue(session, secretSessionId, input, signal)
-            if (!stored) return `User cancelled secret request for "${input.name}".`
-            const loginNote = stored.kind === "login" && stored.hasUsername ? " (username + password)" : ""
-            return `Stored secret "${stored.name}"${loginNote} in the session blind vault (scope: ${stored.scope}). The value is hidden from the model; use secrets_exec, secrets_write_env, or secrets_http by secret name.`
-          },
-          list: () => {
-            const items = this.secrets.list(secretSessionId)
-            if (items.length === 0) return "Session blind vault is empty. Call `secrets_request` to ask the user for a secret."
-            return items
-              .map((item) => {
-                const exp = item.expiresAt ? `, expires in ${Math.max(0, Math.round((item.expiresAt - Date.now()) / 60_000))}m` : ""
-                return `- ${item.name} (${item.kind}${item.hasUsername ? " with username" : ""}, scope=${item.scope}${exp})`
-              })
-              .join("\n")
-          },
-          exec: (input, signal) => execWithSecrets(input, secretOpCtx, signal),
-          writeEnv: (input, signal) => writeEnvWithSecrets(input, secretOpCtx, signal),
-          http: (input, signal) => httpWithSecrets(input, secretOpCtx, signal),
-        },
         sudo: {
           exec: async (input, signal) => {
             const config = await this.readConfig()
             return execSudo(
               input,
               {
-                sessionId: secretSessionId,
+                sessionId: rootSessionId,
                 directory: session.record.directory,
                 harness: session.record.harness,
                 promptMode: parseSudoPromptMode(config?.sudo),
                 checkDeny: (action, resources) => session.checkDeny(action, resources),
-                promptSudo: (req, sig) => this.requestSudo(session, secretSessionId, req, sig),
-                scrub: (text) => this.secrets.scrub(secretSessionId, text),
+                promptSudo: (req, sig) => this.requestSudo(session, rootSessionId, req, sig),
               },
               signal,
             )
@@ -1301,129 +1236,7 @@ export class Core {
     return true
   }
 
-  // ── Built-in Blind Secrets & Plugin UI Requests ──────────────────────────────────────────
-
-  private requestSecretValue(
-    session: LiveSession,
-    secretSessionId: string,
-    input: { name: string; kind?: SecretKind; reason: string; scope?: SecretScope },
-    signal: AbortSignal,
-  ): Promise<SecretMetadata | undefined> {
-    if (signal.aborted || session.record.utility) return Promise.resolve(undefined)
-    const id = newId("sec")
-    const payload: SecretRequestPayload = {
-      id,
-      sessionID: secretSessionId,
-      name: input.name.trim(),
-      kind: input.kind === "login" ? "login" : "secret",
-      reason: input.reason.trim(),
-      suggestedScope: input.scope ?? "session",
-      harness: session.record.harness,
-    }
-    const project = session.record.project ?? session.record.directory
-    const location = { directory: session.record.directory }
-    return new Promise<SecretMetadata | undefined>((resolve) => {
-      let settled = false
-      const done = (reply: SecretReply | undefined) => {
-        if (settled) return
-        settled = true
-        signal.removeEventListener("abort", onAbort)
-        this.pendingSecrets.delete(id)
-        this.emit([{ type: "mi.secret.resolved", data: { id, sessionID: secretSessionId }, location, project }])
-        if (!reply || reply.action !== "submit" || !reply.value) return resolve(undefined)
-        try {
-          const meta = this.secrets.set(secretSessionId, {
-            name: payload.name,
-            kind: payload.kind,
-            value: reply.value,
-            ...(reply.username ? { username: reply.username } : {}),
-            scope: reply.scope ?? payload.suggestedScope,
-          })
-          this.emit([{ type: "mi.secret.updated", data: { sessionID: secretSessionId }, location, project }])
-          resolve(meta)
-        } catch {
-          resolve(undefined)
-        }
-      }
-      const onAbort = () => done(undefined)
-      this.pendingSecrets.set(id, { payload, resolve: done })
-      signal.addEventListener("abort", onAbort, { once: true })
-      this.emit([{ type: "mi.secret.requested", data: { ...payload }, location, project }])
-    })
-  }
-
-  pendingSecretRequests(sessionId?: string): SecretRequestPayload[] {
-    const target = sessionId ? this.rootSessionId(sessionId) : undefined
-    return [...this.pendingSecrets.values()]
-      .map((item) => item.payload)
-      .filter((item) => !target || item.sessionID === target)
-  }
-
-  replySecret(id: string, reply: SecretReply): boolean {
-    const pending = this.pendingSecrets.get(id)
-    if (!pending) return false
-    pending.resolve(reply)
-    return true
-  }
-
-  secretList(sessionId: string): SecretMetadata[] {
-    return this.secrets.list(this.rootSessionId(sessionId))
-  }
-
-  secretSet(sessionId: string, input: SecretInput): SecretMetadata {
-    const rootId = this.rootSessionId(sessionId)
-    const meta = this.secrets.set(rootId, input)
-    const record = this.store.session(rootId)
-    if (record) {
-      this.emit([
-        {
-          type: "mi.secret.updated",
-          data: { sessionID: rootId },
-          location: { directory: record.directory },
-          project: record.project ?? record.directory,
-        },
-      ])
-    }
-    return meta
-  }
-
-  secretDelete(sessionId: string, name: string): boolean {
-    const rootId = this.rootSessionId(sessionId)
-    const deleted = this.secrets.delete(rootId, name)
-    if (deleted) {
-      const record = this.store.session(rootId)
-      if (record) {
-        this.emit([
-          {
-            type: "mi.secret.updated",
-            data: { sessionID: rootId },
-            location: { directory: record.directory },
-            project: record.project ?? record.directory,
-          },
-        ])
-      }
-    }
-    return deleted
-  }
-
-  secretClear(sessionId: string): number {
-    const rootId = this.rootSessionId(sessionId)
-    const count = this.secrets.clear(rootId)
-    if (count > 0) {
-      const record = this.store.session(rootId)
-      if (record) {
-        this.emit([
-          {
-            type: "mi.secret.updated",
-            data: { sessionID: rootId },
-            location: { directory: record.directory },
-            project: record.project ?? record.directory,
-          },
-        ])
-      }
-    }
-    return count
-  }
+  // ── Built-in Plugin UI Requests ──────────────────────────────────────────────────────────
 
   private requestPluginUi<T>(
     session: LiveSession,
@@ -2264,8 +2077,6 @@ export class Core {
     for (const controller of this.improveRuns.values()) controller.abort()
     this.improveRuns.clear()
     this.utilityObservers.clear()
-    for (const pending of this.pendingSecrets.values()) pending.resolve(undefined)
-    this.pendingSecrets.clear()
     for (const pending of this.pendingPluginUis.values()) pending.resolve(undefined)
     this.pendingPluginUis.clear()
     for (const pending of this.pendingSudo.values()) pending.resolve(undefined)

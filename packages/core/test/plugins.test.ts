@@ -137,7 +137,7 @@ describe("Mi Host Plugin & Custom Tool System", () => {
     expect(listedTampered?.result?.tools?.some((t) => t.name === "repo_echo")).toBe(false)
   })
 
-  test("full host plugin supports tools, self-authorization, ui.request modal bridge, host RPC, secret scrubbing, and lifecycle hooks", async () => {
+  test("full host plugin supports tools, self-authorization, ui.request modal bridge, host RPC, and lifecycle hooks", async () => {
     const pluginDir = path.join(configDir, "plugins", "db-inspector")
     mkdirSync(pluginDir, { recursive: true })
     const hookLogPath = path.join(root, "hooks.log")
@@ -165,16 +165,13 @@ describe("Mi Host Plugin & Custom Tool System", () => {
           api.registerTool({
             name: "query",
             title: "Run SQL query",
-            description: "Inspect database via UI modal and blind secret",
+            description: "Inspect database via UI modal",
             permission: "self",
             inputSchema: { type: "object", properties: { sql: { type: "string" } }, required: ["sql"] },
             async execute(args, ctx) {
               const confirm = await ctx.ui.request("confirm_query", { sql: args.sql, profile: activeProfile })
               if (!confirm || !confirm.approved) return "Query cancelled by user"
-              return await ctx.secrets.withSecrets(["DB_PASS"], (s) => {
-                // Intentionally try to echo secret to prove Mi auto-scrubs plugin outputs.
-                return "ran:" + args.sql + " with=" + s.DB_PASS.value
-              })
+              return "ran:" + args.sql + " on=" + activeProfile
             },
           })
         },
@@ -203,8 +200,7 @@ describe("Mi Host Plugin & Custom Tool System", () => {
     expect(await core.pluginRpc("db", "get_profile", {}, project, id)).toEqual({ profile: "local" })
     expect(await core.pluginRpc("db", "set_profile", { profile: "staging" }, project, id)).toEqual({ profile: "staging" })
 
-    // 3. Seed blind vault secret, invoke tool -> waits on ui.request -> reply -> secret scrubbed from output!
-    core.secretSet(id, { name: "DB_PASS", value: "pg_secret_password_99", scope: "session" })
+    // 3. Invoke tool -> waits on ui.request -> reply -> returns result!
     const callPromise = callTool(token, "db_query", { sql: "SELECT count(*) FROM users" })
 
     const uiReq = await eventually(
@@ -218,8 +214,7 @@ describe("Mi Host Plugin & Custom Tool System", () => {
     const res = await callPromise
     const output = res?.result?.content?.[0]?.text ?? ""
     expect(output).toContain("ran:SELECT count(*) FROM users")
-    expect(output).toContain("[REDACTED:DB_PASS]")
-    expect(output).not.toContain("pg_secret_password_99")
+    expect(output).toContain("on=staging")
 
     // 4. Lifecycle hooks fired.
     await core.delete(id)

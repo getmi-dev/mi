@@ -17,7 +17,7 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 </figure>
 
 - **Every harness, one interface.** All [10 built-in harnesses](harnesses.md#supported-harnesses) and [custom ACP harnesses](harnesses.md#custom-acp-harnesses) appear in one model picker.
-- **No extra prompt.** Mi adds no system prompt. Built-in tools let agents run [agents & subagents](agents.md), switch harnesses, run [Git & PR workflows](git-worktrees.md), use the [Blind Secrets Vault](secrets.md) and [`sudo`](permissions.md#sudo), and load your [plugins & custom tools](plugins.md).
+- **No extra prompt.** Mi adds no system prompt. Built-in tools let agents run [agents & subagents](agents.md), switch harnesses, create [Git worktrees](git-worktrees.md), run [`sudo`](permissions.md#sudo), and load your [plugins & custom tools](plugins.md).
 - **Sessions belong to Mi.** One transcript per [session](sessions.md), uniform across harnesses, with enforced `plan` mode, file-restoring undo, forks, cross-harness handoff, and [isolated Git worktrees](git-worktrees.md).
 - **Built-in workspace tools.** Collapsible [left sidebar with tabs and live inspector](interface.md), a [diff review viewer](diffs-media.md#diff-viewer) with inline review comments, a [rich media viewer](diffs-media.md#rich-media-viewer) with inline video and Picture-in-Picture, plus [`/stats` and `/improve`](cli.md#mi-stats).
 - **One set of permission rules** and OS [sandbox settings](permissions.md#sandbox) for every harness, with a user deny floor and project overrides in JSON — see [Permissions](permissions.md).
@@ -34,7 +34,6 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 | Review diffs and view images or video | [Diffs & media](diffs-media.md) |
 | Use worktrees & Git/PR skills | [Git & worktrees](git-worktrees.md) |
 | Control what agents may run | [Permissions](permissions.md) |
-| Hand secrets to agents safely | [Secrets](secrets.md) |
 | Add custom tools and plugins | [Plugins & custom tools](plugins.md) |
 | Review privacy, security & vendor compliance | [Privacy & security](privacy.md) |
 | Change how it looks | [Styling](styling.md), [Themes](themes.md) |

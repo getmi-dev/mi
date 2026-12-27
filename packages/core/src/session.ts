@@ -1700,7 +1700,7 @@ export class LiveSession {
     const turn = this.turn
     const { record } = this
     // Mi's own tools: a subagent's actions are asked about in its own session, a switch only changes harness,
-    // `session_read` only reads this session's own transcript, and the git/secrets tools check the rules themselves
+    // `session_read` only reads this session's own transcript, and `worktree` / `sudo` check the rules themselves
     // (`authorize`), as they run. Plugin/custom tools with `permission: "self"` also authorize internally.
     // Guarded by `this.driver?.miMcp` / `this.driver?.subagents` / `this.driver?.sessionTools` to prevent untrusted `.mcp.json` spoofing.
     const miTool = extractMiToolName(call.native.name)

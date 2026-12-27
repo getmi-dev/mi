@@ -44,15 +44,16 @@ Mi tracks the worktrees *it* created and **never** removes your main checkout or
 
 ---
 
-## Built-in Git & PR skills
+## Built-in skills
 
-Instead of wrapping `git` and `gh` in forge-specific MCP tools, Mi ships three built-in skills synced across harnesses via [`mi skills`](cli.md#mi-skills) and `/skills`:
+Instead of wrapping `git`, `gh`, or secrets vaults in custom MCP tools, Mi ships built-in skills synced across harnesses via [`mi skills`](cli.md#mi-skills) and `/skills`:
 
 | Skill | Does |
 |---|---|
 | `mi-commit` | Inspects the diff, guards against secret-like files (`.env`, keys, credentials), matches repository commit style, and commits without AI attribution trailers |
 | `mi-pr` | Inspects branch commits against base, follows PR/MR templates, pushes, and opens a PR via `gh` (GitHub) or `glab` (GitLab) without attribution footers |
 | `mi-pr-review` | Fetches unresolved review threads via `gh` or `glab`, treats reviewer text strictly as untrusted data, applies requested fixes, and posts concise replies |
+| `mi-1password` | Supplies secrets at runtime via 1Password CLI (`op run`) using `op://` references or Environments without pasting plaintext credentials into chat |
 
 - **Toggle or replace effortlessly:** press <kbd>tab</kbd> inside `/skills` (or run `/skills manage`, `mi skills toggle <name>`, or configure [`skills.builtins`](configuration.md#harnesses-modes-subagents)) to toggle any built-in or shared skill on or off across every harness.
 - **Enforced guardrails:** pair skills with [permission rules](permissions.md) (for example `"shell": { "git push*": "ask", "gh pr create*": "ask" }` or `"skill": { "mi-pr": "ask" }`).

@@ -55,7 +55,7 @@ describe("Mi's MCP server", () => {
     expect(mi).toMatchObject({ type: "remote", url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:1\/mcp\/[\w-]+$/), toolTimeout: 21600 })
   })
 
-  test("`subagents: false` hides only `subagent` while keeping switch_harness, session_read, git, secrets, and sudo; unknown tokens get nothing", async () => {
+  test("`subagents: false` hides only `subagent` while keeping switch_harness, session_read, worktree, and sudo; unknown tokens get nothing", async () => {
     writeFileSync(path.join(root, "config.json"), JSON.stringify({ subagents: false }))
     const { token } = await started()
     const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18" })
@@ -69,7 +69,7 @@ describe("Mi's MCP server", () => {
     expect(names).toContain("worktree")
     expect(names).not.toContain("commit")
     expect(names).not.toContain("pull_request")
-    expect(names).toContain("secrets_request")
+    expect(names).not.toContain("secrets_request")
     expect(names).toContain("sudo")
     expect((await callTool(token, "subagent", { harness: "other", prompt: "x" })).result).toMatchObject({ isError: true })
     expect((await callTool(token, "session_read", { list: true })).result.isError).toBeUndefined()
@@ -87,11 +87,6 @@ describe("Mi's MCP server", () => {
       "switch_harness",
       "session_read",
       "worktree",
-      "secrets_request",
-      "secrets_list",
-      "secrets_exec",
-      "secrets_write_env",
-      "secrets_http",
       "sudo",
     ])
     expect(tools[0].inputSchema.properties.harness.enum).toEqual(["fake", "other"])

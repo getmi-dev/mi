@@ -10,7 +10,7 @@ description: Extend Mi with drop-in custom tools and full host + TUI plugins tha
 Write a tool or plugin once and use it across every harness Mi drives.
 
 - **Drop-in custom tools (`tools/*.ts`)** — single files that add MCP tools to every harness with zero boilerplate.
-- **Full plugins (`plugins/<name>/`)** — combine a **host** entrypoint (`host.ts`: MCP tools, hooks, RPC, blind secrets) with an optional **TUI** entrypoint (`tui.tsx`: modals, slots, panels, keymaps, slash commands).
+- **Full plugins (`plugins/<name>/`)** — combine a **host** entrypoint (`host.ts`: MCP tools, hooks, RPC) with an optional **TUI** entrypoint (`tui.tsx`: modals, slots, panels, keymaps, slash commands).
 
 ## Locations & hash-pinned trust
 
@@ -53,7 +53,7 @@ Reload with `/plugins` → `r` and start a new session: every harness gets the t
 ```text
 ~/.config/mi/plugins/deploy-helper/
 ├── plugin.json
-├── host.ts      # MCP tools, hooks, host RPC, blind secrets (runs in mi host)
+├── host.ts      # MCP tools, hooks, host RPC (runs in mi host)
 └── tui.tsx      # modals, slots, keymaps, slash commands (runs in @mi-code/tui)
 ```
 
@@ -78,7 +78,7 @@ Configure any plugin under [`plugins`](configuration.md#plugins) in `~/.config/m
 {
   "plugins": {
     "mi.notifications": false,
-    "deploy": { "secret": "DEPLOY_TOKEN" }
+    "deploy": { "endpoint": "https://deploy.example" }
   }
 }
 ```
@@ -105,14 +105,12 @@ Export `default: { setup(api) }` (or `export function setup(api)`). Returning a 
 | `ctx.authorize(action, resources)` | Checks Mi [permission rules](permissions.md) (pair with `permission: "self"` to avoid double-prompting). |
 | `ctx.askForm({ title, fields, secretFields? })` | Shows an inline form; keys in `secretFields` use `MaskedInput` and stay out of drafts/previews. |
 | `ctx.ui.request(kind, payload)` | Sends an interactive modal request to `tui.tsx` (`ctx.mi.onUiRequest(kind, ...)`) and awaits the reply. |
-| `ctx.secrets` | Accesses the session's [Blind Secrets Vault](secrets.md): `request(...)`, `has(name)`, `list()`, `withSecrets(names, fn)`. |
 | `ctx.log(message, extra?)` | Structured logs to `host.log`, tagged with the tool name. |
 
-### Tool permissions & blind secrets
+### Tool permissions
 
 - **Default (`permission: "rules"`):** Checked against standard MCP permission rules as `mi_<toolName>` (e.g. `"mi_ping_service": "allow"`).
 - **Fine-grained (`permission: "self"`):** Skips the outer prompt so `execute()` can call `ctx.authorize("deploy.run", [env])` directly.
-- **Built-in secrets:** Request credentials with `ctx.secrets.request(...)` and read them inside `ctx.secrets.withSecrets([name], fn)`. Pass secrets to child processes via `env` (never CLI arguments) so they never appear in `ps`. Mi automatically scrubs all session vault secrets from returned strings and thrown errors.
 
 ## TUI plugin API (`tui.tsx`)
 
@@ -131,7 +129,7 @@ Import `type { MiTuiPlugin }` from `@mi-code/tui/plugin`. Local TUI plugins hot-
 
 ## Host + TUI example
 
-A compact plugin wiring a self-authorized host tool (modal confirmation + blind secret), host RPC, a sidebar slot, and a `/deploy-env` slash command.
+A compact plugin wiring a self-authorized host tool (modal confirmation), host RPC, a sidebar slot, and a `/deploy-env` slash command.
 
 ### `host.ts`
 
@@ -140,7 +138,7 @@ import type { MiHostPlugin } from "@mi-code/core/plugin"
 
 export default {
   setup(api) {
-    const secret = String(api.options.secret ?? "DEPLOY_TOKEN")
+    const endpoint = String(api.options.endpoint ?? "https://deploy.example")
     let env = "staging"
     api.onRpc("env", ({ next }) => ({ env: typeof next === "string" ? (env = next) : env }))
     api.registerTool({
@@ -152,11 +150,8 @@ export default {
         const target = typeof args.env === "string" ? args.env : env
         await ctx.authorize("deploy.run", [target])
         if (!(await ctx.ui.request<{ ok?: boolean }>("confirm_deploy", { env: target }))?.ok) return "Cancelled."
-        if (!ctx.secrets.has(secret) && !(await ctx.secrets.request({ name: secret, reason: `Deploy to ${target}`, scope: "session" }))) return "Cancelled."
-        return ctx.secrets.withSecrets([secret], async (s) => {
-          const res = await fetch(`https://deploy.example/${target}`, { method: "POST", headers: { Authorization: `Bearer ${s[secret]!.value}` } })
-          return res.ok ? `Deployed to ${target}.` : `Failed (${res.status}).`
-        })
+        const res = await fetch(`${endpoint}/${target}`, { method: "POST", signal: ctx.signal })
+        return res.ok ? `Deployed to ${target}.` : `Failed (${res.status}).`
       },
     })
   },

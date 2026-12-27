@@ -19,19 +19,6 @@ export {
   type TrustEntry,
 } from "./trust"
 export {
-  SecretVault,
-  SECRET_SCOPES,
-  isValidSecretName,
-  scrubValues,
-  type SecretInput,
-  type SecretKind,
-  type SecretMetadata,
-  type SecretRecord,
-  type SecretReply,
-  type SecretRequestPayload,
-  type SecretScope,
-} from "./secrets"
-export {
   parseSudoPromptMode,
   type SudoExecInput,
   type SudoPromptMode,

@@ -112,7 +112,7 @@ Sync global `AGENTS.md` (resolved from `instructions.source` in `config.json`, e
 mi skills [status|sync|toggle|enable|disable|adopt|unlink] [--harness <id>] [--backup] [--force] [--move] [--dry-run] [--json]
 ```
 
-Manage built-in Mi skills (`mi-commit`, `mi-pr`, `mi-pr-review`) and sync shared skills from `~/.agents/skills` (configurable via [`skills.source`](configuration.md#harnesses-modes-subagents)) across installed harnesses. Native `~/.agents/skills` readers (Codex, Antigravity, OpenCode, Pi) and `~/.claude/skills` readers (Copilot, Cursor when Claude is synced) avoid duplicate links automatically. Existing unmanaged copies and foreign symlinks are never overwritten without `--backup` or `--force`. `/skills` (<kbd>tab</kbd> or `/skills manage`) provides the same toggling and sync controls inside Mi.
+Manage built-in Mi skills (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`) and sync shared skills from `~/.agents/skills` (configurable via [`skills.source`](configuration.md#harnesses-modes-subagents)) across installed harnesses. Native `~/.agents/skills` readers (Codex, Antigravity, OpenCode, Pi) and `~/.claude/skills` readers (Copilot, Cursor when Claude is synced) avoid duplicate links automatically. Existing unmanaged copies and foreign symlinks are never overwritten without `--backup` or `--force`. `/skills` (<kbd>tab</kbd> or `/skills manage`) provides the same toggling and sync controls inside Mi.
 
 | Command | Effect |
 |---|---|

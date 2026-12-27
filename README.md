@@ -116,7 +116,7 @@ Mi supports **10 built-in harnesses** plus **any custom ACP CLI**. Sign in with 
 - **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code, Codex, and Muse Code.
 - **Git, PRs & worktrees built in:** Ask in plain words to commit, branch, work in a worktree, open a PR, or reply to review comments—or run `/commit`, `/pr`, and `/worktrees` directly. Open GitHub PRs (`#42`) show next to the branch in the footer.
 - **Shared MCP servers:** Configure an MCP server once under `mcp` in `config.json` to share it across harnesses.
-- **Blind Secrets Vault & hash-pinned plugins:** Hand credentials to commands or HTTP requests via `/secrets` without values entering model context or logs; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
+- **Built-in skills & hash-pinned plugins:** Sync shared skills and built-in workflows (`mi-commit`, `mi-pr`, `mi-pr-review`, `mi-1password`) across harnesses via `/skills`; extend every harness with drop-in `tools/*.ts` or full host + TUI plugins guarded by SHA-256 `mi trust`.
 - **Local stats & session mining:** Inspect token spend, cache hit rates, and friction with `/stats` (`mi stats`) and mine fixes for `AGENTS.md`, skills, presets, and permission rules with `/improve` (`mi improve`)—all read-only from local SQLite by default.
 
 ## Make it yours
@@ -149,7 +149,7 @@ See all six layouts and every border, splash, icon, and prompt option in [Stylin
 
 ## Privacy & security
 
-Nothing is collected about you. The only network traffic is each harness talking directly to its own vendor or configured provider, grammars and UI assets are bundled at build time (zero runtime downloads or auto-updates), and Mi automatically applies harness telemetry opt-outs alongside local guardrails (loopback-only IPC, Blind Secrets Vault, scoped `sudo`, and hash-pinned `mi trust`). See [Privacy & security](docs/pages/privacy.md) for the full compliance sheet and opt-out table.
+Nothing is collected about you. The only network traffic is each harness talking directly to its own vendor or configured provider, grammars and UI assets are bundled at build time (zero runtime downloads or auto-updates), and Mi automatically applies harness telemetry opt-outs alongside local guardrails (loopback-only IPC, scoped `sudo`, and hash-pinned `mi trust`). See [Privacy & security](docs/pages/privacy.md) for the full compliance sheet and opt-out table.
 
 ## Documentation
 
@@ -160,7 +160,7 @@ Full guides and reference live at **[getmi.dev](https://getmi.dev)** (and in [`d
 | Install & workflows | [Getting started](docs/pages/getting-started.md) · [Examples](docs/pages/examples.md) · [Harnesses](docs/pages/harnesses.md) |
 | Workspace & UI | [Interface & sidebar](docs/pages/interface.md) · [Diffs & media](docs/pages/diffs-media.md) |
 | Workflows | [Sessions](docs/pages/sessions.md) · [Agents & Subagents](docs/pages/agents.md) · [Git & worktrees](docs/pages/git-worktrees.md) |
-| Safety & extensions | [Permissions](docs/pages/permissions.md) · [Secrets](docs/pages/secrets.md) · [MCP](docs/pages/mcp.md) · [Plugins](docs/pages/plugins.md) |
+| Safety & extensions | [Permissions](docs/pages/permissions.md) · [MCP](docs/pages/mcp.md) · [Plugins](docs/pages/plugins.md) |
 | Customization | [Configuration](docs/pages/configuration.md) · [Styling](docs/pages/styling.md) · [Themes](docs/pages/themes.md) |
 | Reference | [CLI](docs/pages/cli.md) · [Commands](docs/pages/commands.md) · [Keybindings](docs/pages/keybindings.md) · [Files & env](docs/pages/files.md) |
 | Project | [Privacy & security](docs/pages/privacy.md) · [Development](docs/pages/development.md) |

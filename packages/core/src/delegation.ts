@@ -1,10 +1,9 @@
 // Mi's own MCP server, `mi`: the host serves it at /mcp/<token> (one token per session) and adds it to every harness
 // session, so the user can ask an agent, in a prompt, to run a subagent on another harness, hand the session to
-// another harness, move the session into a new worktree, read session transcripts, use the blind secrets vault, or run
+// another harness, move the session into a new worktree, read session transcripts, or run
 // sudo. Streamable HTTP without sessions or streams: each POST is answered with JSON once the call is done.
 import type { HarnessEntry } from "./core"
 import { READ_LIMIT, READ_MAX, type ReadInput } from "./handoff"
-import type { SecretExecInput, SecretHttpInput, SecretKind, SecretScope, SecretWriteEnvInput } from "./secrets"
 import type { SudoExecInput } from "./sudo"
 
 export const MI_SERVER = "mi"
@@ -50,15 +49,6 @@ export interface WorktreeInput {
   readonly base?: string
 }
 
-/** Mi's built-in Blind Secrets Vault tools: values never enter LLM context. */
-export interface SecretsTools {
-  request(input: { name: string; kind?: SecretKind; reason: string; scope?: SecretScope }, signal: AbortSignal): Promise<string>
-  list(): string
-  exec(input: SecretExecInput, signal: AbortSignal): Promise<string>
-  writeEnv(input: SecretWriteEnvInput, signal: AbortSignal): Promise<string>
-  http(input: SecretHttpInput, signal: AbortSignal): Promise<string>
-}
-
 /** Mi's built-in sudo runner: opens a masked sudo popup in Mi and executes outside harness sandboxes. */
 export interface SudoTool {
   exec(input: SudoExecInput, signal: AbortSignal): Promise<string>
@@ -89,7 +79,6 @@ export interface Delegation {
   readonly readSession?: (input: ReadInput) => string
   /** Creates a tracked worktree on a new branch and moves the session into it on turn end. */
   readonly worktree?: (input: WorktreeInput, signal: AbortSignal) => Promise<string>
-  readonly secrets?: SecretsTools
   readonly sudo?: SudoTool
   readonly customTools?: ReadonlyArray<CustomMcpTool>
 }
@@ -102,11 +91,6 @@ export const MI_TOOLS = [
   "switch_harness",
   "session_read",
   "worktree",
-  "secrets_request",
-  "secrets_list",
-  "secrets_exec",
-  "secrets_write_env",
-  "secrets_http",
   "sudo",
 ] as const
 export type MiTool = (typeof MI_TOOLS)[number]
@@ -172,7 +156,7 @@ async function answer(message: RpcMessage, delegation: Delegation, signal: Abort
         protocolVersion: typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: {} },
         serverInfo: { name: MI_SERVER, title: "Mi", version: "0.1.0" },
-        instructions: `Mi runs this session. ${delegationInstruction}${worktreeInstruction}Whenever a task needs an API key, token, password, or login credential, NEVER ask the user to paste it in chat; use \`secrets_request\` (which opens a masked modal in Mi's blind vault) and then \`secrets_exec\`, \`secrets_write_env\`, or \`secrets_http\` so the secret never enters conversation history. Whenever a command needs \`sudo\` (root privileges), use Mi's \`sudo\` tool instead of running \`sudo\` in a shell: Mi will trigger the native OS authentication prompt (or Mi's built-in sudo popup when headless) and run the command outside harness sandboxes.`,
+        instructions: `Mi runs this session. ${delegationInstruction}${worktreeInstruction}Whenever a command needs \`sudo\` (root privileges), use Mi's \`sudo\` tool instead of running \`sudo\` in a shell: Mi will trigger the native OS authentication prompt (or Mi's built-in sudo popup when headless) and run the command outside harness sandboxes.`,
       })
     }
     case "ping":
@@ -202,7 +186,6 @@ function call(delegation: Delegation, name: unknown, args: Record<string, unknow
       const base = text(args.base)
       return delegation.worktree({ branch, ...(base ? { base } : {}) }, signal)
     }
-    if (delegation.secrets && SECRETS_TOOLS.includes(name)) return callSecrets(delegation.secrets, name, args, signal)
     if (delegation.sudo && name === "sudo") return callSudo(delegation.sudo, args, signal)
     const custom = delegation.customTools?.find((tool) => tool.name === name)
     if (custom) return custom.execute(args, signal)
@@ -393,7 +376,7 @@ function tools(delegation: Delegation) {
     inputSchema: tool.inputSchema,
     ...(tool.annotations ? { annotations: tool.annotations } : {}),
   }))
-  return [...coreTools, ...(delegation.worktree ? [worktreeTool()] : []), ...(delegation.secrets ? secretsTools() : []), ...(delegation.sudo ? sudoTools() : []), ...custom]
+  return [...coreTools, ...(delegation.worktree ? [worktreeTool()] : []), ...(delegation.sudo ? sudoTools() : []), ...custom]
 }
 
 const worktreeTool = () => ({
@@ -411,165 +394,6 @@ const worktreeTool = () => ({
     additionalProperties: false,
   },
 })
-
-const SECRETS_TOOLS = ["secrets_request", "secrets_list", "secrets_exec", "secrets_write_env", "secrets_http"]
-
-function stringArray(value: unknown, field: string): string[] {
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim())) {
-    throw new Error(`\`${field}\` must be a list of non-empty strings`)
-  }
-  return value.map((item) => item.trim())
-}
-
-function stringMap(value: unknown, field: string): Record<string, string> | undefined {
-  if (value === undefined) return undefined
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error(`\`${field}\` must be an object of strings`)
-  const out: Record<string, string> = {}
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (typeof v !== "string") throw new Error(`\`${field}.${k}\` must be a string`)
-    out[k] = v
-  }
-  return out
-}
-
-function callSecrets(secrets: SecretsTools, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> | string {
-  switch (name) {
-    case "secrets_request": {
-      const secretName = text(args.name)
-      const reason = text(args.reason)
-      if (!secretName) throw new Error("`name` is required")
-      if (!reason) throw new Error("`reason` is required")
-      const kind = args.kind === "login" ? "login" : args.kind === undefined || args.kind === "secret" ? "secret" : undefined
-      if (!kind) throw new Error('`kind` must be "secret" or "login"')
-      const scope =
-        args.scope === undefined
-          ? undefined
-          : args.scope === "session" || args.scope === "once" || args.scope === "10m" || args.scope === "1h"
-            ? args.scope
-            : undefined
-      if (args.scope !== undefined && !scope) throw new Error('`scope` must be "session", "once", "10m", or "1h"')
-      return secrets.request({ name: secretName, kind, reason, ...(scope ? { scope } : {}) }, signal)
-    }
-    case "secrets_list":
-      return secrets.list()
-    case "secrets_exec": {
-      const command = text(args.command)
-      if (!command) throw new Error("`command` is required")
-      const names = stringArray(args.secrets, "secrets")
-      const cwd = text(args.cwd)
-      const envMap = stringMap(args.env_map ?? args.envMap, "env_map")
-      const timeoutMs = typeof args.timeout_ms === "number" ? args.timeout_ms : typeof args.timeoutMs === "number" ? args.timeoutMs : undefined
-      return secrets.exec({ command, secrets: names, ...(cwd ? { cwd } : {}), ...(envMap ? { envMap } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) }, signal)
-    }
-    case "secrets_write_env": {
-      const targetPath = text(args.path)
-      if (!targetPath) throw new Error("`path` is required")
-      const names = stringArray(args.secrets, "secrets")
-      const envMap = stringMap(args.env_map ?? args.envMap, "env_map")
-      return secrets.writeEnv({ path: targetPath, secrets: names, ...(envMap ? { envMap } : {}) }, signal)
-    }
-    default: {
-      const url = text(args.url)
-      if (!url) throw new Error("`url` is required")
-      const names = stringArray(args.secrets, "secrets")
-      const method = text(args.method)
-      const headers = stringMap(args.headers, "headers")
-      const body = typeof args.body === "string" ? args.body : undefined
-      const timeoutMs = typeof args.timeout_ms === "number" ? args.timeout_ms : typeof args.timeoutMs === "number" ? args.timeoutMs : undefined
-      return secrets.http(
-        {
-          url,
-          secrets: names,
-          ...(method ? { method } : {}),
-          ...(headers ? { headers } : {}),
-          ...(body !== undefined ? { body } : {}),
-          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-        },
-        signal,
-      )
-    }
-  }
-}
-
-const secretsTools = () => [
-  {
-    name: "secrets_request",
-    title: "Request a secret via masked modal",
-    description:
-      "Opens a masked modal in Mi so the user can safely enter an API key, token, password, or login credential into Mi's ephemeral session blind vault. The secret value NEVER enters your context or transcript; once stored, use `secrets_exec`, `secrets_write_env`, or `secrets_http` by secret name.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Env-style secret name (e.g. STRIPE_API_KEY, DB_LOGIN)" },
-        kind: { type: "string", enum: ["secret", "login"], description: '"secret" for a single token/password, or "login" for username + password' },
-        reason: { type: "string", description: "Short explanation shown to the user explaining why this secret is needed" },
-        scope: { type: "string", enum: ["session", "once", "10m", "1h"], description: "Suggested retention scope (user can override in the modal)" },
-      },
-      required: ["name", "reason"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "secrets_list",
-    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    title: "List secrets in session vault",
-    description: "Lists the names, kinds, and expiration scopes of secrets currently stored in this session's blind vault. Never returns values.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
-  },
-  {
-    name: "secrets_exec",
-    title: "Run command with injected secrets",
-    description:
-      "Runs a shell command with the named secrets from the session blind vault injected as environment variables (`NAME`, or `NAME_USERNAME` + `NAME_PASSWORD` for logins). All secret values are scrubbed from stdout and stderr before returning.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        command: { type: "string", description: "Shell command to run (reference secrets via $NAME env vars)" },
-        secrets: { type: "array", items: { type: "string" }, description: "Secret names from the session vault to inject" },
-        cwd: { type: "string", description: "Working directory relative to the session directory" },
-        env_map: { type: "object", additionalProperties: { type: "string" }, description: "Optional map of secret name -> environment variable name" },
-        timeout_ms: { type: "integer", minimum: 1000, maximum: 300000, description: "Command timeout in milliseconds (default 60000)" },
-      },
-      required: ["command", "secrets"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "secrets_write_env",
-    title: "Write secrets to a .env file",
-    description:
-      "Writes named secrets from the session blind vault directly into a project `.env` file (mode 0600) without exposing their values to the model. Preserves other lines in the file.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        path: { type: "string", description: "Path relative to the session directory (e.g. .env.local)" },
-        secrets: { type: "array", items: { type: "string" }, description: "Secret names from the session vault to write" },
-        env_map: { type: "object", additionalProperties: { type: "string" }, description: "Optional map of secret name -> env key name" },
-      },
-      required: ["path", "secrets"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "secrets_http",
-    title: "Send HTTP request with vault secrets",
-    description:
-      "Executes an HTTP request from Mi host, substituting `{{secret:NAME}}` (or `{{secret:NAME.username}}` / `{{secret:NAME.password}}`) in the URL, headers, and body. All secret values are scrubbed from the response before returning.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        url: { type: "string", description: "Target http(s) URL (may include {{secret:NAME}})" },
-        method: { type: "string", description: "HTTP method (default GET)" },
-        headers: { type: "object", additionalProperties: { type: "string" }, description: "Request headers (may include {{secret:NAME}})" },
-        body: { type: "string", description: "Optional request body (may include {{secret:NAME}})" },
-        secrets: { type: "array", items: { type: "string" }, description: "Secret names referenced by placeholders" },
-        timeout_ms: { type: "integer", minimum: 1000, maximum: 300000, description: "Request timeout in milliseconds (default 30000)" },
-      },
-      required: ["url", "secrets"],
-      additionalProperties: false,
-    },
-  },
-]
 
 function callSudo(sudo: SudoTool, args: Record<string, unknown>, signal: AbortSignal) {
   const command = text(args.command)

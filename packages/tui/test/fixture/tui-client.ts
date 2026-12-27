@@ -185,8 +185,7 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
     // Mi: worktree cleanup, run when /worktrees opens (component/dialog-workspaces.tsx).
     if (url.pathname === "/api/rpc/mi.worktree/cleanup")
       return json({ output: { remove: [], kept: [], removed: [], failed: [] } })
-    // Mi: built-in blind secrets, sudo & plugin trust status read on startup (app.tsx, plugin/context.tsx).
-    if (url.pathname === "/api/rpc/mi.host/secret.pending") return json({ output: [] })
+    // Mi: built-in sudo & plugin trust status read on startup (app.tsx, plugin/context.tsx).
     if (url.pathname === "/api/rpc/mi.host/sudo.pending") return json({ output: [] })
     if (url.pathname === "/api/rpc/mi.host/plugin.trust.status")
       return json({ output: { project: directory, state: "none", files: [], changes: [] } })
