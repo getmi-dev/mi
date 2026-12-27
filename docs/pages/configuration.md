@@ -51,7 +51,8 @@ See [Permissions](permissions.md#rules) for full rule patterns and recipes.
 | `subagents` | `boolean` \| `object` | `true` | Configure Mi's `subagent` delegation tool and preset disables: `false` disables only the `subagent` tool (presets stay available for main sessions via `/agents` and `--agent`, and other Mi tools stay enabled), or map preset names to `true` / `false` (e.g. `{ "worker": false }`) to disable a preset everywhere. See [Agents & Subagents](agents.md). |
 | `mcp` | `object` | | MCP servers shared across harnesses. See [MCP servers](mcp.md). |
 | `harnesses` | `object` | | Custom ACP harnesses added alongside built-in ones. See below and [Harnesses](harnesses.md#custom-acp-harnesses). |
-| `instructions` | `object` | | Per-harness overrides for [`mi instructions`](cli.md#mi-instructions): `true` forces syncing, `false` disables a harness, or a path string sets a custom target path (including custom ACP harnesses). |
+| `instructions` | `object` | | Settings for [`mi instructions`](cli.md#mi-instructions): optional `"source"` sets the source `AGENTS.md` path (defaults to `~/.config/mi/AGENTS.md` if present, else `~/.agents/AGENTS.md`); harness IDs accept `true`, `false`, or a custom target path. |
+| `skills` | `object` | | Settings for [`mi skills`](cli.md#mi-skills): `source` (default `~/.agents/skills`), `builtins` (`true`, `false`, or `{ "mi-pr": false }`), and `harnesses` (`true`, `false`, or custom directory path per harness). |
 | `sudo` | `"auto"` \| `"native"` \| `"tui"` | `"auto"` | Auth prompt for Mi's [`sudo` tool](permissions.md#sudo): native OS auth with TUI fallback (`"auto"`), or force `"native"` / `"tui"`. |
 
 Custom ACP harnesses live under `harnesses.<id>` (`command` is required; every other field is optional):
@@ -79,7 +80,7 @@ Set `authMethodId` if the ACP agent requires an `authenticate` call. Saved edits
 
 ## Writer
 
-One cheap `harness/model` for Mi's hidden read-only utility turns (Git commits, branches, PR text, review replies, fallback session titles, and `mi improve --ai` / `/improve`):
+One cheap `harness/model` for Mi's hidden read-only utility turns (fallback session titles and `mi improve --ai` / `/improve`):
 
 ```json
 { "writer": "claude/haiku" }
@@ -87,16 +88,8 @@ One cheap `harness/model` for Mi's hidden read-only utility turns (Git commits, 
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `writer` | `string` | *(per feature)* | `harness/model` for hidden utility turns. Git drafting automatically follows recent history, PR templates, repo guides (`CONTRIBUTING.md`, `AGENTS.md`, `CLAUDE.md`), and global `~/.config/mi/AGENTS.md`. When unset: Git tools use the session's own harness and model, fallback [titles](sessions.md#titles) stay off, and [`mi improve --ai`](cli.md#mi-improve) falls back to the most recent usable agent (`--harness` overrides per run). |
+| `writer` | `string` | *(unset)* | `harness/model` for hidden utility turns. When unset: fallback [titles](sessions.md#titles) stay off, and [`mi improve --ai`](cli.md#mi-improve) falls back to the most recent usable agent (`--harness` overrides per run). |
 | `titles` | `boolean` | `true` | Generate fallback session titles with `writer` when a harness does not emit a native title. Set `false` to disable even when `writer` is configured. See [Titles](sessions.md#titles). |
-
-## Git
-
-Settings for Mi's [Git tools](git-worktrees.md#agent-git-github-tools), `/commit`, and `/pr`, under `git`:
-
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `git.forge` | `"auto"` \| `"github"` \| `"off"` | `"auto"` | GitHub integration via `gh` (`pull_request`, `pr_comments`, `pr_reply`, `/pr`, and the clickable `#PR` footer link). `"auto"` detects `github.com` and hosts configured in `GH_HOST` or `gh`'s `hosts.yml` from local Git remotes; `"github"` forces it for custom Enterprise hosts; `"off"` disables all PR features. |
 
 ## Input
 

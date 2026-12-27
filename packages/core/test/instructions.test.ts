@@ -336,4 +336,38 @@ describe("Core & RPC integration", () => {
       core.store.close()
     }
   })
+
+  test("falls back to ~/.agents/AGENTS.md and supports explicit instructions.source override", () => {
+    const { home, configDir, base } = setupSandbox(["claude", "codex"])
+    const agentsFile = path.join(home, ".agents", "AGENTS.md")
+    mkdirSync(path.dirname(agentsFile), { recursive: true })
+    writeFileSync(agentsFile, "# Agents shared\n")
+
+    // Auto-detects ~/.agents/AGENTS.md when ~/.config/mi/AGENTS.md doesn't exist.
+    const fallbackStatus = inspectInstructions(base)
+    expect(fallbackStatus.sourcePath).toBe(agentsFile)
+    expect(fallbackStatus.sourceExists).toBe(true)
+
+    const synced = syncInstructions(base)
+    expect(synced.actions.map((a) => [a.id, a.action])).toEqual([
+      ["claude", "linked"],
+      ["codex", "linked"],
+    ])
+    expect(readlinkSync(path.join(home, ".claude", "CLAUDE.md"))).toBe(agentsFile)
+
+    // Backwards compatibility: ~/.config/mi/AGENTS.md wins over ~/.agents/AGENTS.md when present.
+    const miFile = path.join(configDir, "AGENTS.md")
+    writeFileSync(miFile, "# Mi shared\n")
+    expect(inspectInstructions(base).sourcePath).toBe(miFile)
+
+    // Explicit instructions.source overrides both.
+    const parsed = parseInstructionsConfig({ source: "~/.agents/AGENTS.md", claude: true })
+    expect(parsed.source).toBe("~/.agents/AGENTS.md")
+    expect(parsed.entries).toEqual({ claude: true })
+    expect(parsed.invalid).toBe(0)
+
+    const overridden = inspectInstructions({ ...base, source: parsed.source, config: parsed.entries })
+    expect(overridden.sourcePath).toBe(agentsFile)
+    expect(overridden.targets.find((t) => t.id === "claude")?.state).toBe("synced")
+  })
 })

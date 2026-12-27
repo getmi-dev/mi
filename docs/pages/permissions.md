@@ -68,9 +68,7 @@ Every harness's native tools (Claude `Bash`/`Read`/`Edit`, Codex shell/patches, 
 | `webfetch`, `websearch` | The URL or query (on Codex, `"websearch": "deny"` disables native web search; see [Harnesses](harnesses.md#codex)) |
 | `skill` | The skill name (e.g. `"skill": { "deploy-prod": "ask" }`) |
 | `subagent` | Harness-native subagent type (Mi's own `subagent` tool runs without asking; its child session checks its own tool calls and `git.worktree` when `worktree` is set) |
-| `git.commit`, `git.push` | Mi's `commit` and `pull_request` tools: the branch |
 | `git.worktree` | Mi's `worktree` tool and `subagent` with `worktree`: the new branch |
-| `pr.create`, `pr.comment` | Mi's `pull_request` and `pr_reply` tools: the base branch or PR number |
 | `secrets.exec`, `secrets.write_env`, `secrets.http` | Mi's [Blind Secrets Vault](secrets.md) tools: the command, relative file path, or `METHOD URL`, plus each secret name |
 | `sudo` | Mi's `sudo` tool and `SUDO_ASKPASS` shim: the command (see [Sudo](#sudo)) |
 | `<server>_<tool>` | MCP tools (e.g. `github_create_issue`) and [plugin/custom tools](plugins.md) (`mi_<tool>`), resource `*` |

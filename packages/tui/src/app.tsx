@@ -77,7 +77,6 @@ import { permissionModeLabel } from "./util/permission-mode"
 import { DialogStats } from "./component/dialog-stats"
 import { DialogImprove } from "./component/dialog-improve"
 import { DialogInstructions } from "./component/dialog-instructions"
-import { DialogGit } from "./component/dialog-git"
 import { DialogPlugins } from "./component/dialog-plugins"
 import { DialogSecretRequest, DialogSecrets, type SecretRequestPayload } from "./component/dialog-secret"
 import { DialogSudoRequest, type SudoRequestPayload } from "./component/dialog-sudo"
@@ -1015,25 +1014,52 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         }
       })
       .catch(() => undefined)
-    void client.api.rpc
-      .call({ rpcID: "mi.host", method: "instructions.status", input: {} as never })
-      .then((res) => {
-        const status = res.output as
-          | { managedBrokenOrDrifted?: ReadonlyArray<{ id: string; state: string }> }
-          | undefined
-        const issues = status?.managedBrokenOrDrifted ?? []
-        if (issues.length > 0) {
-          const names = issues.map((item) => item.id).join(", ")
-          const hasBroken = issues.some((item) => item.state === "broken-symlink")
-          toast.show({
-            variant: "warning",
-            title: hasBroken ? "Global instructions symlink broken" : "Global instructions drifted",
-            message: `${names} need attention. Run /instructions or \`mi instructions status\`.`,
-            duration: 6000,
-          })
-        }
-      })
-      .catch(() => undefined)
+    void Promise.all([
+      client.api.rpc
+        .call({ rpcID: "mi.host", method: "instructions.status", input: {} as never })
+        .then(
+          (res) =>
+            res.output as { managedBrokenOrDrifted?: ReadonlyArray<{ id: string; state: string }> } | undefined,
+        )
+        .catch(() => undefined),
+      client.api.rpc
+        .call({ rpcID: "mi.host", method: "skills.status", input: {} as never })
+        .then(
+          (res) =>
+            res.output as
+              | { managedBrokenOrDrifted?: ReadonlyArray<{ target: string; skill: string }> }
+              | undefined,
+        )
+        .catch(() => undefined),
+    ]).then(([instStatus, skillStatus]) => {
+      const instIssues = instStatus?.managedBrokenOrDrifted ?? []
+      const skillIssues = skillStatus?.managedBrokenOrDrifted ?? []
+      if (instIssues.length > 0 && skillIssues.length > 0) {
+        toast.show({
+          variant: "warning",
+          title: "Global instructions & skills drifted",
+          message: `Run /instructions and /skills manage (or \`mi instructions status\` / \`mi skills status\`).`,
+          duration: 6000,
+        })
+      } else if (instIssues.length > 0) {
+        const names = instIssues.map((item) => item.id).join(", ")
+        const hasBroken = instIssues.some((item) => item.state === "broken-symlink")
+        toast.show({
+          variant: "warning",
+          title: hasBroken ? "Global instructions symlink broken" : "Global instructions drifted",
+          message: `${names} need attention. Run /instructions or \`mi instructions status\`.`,
+          duration: 6000,
+        })
+      } else if (skillIssues.length > 0) {
+        const targets = [...new Set(skillIssues.map((item) => item.target))].join(", ")
+        toast.show({
+          variant: "warning",
+          title: "Managed skill symlinks drifted",
+          message: `${targets} need attention. Run /skills manage or \`mi skills status\`.`,
+          duration: 6000,
+        })
+      }
+    })
   })
 
   let continued = false
@@ -1381,19 +1407,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
           dialog.replace(() => <DialogImprove />)
         },
       },
-      // Mi: commit, or push and open a pull request, with the writer's text to edit first (no agent turn).
-      ...(["commit", "pr"] as const).map((action) => ({
-        name: `git.${action}`,
-        title: action === "commit" ? "Commit changes" : "Open a pull request",
-        category: "Session",
-        slash: { name: action },
-        enabled: () => route.data.type === "session" && (action !== "pr" || config.data.git?.forge !== "off"),
-        run: () => {
-          if (route.data.type !== "session") return
-          const sessionID = route.data.sessionID
-          dialog.replace(() => <DialogGit sessionID={sessionID} action={action} />)
-        },
-      })),
       {
         name: "mode.cycle",
         title: "Agent cycle",

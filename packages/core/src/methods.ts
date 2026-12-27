@@ -1,6 +1,5 @@
 // What a Mi window can ask the host: every method takes one JSON object and answers JSON.
 import type { Core, CreateInput } from "./core"
-import * as git from "./git"
 import { applyImproveProposal, type ImproveProposal, type ImproveReport, type ImproveScope } from "./improve"
 import type { Mode } from "./permissions"
 import type { SecretInput, SecretReply } from "./secrets"
@@ -75,30 +74,10 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
     if (input.proposal.scope === "developer" && input.proposal.kind === "agents_md" && result.action !== "unchanged") {
       core.refreshManagedInstructionsSafe()
     }
-    return result
-  },
-
-  /** `/commit` and `/pr`: the writer's text for the user to edit (`draft`), then the action itself (`apply`). */
-  "git.draft": async (input: { session: string; action: "commit" | "pr" }) => {
-    const context = await core.gitContext(input.session, false)
-    if (input.action === "commit") return git.draftCommit(context, {})
-    const draft = await git.draftPullRequest(context, {})
-    return { ...draft, message: `${draft.title}\n\n${draft.body}` }
-  },
-  "git.apply": async (input: { session: string; action: "commit" | "pr"; message: string; base?: string }) => {
-    const context = await core.gitContext(input.session, false)
-    if (input.action === "commit") {
-      const hash = await git.applyCommit(context.directory, { message: input.message })
-      return { text: `Committed ${hash}` }
+    if (input.proposal.scope === "developer" && input.proposal.kind === "skill" && result.action !== "unchanged") {
+      core.refreshManagedSkillsSafe()
     }
-    const [title = "", ...body] = input.message.trim().split("\n")
-    const url = await git.applyPullRequest(context, { title, body: body.join("\n").trim(), base: input.base ?? "main" })
-    return { text: `Opened ${url}`, url }
-  },
-  /** The open PR of the session's branch, for the `#123` next to the branch in the footer (`gh` once per branch). */
-  "git.pr": async (input: { session: string }) => {
-    const context = await core.gitContext(input.session, false)
-    return { pr: (await git.branchPullRequest(context.directory, context.config)) ?? null }
+    return result
   },
 
   "harness.list": () => core.harnesses(),
@@ -195,6 +174,15 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
     core.instructionsSync(input),
   "instructions.unlink": (input: { harnesses?: ReadonlyArray<string>; dryRun?: boolean }) => core.instructionsUnlink(input),
   "instructions.adopt": (input: { from: string; force?: boolean; backup?: boolean }) => core.instructionsAdopt(input),
+
+  // ── Cross-Harness Shared & Built-in Skills Sync ──────────────────────────────────────────
+  "skills.status": () => core.skillsStatus(),
+  "skills.sync": (input: { harnesses?: ReadonlyArray<string>; force?: boolean; backup?: boolean; dryRun?: boolean }) =>
+    core.skillsSync(input),
+  "skills.toggle": (input: { name: string; enabled?: boolean }) => core.skillsToggle(input),
+  "skills.adopt": (input: { from: string; force?: boolean; backup?: boolean; move?: boolean }) => core.skillsAdopt(input),
+  "skills.unlink": (input: { harnesses?: ReadonlyArray<string>; includeBuiltins?: boolean; dryRun?: boolean }) =>
+    core.skillsUnlink(input),
 })
 
 export type Methods = ReturnType<typeof methods>

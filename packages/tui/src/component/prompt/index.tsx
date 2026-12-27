@@ -105,7 +105,6 @@ import { borderProps, isBox } from "../../style/border"
 import { permissionModeLabel } from "../../util/permission-mode"
 import { sessionCustomAgent } from "../../util/session"
 import { limitLabel, useUsageLimits } from "../usage"
-import { PullRequestIndicator, pullRequestWidth, usePullRequest } from "../pr-indicator"
 
 export type PromptProps = {
   sessionID?: string
@@ -655,11 +654,45 @@ export function Prompt(props: PromptProps) {
         title: "Skills",
         name: "prompt.skills",
         category: "Prompt",
-        slash: { name: "skills", aliases: ["skill"] },
-        run: () => {
+        slash: { name: "skills", aliases: ["skill"], arguments: true as const },
+        run: (arg?: string) => {
+          const trimmed = arg?.trim() ?? ""
+          const parts = trimmed.split(/\s+/).filter(Boolean)
+          const sub = parts[0]?.toLowerCase()
+          if (sub === "toggle" || sub === "enable" || sub === "disable") {
+            const targetName = parts[1]
+            if (!targetName) {
+              toast.show({ message: `Usage: /skills ${sub} <name>`, variant: "warning" })
+              return
+            }
+            const enabled = sub === "enable" ? true : sub === "disable" ? false : undefined
+            void client.api.rpc
+              .call({
+                rpcID: "mi.host",
+                method: "skills.toggle",
+                input: { name: targetName, ...(enabled !== undefined ? { enabled } : {}) } as never,
+              })
+              .then((res) => {
+                const out = res.output as { name: string; enabled: boolean }
+                toast.show({
+                  variant: out.enabled ? "success" : "info",
+                  message: `${out.enabled ? "Enabled" : "Disabled"} skill ${out.name}`,
+                })
+                void data.location.skill.sync(currentLocation.ref)
+              })
+              .catch((err) => toast.show({ message: errorMessage(err), variant: "error" }))
+            return
+          }
+          const initialMode =
+            sub === "harnesses"
+              ? "harnesses"
+              : sub === "manage" || sub === "sync"
+                ? "manage"
+                : "pick"
           dialog.replace(() => (
             <DialogSkill
               location={currentLocation.ref}
+              initialMode={initialMode}
               onSelect={(skill) => {
                 if (store.prompt.skills?.some((item) => item.id === skill)) return
                 const text = `@${skill}`
@@ -1837,18 +1870,11 @@ export function Prompt(props: PromptProps) {
     const branch = data.location.vcs.info(location)?.branch.current
     return branch ? `${directory}:${branch}` : directory
   })
-  const pullRequest = usePullRequest(
-    () => props.sessionID,
-    () => {
-      const location = pendingDirectory() ? undefined : footerLocation()
-      return location ? data.location.vcs.info(location)?.branch.current : undefined
-    },
-  )
   const [locationWidth, setLocationWidth] = createSignal(dimensions().width)
   const locationLabelDisplay = createMemo(() => {
     const label = locationLabel()
     if (!label) return
-    return truncateFilePath(label, Math.max(1, locationWidth() - pullRequestWidth(pullRequest())))
+    return truncateFilePath(label, Math.max(1, locationWidth()))
   })
   const locationActions = useWorkingDirectoryActions({
     directory: () => footerLocation()?.directory,
@@ -2170,7 +2196,6 @@ export function Prompt(props: PromptProps) {
                           >
                             {location()}
                           </text>
-                          <PullRequestIndicator pr={pullRequest()} />
                         </box>
                       )}
                     </Show>

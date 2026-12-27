@@ -63,7 +63,28 @@ export const Info = Schema.Struct({
     Schema.Record(Schema.String, Schema.Union([Schema.Boolean, Schema.String])),
   ).annotate({
     description:
-      "Global AGENTS.md sync overrides keyed by harness ID: true enables, false disables, string sets a custom target path (including custom ACP harnesses)",
+      'Global AGENTS.md sync settings: optional "source" sets the source AGENTS.md path (defaults to ~/.config/mi/AGENTS.md if present, else ~/.agents/AGENTS.md); harness IDs accept true, false, or a custom target path',
+  }),
+  skills: Schema.optional(
+    Schema.Struct({
+      source: Schema.optional(Schema.String).annotate({
+        description: "Shared skills source directory; defaults to ~/.agents/skills",
+      }),
+      builtins: Schema.optional(
+        Schema.Union([Schema.Boolean, Schema.Record(Schema.String, Schema.Boolean)]),
+      ).annotate({
+        description:
+          'Configure Mi built-in skills (mi-commit, mi-pr, mi-pr-review): false disables all, or map names to true/false (e.g. { "mi-pr": false }); default true',
+      }),
+      harnesses: Schema.optional(
+        Schema.Record(Schema.String, Schema.Union([Schema.Boolean, Schema.String])),
+      ).annotate({
+        description:
+          "Per-harness skills sync overrides: true forces symlinks, false disables, string sets a custom skills directory path",
+      }),
+    }),
+  ).annotate({
+    description: "Built-in Mi skills and cross-harness shared skills sync settings",
   }),
   leader: Schema.optional(
     Schema.Struct({
@@ -304,24 +325,16 @@ export const Info = Schema.Struct({
     description:
       'Configure Mi subagents: false disables the `subagent` tool; an object enables or disables presets by name (e.g. { "worker": false }); default true',
   }),
-  // Mi: cheap harness/model for hidden utility turns (git commit/branch/PR/reply, fallback titles, `/improve --ai`).
+  // Mi: cheap harness/model for hidden utility turns (fallback session titles and `/improve --ai`).
   writer: Schema.optional(Schema.String).annotate({
     description:
-      'harness/model for hidden utility turns (git commit messages, branch names, PR text, review replies, fallback session titles, and `/improve` AI refinement), e.g. "claude/haiku"',
+      'harness/model for hidden utility turns (fallback session titles and `/improve` AI refinement), e.g. "claude/haiku"',
   }),
   // Mi: fallback session title generation when a harness does not emit a native title (requires `writer`; default true).
   titles: Schema.optional(Schema.Boolean).annotate({
     description:
       "Generate fallback session titles with `writer` when a harness does not name sessions (default true; requires `writer`)",
   }),
-  // Mi: the git tools (commit, branch, pull_request, pr_comments, pr_reply) and /commit, /pr, read by the host.
-  git: Schema.optional(
-    Schema.Struct({
-      forge: Schema.optional(Schema.Literals(["auto", "github", "off"])).annotate({
-        description: "GitHub forge integration via gh: 'auto' (default, detects GitHub remotes and gh hosts), 'github' (force), or 'off' (disable)",
-      }),
-    }),
-  ).annotate({ description: "Mi's git tools" }),
 })
 export type Info = Schema.Schema.Type<typeof Info>
 

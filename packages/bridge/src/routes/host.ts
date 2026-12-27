@@ -3,8 +3,6 @@
 // - `restart` (`/restart`) asks the host to stop when no session is running, answered with `{ restarting }`. The
 //   window's next request starts a new host (HostClient reconnects).
 // - `stats` (`/stats`) reads the local stats for `{ period, project }`; `project` limits them to this window's project.
-// - `git.draft`, `git.apply` (`/commit`, `/pr`): the writer's text for a session's change, then the commit or PR.
-// - `git.pr`: the open PR of a session's branch (`{ pr: { number, url } | null }`), for the footer's `#123`.
 // - `secret.*`: built-in blind secrets vault operations and masked modal replies.
 // - `sudo.*`: built-in sudo modal pending list and approval/password replies.
 // - `plugin.*`: plugin inventory, project trust approval/revocation, reload, and host↔TUI modal replies.
@@ -114,16 +112,6 @@ export const host: Handler = async (context, route) => {
     const { input } = await body<{ input?: { proposal?: unknown } }>(route.request)
     if (!input?.proposal || typeof input.proposal !== "object") throw badRequest("`proposal` is required")
     return json({ output: await context.host.call("improve.apply", { proposal: input.proposal as never, directory: context.directory }) })
-  }
-  if (method === "git.draft" || method === "git.apply") {
-    const { input } = await body<{ input?: Record<string, unknown> }>(route.request)
-    if (typeof input?.session !== "string") throw badRequest("`session` is required")
-    return json({ output: await context.host.call(method, input as never) })
-  }
-  if (method === "git.pr") {
-    const { input } = await body<{ input?: { session?: unknown } }>(route.request)
-    if (typeof input?.session !== "string") throw badRequest("`session` is required")
-    return json({ output: await context.host.call("git.pr", { session: input.session }) })
   }
 
   // ── Built-in Blind Secrets Vault ─────────────────────────────────────────────────────────
@@ -235,6 +223,62 @@ export const host: Handler = async (context, route) => {
         from: input.from.trim(),
         ...(input?.force === true ? { force: true } : {}),
         ...(input?.backup === true ? { backup: true } : {}),
+      }),
+    })
+  }
+
+  // ── Cross-Harness Shared & Built-in Skills Sync ──────────────────────────────────────────
+  if (method === "skills.status") {
+    return json({ output: await context.host.call("skills.status") })
+  }
+  if (method === "skills.sync") {
+    const { input } = await body<{
+      input?: { harnesses?: unknown; force?: unknown; backup?: unknown; dryRun?: unknown }
+    }>(route.request)
+    const harnesses = Array.isArray(input?.harnesses)
+      ? input.harnesses.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : undefined
+    return json({
+      output: await context.host.call("skills.sync", {
+        ...(harnesses && harnesses.length > 0 ? { harnesses } : {}),
+        ...(input?.force === true ? { force: true } : {}),
+        ...(input?.backup === true ? { backup: true } : {}),
+        ...(input?.dryRun === true ? { dryRun: true } : {}),
+      }),
+    })
+  }
+  if (method === "skills.toggle") {
+    const { input } = await body<{ input?: { name?: unknown; enabled?: unknown } }>(route.request)
+    if (typeof input?.name !== "string" || !input.name.trim()) throw badRequest("`name` is required")
+    return json({
+      output: await context.host.call("skills.toggle", {
+        name: input.name.trim(),
+        ...(typeof input?.enabled === "boolean" ? { enabled: input.enabled } : {}),
+      }),
+    })
+  }
+  if (method === "skills.adopt") {
+    const { input } = await body<{ input?: { from?: unknown; force?: unknown; backup?: unknown; move?: unknown } }>(route.request)
+    if (typeof input?.from !== "string" || !input.from.trim()) throw badRequest("`from` is required")
+    return json({
+      output: await context.host.call("skills.adopt", {
+        from: input.from.trim(),
+        ...(input?.force === true ? { force: true } : {}),
+        ...(input?.backup === true ? { backup: true } : {}),
+        ...(input?.move === true ? { move: true } : {}),
+      }),
+    })
+  }
+  if (method === "skills.unlink") {
+    const { input } = await body<{ input?: { harnesses?: unknown; includeBuiltins?: unknown; dryRun?: unknown } }>(route.request)
+    const harnesses = Array.isArray(input?.harnesses)
+      ? input.harnesses.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : undefined
+    return json({
+      output: await context.host.call("skills.unlink", {
+        ...(harnesses && harnesses.length > 0 ? { harnesses } : {}),
+        ...(typeof input?.includeBuiltins === "boolean" ? { includeBuiltins: input.includeBuiltins } : {}),
+        ...(input?.dryRun === true ? { dryRun: true } : {}),
       }),
     })
   }

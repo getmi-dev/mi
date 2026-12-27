@@ -1,16 +1,11 @@
 /** @jsxImportSource @opentui/solid */
 import { expect, spyOn, test } from "bun:test"
-import { CliRenderEvents, SyntaxStyle } from "@opentui/core"
-import { ManualClock, setRendererCapabilities } from "@opentui/core/testing"
+import { SyntaxStyle } from "@opentui/core"
+import { ManualClock } from "@opentui/core/testing"
 import { testRender, useRenderer } from "@opentui/solid"
 import * as Open from "@opencode/util/open"
 import { onCleanup } from "solid-js"
-import { PullRequestIndicator } from "../../src/component/pr-indicator"
-import { ConfigProvider } from "../../src/config"
-import { ThemeProvider } from "../../src/context/theme"
 import { clickedLink, openLink } from "../../src/ui/link"
-import { emptyThemeSource } from "../fixture/fixture"
-import { createTuiResolvedConfig } from "../fixture/tui-runtime"
 
 const url = "https://example.com/catalog/moparts,2004,dodge,ram+1500,4.7l+v8,1432463,brake+pad"
 
@@ -173,31 +168,4 @@ test("openLink rejects missing files, remote-server local paths, and unsupported
 
   expect(urlSpy).not.toHaveBeenCalled()
   expect(pathSpy).not.toHaveBeenCalled()
-})
-
-test("PullRequestIndicator skips openUrl on remote sessions", async () => {
-  using urlSpy = spyOn(Open, "openUrl").mockResolvedValue(undefined as never)
-  const app = await testRender(
-    () => (
-      <ConfigProvider config={createTuiResolvedConfig()}>
-        <ThemeProvider mode="dark" source={emptyThemeSource}>
-          <PullRequestIndicator pr={{ number: 42, url: "https://github.com/org/repo/pull/42" }} />
-        </ThemeProvider>
-      </ConfigProvider>
-    ),
-    { width: 20, height: 3 },
-  )
-  try {
-    app.renderer.emit(CliRenderEvents.CAPABILITIES, setRendererCapabilities(app.renderer, { remote: true }))
-    await app.renderOnce()
-    await app.mockMouse.click(2, 0)
-    expect(urlSpy).not.toHaveBeenCalled()
-
-    app.renderer.emit(CliRenderEvents.CAPABILITIES, setRendererCapabilities(app.renderer, { remote: false }))
-    await app.renderOnce()
-    await app.mockMouse.click(2, 0)
-    expect(urlSpy).toHaveBeenCalledWith("https://github.com/org/repo/pull/42")
-  } finally {
-    app.renderer.destroy()
-  }
 })

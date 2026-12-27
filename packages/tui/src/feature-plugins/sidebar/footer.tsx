@@ -5,7 +5,6 @@ import { useWorkingDirectoryActions } from "../../ui/working-directory-actions"
 import { usePromptMove } from "../../component/prompt/move"
 import { hasConnectedProvider } from "../../util/connected-provider"
 import { formatWorkspaceFooter, useSidebarWidth } from "../../util/sidebar"
-import { PullRequestIndicator, pullRequestWidth, usePullRequest } from "../../component/pr-indicator"
 
 export function SidebarOnboarding(props: { context: Plugin.Context; sessionID: string }) {
   const dimensions = useTerminalDimensions()
@@ -74,11 +73,10 @@ export function SidebarFooter(props: { context: Plugin.Context; sessionID: strin
   const branch = createMemo(() =>
     props.context.location ? props.context.data.location.vcs.info(props.context.location)?.branch.current : undefined,
   )
-  const pullRequest = usePullRequest(() => props.sessionID, branch)
   const workspace = createMemo(() => {
     const dir = props.context.location?.directory
     if (!dir) return undefined
-    return formatWorkspaceFooter(dir, branch(), width(), pullRequestWidth(pullRequest()))
+    return formatWorkspaceFooter(dir, branch(), width(), 0)
   })
 
   return (
@@ -99,21 +97,16 @@ export function SidebarFooter(props: { context: Plugin.Context; sessionID: strin
             <text fg={theme.text.base} flexShrink={0} wrapMode="none">
               {value().name}
             </text>
-            <Show when={value().branch || pullRequest()}>
-              <box flexDirection="row" flexShrink={0}>
-                <Show when={value().branch}>
-                  {(name) => (
-                    <text
-                      fg={actions.hovered() ? theme.text.base : theme.text.muted}
-                      flexShrink={0}
-                      wrapMode="none"
-                    >
-                      {name()}
-                    </text>
-                  )}
-                </Show>
-                <PullRequestIndicator pr={pullRequest()} />
-              </box>
+            <Show when={value().branch}>
+              {(name) => (
+                <text
+                  fg={actions.hovered() ? theme.text.base : theme.text.muted}
+                  flexShrink={0}
+                  wrapMode="none"
+                >
+                  {name()}
+                </text>
+              )}
             </Show>
           </box>
         )}

@@ -31,7 +31,7 @@ A harness is a vendor's own coding agent. Mi drives each harness's official loca
 
 ## Global instructions (`AGENTS.md`)
 
-Keep one shared developer instructions file at `~/.config/mi/AGENTS.md`—plus optional per-harness sidecars (`~/.config/mi/AGENTS.<harness>.md`)—and sync them into every installed harness with [`mi instructions`](cli.md#mi-instructions) or `/instructions`. Customize enabled harnesses or custom ACP target paths under [`instructions`](configuration.md#harnesses-modes-subagents) in `config.json`.
+Keep one shared developer instructions file (`~/.config/mi/AGENTS.md`, `~/.agents/AGENTS.md`, or `instructions.source`)—plus optional per-harness sidecars (`~/.config/mi/AGENTS.<harness>.md`)—and sync them into every installed harness with [`mi instructions`](cli.md#mi-instructions) or `/instructions`. Manage built-in and shared skills (`~/.agents/skills`) across harnesses with [`mi skills`](cli.md#mi-skills) or `/skills manage`. Customize both under [`instructions` and `skills`](configuration.md#harnesses-modes-subagents) in `config.json`.
 
 ## Harness checks & lifecycle
 

@@ -34,7 +34,7 @@ Toggle the inspector with `sidebar.inspector` (`auto` | `show` | `hide`; `auto` 
 | **Files** | Modified files with `+`/`-` line counts; click to open `/diff` |
 | **Context** | Context usage bar (color-shifts at 75% and 90%), tokens, and cost |
 | **Limits** | Plan usage limit bars (e.g. 5-hour or weekly quotas) |
-| **Workspace footer** | Directory, Git branch, and clickable GitHub `#PR` link (auto-detected on GitHub repos; disable with `git.forge: "off"`); click directory for quick actions |
+| **Workspace footer** | Directory and Git branch; click directory for quick actions |
 
 ## Subagent composer picker
 

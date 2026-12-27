@@ -50,7 +50,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | Command | Aliases | Does |
 |---|---|---|
 | `/editor` | | Write the prompt in `$VISUAL` / `$EDITOR` |
-| `/skills` | `/skill` | Insert a harness skill |
+| `/skills` | `/skill` | Pick a skill (press <kbd>tab</kbd> or run `/skills manage` / `/skills toggle <name>` to toggle and sync skills across harnesses) |
 
 ## App
 
@@ -60,7 +60,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/settings` | `/config` | Interactive settings dialog (writes `config.json`) |
 | `/secrets` | | Manage the session's [Blind Secrets Vault](secrets.md) |
 | `/plugins` | `/trust` | View loaded [plugins & custom tools](plugins.md) and manage hash-pinned project trust |
-| `/instructions` | | Inspect and sync `~/.config/mi/AGENTS.md` (and sidecars) across installed harnesses (like [`mi instructions`](cli.md#mi-instructions)) |
+| `/instructions` | | Inspect and sync global `AGENTS.md` (and sidecars) across installed harnesses (like [`mi instructions`](cli.md#mi-instructions)) |
 | `/help` | | Quick reference of shortcuts, prompt prefixes, and docs |
 | `/debug` | | Debug info |
 | `/reload` | | Restart this window on the same session |
@@ -68,17 +68,6 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/exit` | `/quit`, `/q` | Quit (typing `exit`, `quit`, or `:q` also quits) |
 
 Additional actions (`prompt.stash`, `prompt.stash.pop`, `prompt.stash.list`, `sidebar.inspector.toggle`, `session.verbosity.cycle`) are available in the command palette (<kbd>ctrl+p</kbd>).
-
-## Git
-
-Mi runs these directly with `git` and `gh`, with no agent turn, drafting text via [`writer`](configuration.md#writer) in an editable dialog:
-
-| Command | Does |
-|---|---|
-| `/commit` | Stage all changes, draft message, commit (blocks secret-like files like `.env` and keys) |
-| `/pr` | Draft title and body from branch commits, push branch, and open a PR with `gh` (auto-detected on GitHub repos; hide with `git.forge: "off"`) |
-
-For selective staging, draft PRs, or review-comment replies, ask the agent—it has Mi's [Git tools](git-worktrees.md#agent-git-github-tools).
 
 ## Harness commands
 

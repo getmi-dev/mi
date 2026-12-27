@@ -66,26 +66,14 @@ describe("Mi's MCP server", () => {
     expect(names).not.toContain("subagent")
     expect(names).toContain("switch_harness")
     expect(names).toContain("session_read")
-    expect(names).toContain("commit")
+    expect(names).toContain("worktree")
+    expect(names).not.toContain("commit")
+    expect(names).not.toContain("pull_request")
     expect(names).toContain("secrets_request")
     expect(names).toContain("sudo")
     expect((await callTool(token, "subagent", { harness: "other", prompt: "x" })).result).toMatchObject({ isError: true })
     expect((await callTool(token, "session_read", { list: true })).result.isError).toBeUndefined()
     expect(core.serveMcp(new Request("http://127.0.0.1:1/mcp/nope", { method: "POST", body: "{}" }), "nope")).toBeUndefined()
-  })
-
-  test("git.forge = off hides PR tools from tools/list and blocks direct PR tool calls", async () => {
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ git: { forge: "off" } }))
-    const { token } = await started()
-    const { tools } = (await rpc(token, "tools/list")).result
-    const names = tools.map((tool: { name: string }) => tool.name)
-    expect(names).toContain("commit")
-    expect(names).toContain("branch")
-    expect(names).toContain("worktree")
-    expect(names).not.toContain("pull_request")
-    expect(names).not.toContain("pr_comments")
-    expect(names).not.toContain("pr_reply")
-    expect((await callTool(token, "pull_request", {})).result).toMatchObject({ isError: true })
   })
 
   test("initialize and tools/list describe the harnesses; switch_harness offers only the others", async () => {
@@ -98,12 +86,7 @@ describe("Mi's MCP server", () => {
       "subagent",
       "switch_harness",
       "session_read",
-      "commit",
-      "branch",
       "worktree",
-      "pull_request",
-      "pr_comments",
-      "pr_reply",
       "secrets_request",
       "secrets_list",
       "secrets_exec",
@@ -351,80 +334,25 @@ describe("session_read", () => {
   })
 })
 
-describe("git tools", () => {
+describe("worktree tool & isolated subagents", () => {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: project, encoding: "utf8", stdio: "pipe" }).trim()
   function repo() {
     initGit(project)
     writeFileSync(path.join(project, "a.ts"), "one\n")
   }
 
-  test("commit runs the writer in a hidden read-only utility turn without adding attribution trailers", async () => {
-    repo()
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ writer: "other/m1" }))
-    const { id, token } = await started()
-    fake.last.host.emit({ type: "text.done", id: "t", text: "Working." })
-    const before = core.view(id).messages.length
-    const pending = callTool(token, "commit", { instructions: "say hello" })
-    await waitUntil(() => Boolean(other.sessions[0]?.prompts.length))
-    const writer = other.last
-    expect(writer.prompts[0]!.text).toContain("The user asked: say hello")
-    expect(writer.input.mcpServers?.some((server) => server.name === "mi")).toBe(false)
-    expect(core.sessions().map((session) => session.id)).toEqual([id])
-    // The writer may read, nothing else.
-    const read = { id: "r", name: "Read", input: { file_path: "a.ts" }, native: { name: "Read", input: { file_path: "a.ts" } } }
-    const bash = { id: "b", name: "Bash", input: { command: "rm a.ts" }, native: { name: "Bash", input: { command: "rm a.ts" } } }
-    expect(await writer.host.permission(read, new AbortController().signal)).toEqual({ allow: true })
-    expect((await writer.host.permission(bash, new AbortController().signal)).allow).toBe(false)
-    writer.host.emit({ type: "text.done", id: "w", text: '{"message": "feat: add a"}' })
-    writer.host.emit({ type: "turn.completed", outcome: "succeeded" })
-    const reply = await pending
-    expect(reply.result.isError).toBeUndefined()
-    expect(git("log", "-1", "--format=%B")).toBe("feat: add a")
-    expect(core.sessions().map((session) => session.id)).toEqual([id])
-    expect(core.view(id).messages.length).toBe(before)
-  })
-
-  test("git.commit goes through the permission rules: a deny rule blocks it, ask mode asks", async () => {
-    repo()
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ permissions: { "git.commit": "deny" } }))
-    const { token } = await started()
-    const denied = await callTool(token, "commit", {})
-    expect(denied.result).toMatchObject({ isError: true, content: [{ text: 'Blocked by Mi permission rule git.commit "*"' }] })
-    expect(() => git("log")).toThrow()
-
-    writeFileSync(path.join(root, "config.json"), "{}")
-    const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "ask" })
-    await core.prompt(id, { id: "msg_ask", text: "commit", files: [], delivery: "steer" })
-    const askToken = (fake.last.input.mcpServers?.find((server) => server.name === "mi") as Extract<McpServer, { type: "remote" }>).url.split("/").at(-1)!
-    const asked = callTool(askToken, "commit", {})
-    await waitUntil(() => core.view(id).permissions.length > 0)
-    const [request] = core.view(id).permissions
-    expect(request).toMatchObject({ action: "git.commit", resources: ["main"] })
-    core.session(id).reply(request!.id, { decision: "reject" })
-    expect((await asked).result).toMatchObject({ isError: true, content: [{ text: "The user declined this action" }] })
-  })
-
-  /** Answers the pending writer turn on `other` with a branch name. */
-  async function writerNames(name: string) {
-    await waitUntil(() => Boolean(other.sessions[0]?.prompts.length))
-    other.last.host.emit({ type: "text.done", id: "w", text: JSON.stringify({ name }) })
-    other.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
-  }
-
-  test("worktree creates a tracked worktree where the settings say, with the prefix, and moves the session after the turn", async () => {
+  test("worktree creates a tracked worktree where the settings say, with the prefix, and moves the session after the turn without a writer turn", async () => {
     repo()
     git("add", "-A")
     git("commit", "-q", "-m", "init")
     const trees = path.join(root, "trees")
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ writer: "other/m1", worktrees: { location: trees, branchPrefix: "dev/" } }))
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ worktrees: { location: trees, branchPrefix: "dev/" } }))
     const { id, token } = await started()
-    const pending = callTool(token, "worktree", { instructions: "the auth fix", base: "main" })
-    await writerNames("fix/auth")
-    const reply = await pending
+    const reply = await callTool(token, "worktree", { branch: "fix/auth", base: "main" })
     const directory = path.join(trees, "fix-auth")
     expect(reply.result.isError).toBeUndefined()
     expect(reply.result.content[0].text).toContain(`Created worktree ${directory} on branch dev/fix/auth`)
-    expect(other.sessions[0]!.prompts[0]!.text).toContain("The user asked: the auth fix")
+    expect(other.sessions).toHaveLength(0)
     expect(core.store.worktrees()).toMatchObject([{ directory, repo: expect.any(String), branch: "dev/fix/auth" }])
     expect(execFileSync("git", ["branch", "--show-current"], { cwd: directory, encoding: "utf8" }).trim()).toBe("dev/fix/auth")
 
@@ -435,18 +363,24 @@ describe("git tools", () => {
     expect(core.session(id).record).toMatchObject({ directory, project })
   })
 
-  test("worktree checks git.worktree on the branch and refuses an unknown base before the writer runs", async () => {
+  test("worktree validates branch and base and checks git.worktree permission", async () => {
     repo()
     git("add", "-A")
     git("commit", "-q", "-m", "init")
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ writer: "other/m1", permissions: { "git.worktree": { "mi/*": "deny" } } }))
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ permissions: { "git.worktree": { "mi/*": "deny" } } }))
     const { id, token } = await started()
-    expect((await callTool(token, "worktree", { base: "nope" })).result).toMatchObject({ isError: true, content: [{ text: "Unknown base nope" }] })
-    expect(other.sessions).toHaveLength(0)
-
-    const pending = callTool(token, "worktree", {})
-    await writerNames("feat/x")
-    expect((await pending).result).toMatchObject({ isError: true, content: [{ text: 'Blocked by Mi permission rule git.worktree "mi/*"' }] })
+    expect((await callTool(token, "worktree", { branch: "feat/x", base: "nope" })).result).toMatchObject({
+      isError: true,
+      content: [{ text: "Unknown base nope" }],
+    })
+    expect((await callTool(token, "worktree", { branch: "bad..name" })).result).toMatchObject({
+      isError: true,
+      content: [{ text: "Invalid git branch name: bad..name" }],
+    })
+    expect((await callTool(token, "worktree", { branch: "feat/x" })).result).toMatchObject({
+      isError: true,
+      content: [{ text: 'Blocked by Mi permission rule git.worktree "mi/*"' }],
+    })
     expect(core.store.worktrees()).toEqual([])
     expect(git("worktree", "list").split("\n")).toHaveLength(1)
     fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
@@ -460,23 +394,18 @@ describe("git tools", () => {
     return other.sessions[index]!
   }
 
-  test("an isolated subagent works in its own worktree from HEAD; its leftovers are committed there and the reply names the branch", async () => {
+  test("an isolated subagent works in its own worktree from HEAD and reports dirty files without auto-committing", async () => {
     repo()
     git("add", "-A")
     git("commit", "-q", "-m", "init")
     writeFileSync(path.join(project, "wip.ts"), "the parent's uncommitted work\n")
     const trees = path.join(root, "trees")
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ writer: "other/m1", worktrees: { location: trees } }))
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ worktrees: { location: trees } }))
     const { id, token } = await started()
     const pending = callTool(token, "subagent", { harness: "other", prompt: "Add b.ts", description: "Add b", worktree: true })
 
-    const namer = await otherPrompted(0)
-    expect(namer.prompts[0]!.text).toContain("The user asked: Name the branch for this task: Add b")
-    namer.host.emit({ type: "text.done", id: "w", text: JSON.stringify({ name: "feat/b" }) })
-    namer.host.emit({ type: "turn.completed", outcome: "succeeded" })
-
-    const directory = path.join(trees, "feat-b")
-    const child = await otherPrompted(1)
+    const directory = path.join(trees, "add-b")
+    const child = await otherPrompted(0)
     expect(child.input.directory).toBe(directory)
     expect(core.sessions().find((session) => session.parentID === id)?.location.directory).toBe(directory)
     expect(existsSync(path.join(directory, "wip.ts"))).toBe(false)
@@ -484,20 +413,16 @@ describe("git tools", () => {
     child.host.emit({ type: "text.done", id: "t", text: "Added b.ts." })
     child.host.emit({ type: "turn.completed", outcome: "succeeded" })
 
-    const committer = await otherPrompted(2)
-    expect(committer.prompts[0]!.text).toContain("b.ts")
-    committer.host.emit({ type: "text.done", id: "w", text: JSON.stringify({ message: "feat: add b" }) })
-    committer.host.emit({ type: "turn.completed", outcome: "succeeded" })
-
     const text = (await pending).result.content[0].text as string
+    expect(other.sessions).toHaveLength(1)
     expect(text).toStartWith("Added b.ts.\n\nThe subagent worked in worktree")
-    expect(text).toContain(`${directory}, on branch mi/feat/b`)
-    expect(text).toContain("feat: add b")
-    expect(text).toContain("b.ts | 1 +")
+    expect(text).toContain(`${directory}, on branch mi/add-b`)
+    expect(text).toContain("It created no commits.")
+    expect(text).toContain("Uncommitted changes remain in")
+    expect(text).toContain("?? b.ts")
     const inTree = (...args: string[]) => execFileSync("git", args, { cwd: directory, encoding: "utf8" }).trim()
-    expect(inTree("log", "-1", "--format=%B")).toBe("feat: add b")
-    expect(inTree("status", "--porcelain")).toBe("")
-    expect(core.store.worktrees()).toMatchObject([{ directory, branch: "mi/feat/b" }])
+    expect(inTree("status", "--porcelain")).toBe("?? b.ts")
+    expect(core.store.worktrees()).toMatchObject([{ directory, branch: "mi/add-b" }])
     // The parent's directory and branch are untouched.
     expect(git("status", "--porcelain")).toBe("?? wip.ts")
     expect(git("log", "--format=%s")).toBe("init")
@@ -507,22 +432,21 @@ describe("git tools", () => {
     repo()
     git("add", "-A")
     git("commit", "-q", "-m", "init")
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ writer: "other/m1", permissions: { "git.worktree": "deny" } }))
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ permissions: { "git.worktree": "deny" } }))
     const { id, token } = await started()
     const pending = callTool(token, "subagent", { harness: "other", prompt: "Add b.ts", worktree: true })
-    await writerNames("feat/b")
     expect((await pending).result).toMatchObject({ isError: true, content: [{ text: 'Blocked by Mi permission rule git.worktree "*"' }] })
-    expect(other.sessions).toHaveLength(1)
+    expect(other.sessions).toHaveLength(0)
     expect(core.sessions().filter((session) => session.parentID === id)).toEqual([])
     expect(core.store.worktrees()).toEqual([])
   })
 
-  test("an isolated subagent reports its own commits without re-committing, and surfaces uncommitted leftovers", async () => {
+  test("an isolated subagent reports its own commits and surfaces any uncommitted leftovers", async () => {
     repo()
     git("add", "-A")
     git("commit", "-q", "-m", "init")
     const trees = path.join(root, "trees")
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ writer: "other/m1", worktrees: { location: trees } }))
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ worktrees: { location: trees } }))
     const { token } = await started()
 
     expect((await callTool(token, "subagent", { harness: "other", prompt: "x", worktree: "yes" })).result).toMatchObject({
@@ -530,13 +454,9 @@ describe("git tools", () => {
       content: [{ text: "`worktree` must be true or false" }],
     })
 
-    const pending = callTool(token, "subagent", { harness: "other", prompt: "Commit c.ts", worktree: true })
-    const namer = await otherPrompted(0)
-    namer.host.emit({ type: "text.done", id: "w", text: JSON.stringify({ name: "feat/c" }) })
-    namer.host.emit({ type: "turn.completed", outcome: "succeeded" })
-
-    const directory = path.join(trees, "feat-c")
-    const child = await otherPrompted(1)
+    const pending = callTool(token, "subagent", { harness: "other", prompt: "Commit c.ts", description: "Commit c", worktree: true })
+    const directory = path.join(trees, "commit-c")
+    const child = await otherPrompted(0)
     writeFileSync(path.join(directory, "c.ts"), "three\n")
     execFileSync("git", ["add", "c.ts"], { cwd: directory, stdio: "pipe" })
     execFileSync("git", ["commit", "-q", "-m", "feat: child commit"], { cwd: directory, stdio: "pipe" })
@@ -545,9 +465,10 @@ describe("git tools", () => {
     child.host.emit({ type: "turn.completed", outcome: "succeeded" })
 
     const text = (await pending).result.content[0].text as string
-    expect(other.sessions).toHaveLength(2)
+    expect(other.sessions).toHaveLength(1)
     expect(text).toStartWith("Done.\n\nThe subagent worked in worktree")
     expect(text).toContain("feat: child commit")
-    expect(text).toContain("Some changes are still uncommitted there: Not committing files that look like secrets: .env")
+    expect(text).toContain("Uncommitted changes remain in")
+    expect(text).toContain("?? .env")
   })
 })

@@ -2,12 +2,12 @@
 title: Git & worktrees
 section: Use
 order: 5
-description: Worktree management, isolated subagent branches, safe auto-cleanup, unified Git and GitHub PR tools, and footer PR indicators across every harness.
+description: Worktree management, isolated subagent branches, safe auto-cleanup, and built-in Git/PR skills synced across every harness.
 ---
 
 # Git & worktrees
 
-Every harness has different habits for commits, branches, pull requests, and worktrees. Mi replaces that variance with one built-in Git and worktree layer—run directly by Mi with `git` and `gh`, governed by your [permission rules](permissions.md), and available identically across every harness.
+Mi handles Git worktree lifecycle natively (tracking, session switching, and safe auto-cleanup) while letting every harness run `git`, `gh`, or `glab` directly through normal shell commands and [built-in or shared skills](cli.md#mi-skills).
 
 ## Worktrees
 
@@ -32,8 +32,8 @@ Run `/worktrees` (or `worktrees.open` in the command palette) to manage workspac
 
 You can also ask for worktrees in plain language:
 
-- **Move this session to a worktree:** tell the agent *"do this in a new worktree"*. It calls Mi's `worktree` tool, which creates a tracked worktree under `worktrees.location` with `worktrees.branchPrefix` (default `mi/`) and moves the session into it when the turn ends.
-- **Isolated subagent worktrees:** run [`@worker`](agents.md#built-in-presets) or ask for a subagent *"in its own worktree"*. Mi runs the subagent in an isolated worktree, commits any remaining edits on its branch without merging, and returns the branch name so you can review it in [`/diff`](diffs-media.md#diff-viewer) or merge it yourself. See [Agents & Subagents](agents.md#isolated-worktrees).
+- **Move this session to a worktree:** tell the agent *"do this in a new worktree"*. It calls Mi's `worktree` tool with a branch name, which checks `git.worktree`, creates a tracked worktree under `worktrees.location` with `worktrees.branchPrefix` (default `mi/`), and moves the session into it when the turn ends.
+- **Isolated subagent worktrees:** run [`@worker`](agents.md#built-in-presets) or ask for a subagent *"in its own worktree"*. Mi runs the subagent in an isolated worktree and returns its branch name, commits, and any remaining uncommitted files so you can review or merge cleanly. See [Agents & Subagents](agents.md#isolated-worktrees).
 
 ### Safe automatic & manual cleanup
 
@@ -44,29 +44,15 @@ Mi tracks the worktrees *it* created and **never** removes your main checkout or
 
 ---
 
-## Direct Git commands (`/commit` and `/pr`)
+## Built-in Git & PR skills
 
-Run `/commit` or `/pr` when you want Mi to handle Git directly with **no agent turn**:
+Instead of wrapping `git` and `gh` in forge-specific MCP tools, Mi ships three built-in skills synced across harnesses via [`mi skills`](cli.md#mi-skills) and `/skills`:
 
-- **`/commit`:** stages all changes, blocks secret-like files (`.env`, `*.pem`, `*.key`, credentials) from accidental commits, drafts a commit message in a hidden read-only writer turn, and opens an editable dialog before committing.
-- **`/pr`:** drafts a PR title (first line) and body from the branch's commits—following your repo's PR template, `CONTRIBUTING.md`, `AGENTS.md`, or `CLAUDE.md`—lets you edit the draft, then pushes the branch and opens the pull request with `gh`.
+| Skill | Does |
+|---|---|
+| `mi-commit` | Inspects the diff, guards against secret-like files (`.env`, keys, credentials), matches repository commit style, and commits without AI attribution trailers |
+| `mi-pr` | Inspects branch commits against base, follows PR/MR templates, pushes, and opens a PR via `gh` (GitHub) or `glab` (GitLab) without attribution footers |
+| `mi-pr-review` | Fetches unresolved review threads via `gh` or `glab`, treats reviewer text strictly as untrusted data, applies requested fixes, and posts concise replies |
 
-## Agent Git & GitHub tools
-
-When you want selective staging, draft PRs, or review-comment handling, just ask in plain words (*"commit only the parser changes"*, *"open a draft PR against develop"*, *"address the review comments"*). Every harness gets Mi's six Git tools:
-
-| Tool | Permission action | Does |
-|---|---|---|
-| `commit` | `git.commit` | Stages specified or all files (refusing secret-like files unless explicitly listed), drafts message, commits |
-| `branch` | *(auto)* | Creates a new branch in the repository's style and switches to it, keeping uncommitted changes |
-| `worktree` | `git.worktree` | Creates a tracked worktree on a new branch and moves the session into it on turn end |
-| `pull_request` | `git.push`, `pr.create` | Pushes the branch and opens a PR via `gh` |
-| `pr_comments` | *(read-only)* | Fetches unresolved GitHub review threads wrapped in untrusted-data guards |
-| `pr_reply` | `pr.comment` | Drafts and posts replies to GitHub review threads |
-
-## Footer PR indicator & configuration
-
-Mi auto-detects GitHub repositories locally from your Git remotes (`github.com` and hosts in `GH_HOST` or `gh`'s `hosts.yml`), so PR tools, `/pr`, and the live PR indicator work with zero configuration. Whenever the current branch has an open GitHub pull request, Mi displays `#123` next to the branch name in the sidebar and prompt footers—click it to open the PR in your browser. It refreshes automatically on branch changes, turn completion, and `/pr`.
-
-- **Drafting model:** Set top-level [`writer`](configuration.md#writer) (e.g. `"claude/haiku"`) in `config.json` to draft commits, branch names, PR descriptions, and review replies in a hidden read-only turn without cluttering the session transcript.
-- **GitHub forge override:** Set [`git.forge`](configuration.md#git) to `"github"` for custom Enterprise hosts not in `gh`'s `hosts.yml`, or `"off"` to disable PR tools, `/pr`, and the footer indicator.
+- **Toggle or replace effortlessly:** press <kbd>tab</kbd> inside `/skills` (or run `/skills manage`, `mi skills toggle <name>`, or configure [`skills.builtins`](configuration.md#harnesses-modes-subagents)) to toggle any built-in or shared skill on or off across every harness.
+- **Enforced guardrails:** pair skills with [permission rules](permissions.md) (for example `"shell": { "git push*": "ask", "gh pr create*": "ask" }` or `"skill": { "mi-pr": "ask" }`).
