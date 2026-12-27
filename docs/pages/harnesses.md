@@ -61,6 +61,7 @@ Only user-facing differences and caveats are listed below. For protocol and driv
 
 - Sign in once by running `agy` and signing in with Google (Mi never opens a browser).
 - Supports mid-turn steering, native whole-session fork, checklists, questions, and automatic session titles. Undo or partial forks start a fresh session with a transcript handoff.
+- **File read approvals:** `agy acp` executes its built-in file reader directly without requesting ACP permission, so Mi's `read` `deny` / `ask` rules (including `.env` read rules) cannot intercept Antigravity's native file reads. Edits, shell commands (including shell-based reads such as `cat .env`), and MCP tool calls still route through Mi's permission rules.
 
 ### Copilot
 

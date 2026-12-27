@@ -7,6 +7,7 @@
 // ("Allow always") only settle what would otherwise ask.
 
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import type { Subject } from "./subject"
 
@@ -42,10 +43,12 @@ export function parseSandbox(value: unknown): SandboxConfig {
   return { mode: "auto" }
 }
 
+const expandHome = (file: string) => (file === "~" ? os.homedir() : file.startsWith("~/") ? path.join(os.homedir(), file.slice(2)) : file)
+
 export function resolveSandbox(config: SandboxConfig, access: "full" | "project"): ResolvedSandbox {
   const mode = config.mode === "auto" ? (access === "full" ? "off" : "workspace-write") : config.mode
   const network = config.network ?? (mode === "off")
-  const writable = config.writable ?? []
+  const writable = (config.writable ?? []).map((entry) => expandHome(entry.trim()))
   return { mode, network, writable }
 }
 
@@ -256,14 +259,15 @@ export function judge(policy: Policy, subject: Subject, platform?: string): Eval
   const result = results.find((item) => item.effect === "deny") ?? results.find((item) => item.effect === "ask") ?? action
   if (result.effect !== "allow") return result
   if (subject.askReason) return { effect: "ask", reason: subject.askReason }
-  // A command Mi can't split could hide a denied one, so a deny rule for its action makes it ask.
-  if (
-    subject.unverifiable &&
-    (hasDeny(policy.rules, subject.action) ||
-      (policy.user ? hasDeny(policy.user, subject.action) : false) ||
-      (policy.agent ? hasDeny(policy.agent, subject.action) : false))
-  ) {
-    return { effect: "ask", reason: subject.unverifiable }
+  // A command Mi can't split could hide a denied command, file read/write, or external directory access.
+  if (subject.unverifiable) {
+    const actions =
+      subject.action === "shell" ? ["shell", "read", "edit", "external_directory"] : [subject.action]
+    const anyDeny = (rules: Ruleset | undefined) =>
+      Boolean(rules && actions.some((act) => hasDeny(rules, act)))
+    if (anyDeny(policy.rules) || anyDeny(policy.user) || anyDeny(policy.agent)) {
+      return { effect: "ask", reason: subject.unverifiable }
+    }
   }
   return result
 }

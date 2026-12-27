@@ -1,5 +1,6 @@
 // Tool calls in OpenCode's permission terms: shell commands split like OpenCode's scanner, paths and URLs as rules see them.
 import { describe, expect, test } from "bun:test"
+import { judge, policyFor } from "../src/permissions"
 import { parseShell, pathResource, subjectFor } from "../src/subject"
 
 const resources = (command: string) => parseShell(command).commands.map((item) => item.resource)
@@ -206,6 +207,61 @@ describe("tool calls", () => {
       action: "shell",
       resources: ["git push"],
       external: ["/outside/*"],
+    })
+  })
+
+  test("normalizes absolute executable paths and unwraps command prefix runners for shell, read, and edit rules", () => {
+    const rmPolicy = policyFor({ mode: "full-access", user: [{ action: "shell", resource: "rm *", effect: "deny" }] })
+    for (const cmd of [
+      "/bin/rm test.txt",
+      "env rm test.txt",
+      "env FOO=1 rm test.txt",
+      "env -i -u HOME FOO=1 /bin/rm test.txt",
+      "command rm test.txt",
+      "command -p rm test.txt",
+      "nohup rm test.txt",
+      "nice -n 5 rm test.txt",
+      "timeout 10 rm test.txt",
+      "timeout -s KILL 5s /bin/rm test.txt",
+      "exec rm test.txt",
+      "exec -a fake /bin/rm test.txt",
+      "stdbuf -oL rm test.txt",
+    ]) {
+      const sub = subject("bash", { command: cmd })
+      expect(sub).toMatchObject({
+        action: "shell",
+        resources: ["rm test.txt"],
+        writes: { resources: ["test.txt"], external: [] },
+      })
+      expect(judge(rmPolicy, sub).effect).toBe("deny")
+    }
+
+    // `command -v rm` queries path without running `rm`.
+    expect(resources("command -v rm")).toEqual(["command -v rm"])
+
+    // Prefix runners unwrap plain file readers for `read` rules too.
+    const envCat = subject("bash", { command: "env cat .env" })
+    expect(envCat).toMatchObject({
+      action: "shell",
+      resources: ["cat .env"],
+      reads: { resources: [".env"], external: [] },
+    })
+    const readPolicy = policyFor({ mode: "full-access", user: [{ action: "read", resource: "*.env", effect: "deny" }] })
+    expect(judge(readPolicy, envCat).effect).toBe("deny")
+  })
+
+  test("preserves underscores in <server>_<tool> action names while normalizing built-in tool aliases", () => {
+    expect(subject("teststdio_echo_ping", { message: "hi" })).toMatchObject({
+      action: "teststdio_echo_ping",
+      resources: ["*"],
+    })
+    expect(subject("Multi_Edit", { file_path: "/p/a.ts" })).toMatchObject({
+      action: "edit",
+      resources: ["a.ts"],
+    })
+    expect(subject("web_fetch", { url: "https://example.com" })).toMatchObject({
+      action: "webfetch",
+      resources: ["https://example.com"],
     })
   })
 })

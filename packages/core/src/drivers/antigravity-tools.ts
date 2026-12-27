@@ -9,7 +9,7 @@ export { sessionRefOf }
 
 /** The tool a title names: "Running client_view_file" → "client_view_file", "Run git push?" stays a title. */
 export function toolName(title: string | undefined) {
-  const match = /^(?:Running|Run)\s+([A-Za-z0-9_.-]+)\??$/.exec(title?.trim() ?? "")
+  const match = /^(?:Running|Run|Calling|Call)\s+([A-Za-z0-9_.:-]+)\??$/.exec(title?.trim() ?? "")
   return match?.[1]
 }
 
@@ -49,13 +49,57 @@ export function stepsOf(state: AcpToolState) {
   })
 }
 
+const COMMAND_KEYS = ["CommandLine", "command_line", "commandLine", "command", "cmd"]
+
+function mcpCall(state: AcpToolState, rawName: string | undefined, mcpServers?: ReadonlyArray<string>): ToolCall | undefined {
+  const fields = record(state.rawInput)
+  const meta = record(state._meta)
+  const metaServer = pick(meta, ["mcpServerName", "mcp_server_name", "serverName", "server_name"])
+  const metaTool = pick(meta, ["mcpToolName", "mcp_tool_name", "toolName", "tool_name"])
+  if (metaServer && metaTool) {
+    return toolCall(state.toolCallId, `${metaServer}_${metaTool}`, fields, { name: `mcp__${metaServer}__${metaTool}`, input: fields })
+  }
+  const hasCommand = Boolean(pick(fields, COMMAND_KEYS))
+  const inputServer = pick(fields, ["ServerName", "serverName", "server_name"])
+  const inputTool = pick(fields, ["ToolName", "toolName", "tool_name"])
+  if ((rawName === "call_mcp_tool" || !hasCommand) && inputServer && inputTool) {
+    const rawArgs = fields.Arguments ?? fields.arguments ?? fields.args
+    const mcpInput = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? record(rawArgs) : fields
+    return toolCall(state.toolCallId, `${inputServer}_${inputTool}`, mcpInput, { name: `mcp__${inputServer}__${inputTool}`, input: mcpInput })
+  }
+  if (rawName) {
+    const colon = /^mcp:([^:]+):(.+)$/.exec(rawName)
+    if (colon) {
+      return toolCall(state.toolCallId, `${colon[1]}_${colon[2]}`, fields, { name: `mcp__${colon[1]}__${colon[2]}`, input: fields })
+    }
+    if (rawName.startsWith("mcp_")) return namedTool(state, rawName, mcpServers)
+    if (!hasCommand && mcpServers?.length) {
+      const sorted = [...mcpServers].sort((a, b) => b.length - a.length)
+      for (const server of sorted) {
+        for (const sep of ["_", ":"]) {
+          const prefix = `${server}${sep}`
+          if (rawName.startsWith(prefix) && rawName.length > prefix.length) {
+            const tool = rawName.slice(prefix.length)
+            return toolCall(state.toolCallId, `${server}_${tool}`, fields, { name: `mcp__${server}__${tool}`, input: fields })
+          }
+        }
+      }
+    }
+  }
+  return undefined
+}
+
 export function agyTool(state: AcpToolState, mcpServers?: ReadonlyArray<string>): ToolCall {
+  const trimmedTitle = state.title?.trim()
+  const rawName = toolName(state.title) ?? (trimmedTitle && /^[A-Za-z0-9_.:-]+$/.test(trimmedTitle) ? trimmedTitle : undefined)
+  const mcp = mcpCall(state, rawName, mcpServers)
+  if (mcp) return mcp
   const byKind = kindTool(state)
   if (byKind) return byKind
   // Other tools by the name in their title; MCP tools as `server_tool`.
   const id = state.toolCallId
   const input = state.rawInput
-  const name = toolName(state.title) ?? state.title ?? "tool"
+  const name = rawName ?? state.title ?? "tool"
   const fields = record(input)
   if (name === "ask_question") {
     const questions = Array.isArray(fields.questions) ? fields.questions : []

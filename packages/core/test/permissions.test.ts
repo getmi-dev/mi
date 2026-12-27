@@ -18,7 +18,7 @@ import {
   resolveSandbox,
   type Rule,
 } from "../src/permissions"
-import type { Subject } from "../src/subject"
+import { subjectFor, type Subject } from "../src/subject"
 
 const rule = (action: string, resource: string, effect: Rule["effect"]): Rule => ({ action, resource, effect })
 
@@ -211,6 +211,13 @@ describe("modes", () => {
     expect(judge(policyFor({ mode: "full-access" }), opaque).effect).toBe("allow")
     expect(judge(policyFor({ mode: "full-access", user: [rule("shell", "rm *", "deny")] }), opaque).effect).toBe("ask")
     expect(judge(policyFor({ mode: "full-access", agent: [rule("shell", "*", "deny"), rule("shell", "echo *", "allow")] }), opaque).effect).toBe("ask")
+
+    // Opaque shell commands can also hide file reads, edits, or external directory access.
+    const catEnv = subjectFor("bash", { command: "echo $(cat .env)" }, "/p")
+    expect(judge(policyFor({ mode: "full-access", user: [rule("read", "*.env", "deny")] }), catEnv).effect).toBe("ask")
+    expect(judge(policyFor({ mode: "full-access", user: [rule("edit", "*.env", "deny")] }), catEnv).effect).toBe("ask")
+    expect(judge(policyFor({ mode: "full-access", user: [rule("external_directory", "/etc/*", "deny")] }), catEnv).effect).toBe("ask")
+    expect(judge(policyFor({ mode: "full-access" }), catEnv).effect).toBe("allow")
   })
 
   test("agent rules can only tighten the session policy, never escalate past ask or bypass .env prompts", () => {
@@ -365,14 +372,14 @@ describe("config", () => {
     expect(evaluate(policy, "shell", "rm dist/bundle.js").effect).toBe("deny")
   })
 
-  test("parseSandbox and resolveSandbox handle auto, explicit modes, network, and writable paths", () => {
+  test("parseSandbox and resolveSandbox handle auto, explicit modes, network, and writable paths with ~ expansion", () => {
     expect(resolveSandbox(parseSandbox(undefined), "project")).toEqual({ mode: "workspace-write", network: false, writable: [] })
     expect(resolveSandbox(parseSandbox("auto"), "full")).toEqual({ mode: "off", network: true, writable: [] })
     expect(resolveSandbox(parseSandbox("workspace-write"), "full")).toEqual({ mode: "workspace-write", network: false, writable: [] })
-    expect(resolveSandbox(parseSandbox({ mode: "workspace-write", network: true, writable: ["~/.cache"] }), "full")).toEqual({
+    expect(resolveSandbox(parseSandbox({ mode: "workspace-write", network: true, writable: ["~/.cache", "~", "/tmp"] }), "full")).toEqual({
       mode: "workspace-write",
       network: true,
-      writable: ["~/.cache"],
+      writable: [path.join(os.homedir(), ".cache"), os.homedir(), "/tmp"],
     })
     expect(resolveSandbox(parseSandbox("read-only"), "full")).toEqual({ mode: "read-only", network: false, writable: [] })
     expect(resolveSandbox(parseSandbox("off"), "project")).toEqual({ mode: "off", network: true, writable: [] })

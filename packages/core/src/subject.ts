@@ -41,8 +41,11 @@ export function subjectFor(tool: string, input: Record<string, unknown>, directo
   if (mcp) return simple(`${mcp[1]}_${mcp[2]}`, "*", ["*"], { input })
   switch (name) {
     case "bash":
-    case "shell":
-      return text("command") ? shell(text("command")!, directory) : unverifiable("shell", "the command is missing")
+    case "shell": {
+      const base = text("command") ? shell(text("command")!, directory) : unverifiable("shell", "the command is missing")
+      const unsandboxed = text("unsandboxed")
+      return unsandboxed ? { ...base, save: [], askReason: unsandboxed } : base
+    }
     case "read":
     case "ls":
     case "notebookread": {
@@ -90,8 +93,10 @@ export function subjectFor(tool: string, input: Record<string, unknown>, directo
         askReason: reason ?? "the agent requested additional permissions",
       }
     }
-    default:
-      return simple(name || "tool", "*", ["*"], { input })
+    default: {
+      const normalized = tool.trim().toLowerCase()
+      return simple(normalized || "tool", "*", ["*"], { input })
+    }
   }
 }
 
@@ -420,14 +425,222 @@ export interface ParsedShell {
 
 const SEPARATORS = ["&&", "||", "|&", ";;", ";", "|", "&", "\n"]
 const SHELLS = new Set(["bash", "sh", "zsh", "dash"])
-const COMPOUND = new Set(["for", "case", "select", "function", "while", "until", "coproc", "eval", "exec"])
+const COMPOUND = new Set(["for", "case", "select", "function", "while", "until", "coproc", "eval"])
 const PREFIX_KEYWORDS = new Set(["if", "then", "else", "elif", "do", "!", "time"])
 const CLOSERS = new Set(["fi", "done", "esac"])
 const CWD = new Set(["cd", "pushd", "popd", "chdir"])
 const MAX_SHELL_DEPTH = 5
 const isAssignment = (word: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)
+const isRedirectionToken = (word: string) => /^\d*[<>]/.test(word) || /^&>>?/.test(word) || word === "<<<"
+const stripPath = (word: string) => word.split("/").at(-1) || word
 const isRelativePath = (file: string) => file !== "~" && !file.startsWith("~/") && !nodePath.isAbsolute(file)
 const isDynamicTarget = (arg: string) => arg === "-" || /[$*?[\]`]/.test(arg) || (arg.startsWith("~") && arg !== "~" && !arg.startsWith("~/"))
+
+/** Unwraps common command prefix runners (`env`, `command`, `nohup`, `nice`, `timeout`, `exec`, `stdbuf`) and strips executable paths (`/bin/rm` -> `rm`). */
+function unwrapPrefixRunners(input: ReadonlyArray<string>): {
+  words: ReadonlyArray<string>
+  dirs: string[]
+  dynamicDir: boolean
+  opaque?: string
+} {
+  let words = input
+  const dirs: string[] = []
+  let dynamicDir = false
+  for (let steps = 0; steps < 16 && words.length > 0; steps++) {
+    while (words.length && (isAssignment(words[0]!) || PREFIX_KEYWORDS.has(words[0]!))) words = words.slice(1)
+    if (words.length === 0) break
+    const program = stripPath(words[0]!)
+    if (program === "env") {
+      let i = 1
+      let sawSplitString = false
+      while (i < words.length) {
+        const arg = words[i]!
+        if (arg === "--") {
+          i++
+          break
+        }
+        if (arg === "-S" || arg === "--split-string" || arg.startsWith("-S") || arg.startsWith("--split-string=")) {
+          sawSplitString = true
+          break
+        }
+        if (arg === "-u" || arg === "--unset" || arg === "-P" || arg === "--default-signal" || arg === "--ignore-signal" || arg === "--block-signal") {
+          i += words[i + 1] !== undefined ? 2 : 1
+          continue
+        }
+        if (arg === "-C" || arg === "--chdir") {
+          const val = words[i + 1]
+          if (val !== undefined) {
+            if (isDynamicTarget(val)) dynamicDir = true
+            else dirs.push(val)
+          }
+          i += val !== undefined ? 2 : 1
+          continue
+        }
+        if (arg.startsWith("--chdir=") || (arg.startsWith("-C") && arg.length > 2)) {
+          const val = arg.startsWith("-C") ? arg.slice(2) : arg.slice(arg.indexOf("=") + 1)
+          if (val) {
+            if (isDynamicTarget(val)) dynamicDir = true
+            else dirs.push(val)
+          }
+          i++
+          continue
+        }
+        if (arg.startsWith("-") && arg !== "-") {
+          i++
+          continue
+        }
+        if (isAssignment(arg)) {
+          i++
+          continue
+        }
+        break
+      }
+      if (sawSplitString) return { words, dirs, dynamicDir, opaque: "env -S" }
+      while (i < words.length && isAssignment(words[i]!)) i++
+      if (i < words.length && !isRedirectionToken(words[i]!)) {
+        words = words.slice(i)
+        continue
+      }
+      break
+    }
+    if (program === "command") {
+      let i = 1
+      let queryOnly = false
+      while (i < words.length) {
+        const arg = words[i]!
+        if (arg === "--") {
+          i++
+          break
+        }
+        if (arg === "-v" || arg === "-V" || /^-[a-zA-Z]*[vV]/.test(arg)) {
+          queryOnly = true
+          break
+        }
+        if (arg.startsWith("-") && arg !== "-") {
+          i++
+          continue
+        }
+        break
+      }
+      if (!queryOnly && i < words.length && !isRedirectionToken(words[i]!)) {
+        words = words.slice(i)
+        continue
+      }
+      break
+    }
+    if (program === "nohup") {
+      let i = 1
+      if (words[i] === "--") i++
+      if (i < words.length && !isRedirectionToken(words[i]!)) {
+        words = words.slice(i)
+        continue
+      }
+      break
+    }
+    if (program === "nice") {
+      let i = 1
+      while (i < words.length) {
+        const arg = words[i]!
+        if (arg === "--") {
+          i++
+          break
+        }
+        if (arg === "-n" || arg === "--adjustment") {
+          i += words[i + 1] !== undefined ? 2 : 1
+          continue
+        }
+        if (arg.startsWith("-") && arg !== "-") {
+          i++
+          continue
+        }
+        break
+      }
+      if (i < words.length && !isRedirectionToken(words[i]!)) {
+        words = words.slice(i)
+        continue
+      }
+      break
+    }
+    if (program === "timeout") {
+      let i = 1
+      while (i < words.length) {
+        const arg = words[i]!
+        if (arg === "--") {
+          i++
+          break
+        }
+        if (arg === "-k" || arg === "--kill-after" || arg === "-s" || arg === "--signal") {
+          i += words[i + 1] !== undefined ? 2 : 1
+          continue
+        }
+        if (arg.startsWith("-") && arg !== "-") {
+          i++
+          continue
+        }
+        break
+      }
+      if (i < words.length) i++
+      if (i < words.length && !isRedirectionToken(words[i]!)) {
+        words = words.slice(i)
+        continue
+      }
+      break
+    }
+    if (program === "exec") {
+      let i = 1
+      while (i < words.length) {
+        const arg = words[i]!
+        if (arg === "--") {
+          i++
+          break
+        }
+        if (arg === "-a") {
+          i += words[i + 1] !== undefined ? 2 : 1
+          continue
+        }
+        if (arg.startsWith("-") && arg !== "-") {
+          i++
+          continue
+        }
+        break
+      }
+      if (i < words.length && !isRedirectionToken(words[i]!)) {
+        words = words.slice(i)
+        continue
+      }
+      break
+    }
+    if (program === "stdbuf") {
+      let i = 1
+      while (i < words.length) {
+        const arg = words[i]!
+        if (arg === "--") {
+          i++
+          break
+        }
+        if (arg === "-i" || arg === "--input" || arg === "-o" || arg === "--output" || arg === "-e" || arg === "--error") {
+          i += words[i + 1] !== undefined ? 2 : 1
+          continue
+        }
+        if (arg.startsWith("-") && arg !== "-") {
+          i++
+          continue
+        }
+        break
+      }
+      if (i < words.length && !isRedirectionToken(words[i]!)) {
+        words = words.slice(i)
+        continue
+      }
+      break
+    }
+    break
+  }
+  if (words.length > 0 && words[0]!.includes("/")) {
+    words = [stripPath(words[0]!), ...words.slice(1)]
+  }
+  return { words, dirs, dynamicDir }
+}
 
 function resolveCwd(cwd: string | null, arg: string): string | null {
   if (isDynamicTarget(arg)) return null
@@ -495,9 +708,14 @@ function parseShellAt(command: string, depth: number, initialCwd: string | null)
     return cwd === "." ? file : nodePath.join(cwd, file)
   }
   const flush = (): string | undefined => {
-    let simple = current
+    const rawSimple = current
     current = []
+    let simple: ReadonlyArray<string> = rawSimple
     while (simple.length && (isAssignment(simple[0]!) || PREFIX_KEYWORDS.has(simple[0]!))) simple = simple.slice(1)
+    if (simple.length === 0 || (simple.length === 1 && CLOSERS.has(simple[0]!))) return
+    const unwrapped = unwrapPrefixRunners(simple)
+    if (unwrapped.opaque) return unwrapped.opaque
+    simple = unwrapped.words
     if (simple.length === 0 || (simple.length === 1 && CLOSERS.has(simple[0]!))) return
     const head = simple[0]!
     if (COMPOUND.has(head)) return "compound command"
@@ -505,7 +723,7 @@ function parseShellAt(command: string, depth: number, initialCwd: string | null)
       cwd = applyCwd(simple, cwd, dirStack)
       return
     }
-    const program = head.split("/").at(-1)!
+    const program = stripPath(head)
     if (SHELLS.has(program)) {
       const flag = simple.findIndex((word, index) => index > 0 && /^-[a-z]*c[a-z]*$/.test(word))
       if (flag > 0) {
@@ -522,10 +740,10 @@ function parseShellAt(command: string, depth: number, initialCwd: string | null)
         }
       }
     }
-    if (cwd === null) unknownCwd = true
+    if (cwd === null || unwrapped.dynamicDir) unknownCwd = true
     const gitNorm = normalizeGit(simple)
     if (gitNorm.dynamicDir) unknownCwd = true
-    const dirs = gitNorm.dirs.map((dir) => resolveRelative(dir, () => (unknownCwd = true)))
+    const dirs = [...unwrapped.dirs, ...gitNorm.dirs].map((dir) => resolveRelative(dir, () => (unknownCwd = true)))
     const rawReads = readsOf(simple)
     const reads = rawReads?.map((file) => resolveRelative(file, () => (unknownCwdReads = true)))
     const rawWrites = writesOf(simple)

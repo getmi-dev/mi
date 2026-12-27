@@ -12,6 +12,7 @@ import {
   type OpenCodeConnection,
   type OpenCodeRuntime,
 } from "../src/drivers/opencode"
+import { judge, policyFor } from "../src/permissions"
 import { subjectFor } from "../src/subject"
 import { SAMPLE_MCP_SERVERS, SAMPLE_USER_AGENT, createTestHost, testNotInstalledContract, waitFor } from "./driver-testkit"
 
@@ -482,6 +483,25 @@ describe("OpenCodeDriver helpers", () => {
       action: "shell",
       resources: ["rm -rf /tmp/scratch"],
     })
+
+    // Shared MCP `<server>_<tool>` permission rules preserve underscores intact.
+    const permMcp = openCodePermissionToolCall(
+      {
+        id: "per_mcp",
+        sessionID: "ses_1",
+        action: "teststdio_echo_ping",
+        resources: ["*"],
+      },
+      { id: "t_mcp", name: "teststdio_echo_ping", input: { text: "hi" } },
+    )
+    const mcpSubject = subjectFor(permMcp.native.name, permMcp.native.input, "/project")
+    expect(mcpSubject).toMatchObject({ action: "teststdio_echo_ping", resources: ["*"] })
+    expect(
+      judge(policyFor({ mode: "full-access", user: [{ action: "teststdio_echo_ping", resource: "*", effect: "deny" }] }), mcpSubject).effect,
+    ).toBe("deny")
+    expect(
+      judge(policyFor({ mode: "full-access", user: [{ action: "teststdio_*", resource: "*", effect: "deny" }] }), mcpSubject).effect,
+    ).toBe("deny")
   })
 })
 

@@ -874,6 +874,51 @@ describe("Antigravity driver", () => {
     expect(mcp.name).toBe("my_server_do_thing")
     expect(mcp.native.name).toBe("mcp__my_server__do_thing")
 
+    // MCP tool calls sent by agy with `kind: "execute"` are identified as MCP tools rather than empty-command bash.
+    const mcpExec = agyTool({ toolCallId: "5b", kind: "execute", title: "Run mcp_teststdio_echo_ping", rawInput: { msg: "hi" } }, ["teststdio"])
+    expect(mcpExec).toMatchObject({
+      name: "teststdio_echo_ping",
+      input: { msg: "hi" },
+      native: { name: "mcp__teststdio__echo_ping", input: { msg: "hi" } },
+    })
+    expect(subjectFor(mcpExec.native.name, mcpExec.native.input, "/p")).toMatchObject({
+      action: "teststdio_echo_ping",
+      resources: ["*"],
+    })
+
+    const mcpLazy = agyTool({
+      toolCallId: "5c",
+      kind: "execute",
+      title: "Running call_mcp_tool",
+      rawInput: { ServerName: "teststdio", ToolName: "echo_ping", Arguments: { msg: "hi" } },
+    })
+    expect(mcpLazy).toMatchObject({
+      name: "teststdio_echo_ping",
+      input: { msg: "hi" },
+      native: { name: "mcp__teststdio__echo_ping", input: { msg: "hi" } },
+    })
+
+    const mcpByServerPrefix = agyTool(
+      { toolCallId: "5d", kind: "execute", title: "Run teststdio_echo_ping", rawInput: { msg: "hi" } },
+      ["teststdio"],
+    )
+    expect(mcpByServerPrefix).toMatchObject({
+      name: "teststdio_echo_ping",
+      native: { name: "mcp__teststdio__echo_ping", input: { msg: "hi" } },
+    })
+
+    const mcpMeta = agyTool({
+      toolCallId: "5e",
+      kind: "execute",
+      title: "Run echo",
+      _meta: { mcpServerName: "teststdio", mcpToolName: "echo_ping" },
+      rawInput: { msg: "hi" },
+    })
+    expect(mcpMeta).toMatchObject({
+      name: "teststdio_echo_ping",
+      native: { name: "mcp__teststdio__echo_ping", input: { msg: "hi" } },
+    })
+
     // invoke_subagent normalizes native to `task` so subjectFor classifies it as a subagent by TypeName.
     const sub = agyTool({
       toolCallId: "6",

@@ -209,6 +209,8 @@ class CodexSession implements DriverSession {
   /** Tool items by ID: approvals name the item they are about. */
   private readonly items = new Map<string, ThreadItem>()
   private readonly reasoning = new Map<string, string>()
+  /** Command approvals already seen in this turn: a repeat for the same item is an unsandboxed escalation retry. */
+  private readonly seenCommandApprovals = new Set<string>()
   /** Harness-native subagent threads spawned by Codex, keyed by receiver thread ID. */
   private readonly subagents = new Map<string, CodexSubagent>()
   private readonly approvals = new Set<AbortController>()
@@ -364,6 +366,7 @@ class CodexSession implements DriverSession {
     this.interruptTimer = undefined
     this.abortApprovals()
     this.clearOutputTimers()
+    this.seenCommandApprovals.clear()
     const rpc = this.rpc
     this.rpc = undefined
     this.ready = undefined
@@ -487,6 +490,12 @@ class CodexSession implements DriverSession {
 
   private turnSettings() {
     const resolved = this.effectiveSandbox()
+    const writableRoots = resolved.writable.map((entry) => expandHome(entry.trim()))
+    const normalizedWritable = writableRoots.map((entry) => path.resolve(entry))
+    const allowsSlashTmp = normalizedWritable.some((entry) => entry === "/tmp")
+    const tmpdir = (this.input.env?.TMPDIR ?? process.env.TMPDIR)?.trim()
+    const normalizedTmpdir = tmpdir ? path.resolve(tmpdir) : undefined
+    const allowsTmpdir = normalizedTmpdir !== undefined && normalizedWritable.some((entry) => entry === normalizedTmpdir)
     const sandboxPolicy: SandboxPolicy =
       resolved.mode === "off"
         ? { type: "dangerFullAccess" }
@@ -494,10 +503,10 @@ class CodexSession implements DriverSession {
           ? { type: "readOnly", networkAccess: resolved.network }
           : {
               type: "workspaceWrite",
-              writableRoots: [...resolved.writable],
+              writableRoots,
               networkAccess: resolved.network,
-              excludeTmpdirEnvVar: false,
-              excludeSlashTmp: false,
+              excludeTmpdirEnvVar: !allowsTmpdir,
+              excludeSlashTmp: !allowsSlashTmp,
             }
     const model = this.model === "default" ? undefined : this.model
     const collabModel = model ?? this.resolvedModel
@@ -847,6 +856,7 @@ class CodexSession implements DriverSession {
     for (const item of this.items.values()) this.host.emit({ type: "tool.done", id: item.id, output: "", error: "Interrupted" })
     this.items.clear()
     this.reasoning.clear()
+    this.seenCommandApprovals.clear()
     if (this.plan) {
       const todos = this.plan.steps.map((step) => ({ content: step.step, status: step.status === "inProgress" ? "in_progress" : step.status }))
       this.host.emit({ type: "tool.done", id: this.plan.id, output: `${todos.length} todos`, input: { todos } })
@@ -872,11 +882,26 @@ class CodexSession implements DriverSession {
         const cwd = typeof params.cwd === "string" && params.cwd.trim() ? params.cwd : item?.type === "commandExecution" ? item.cwd : undefined
         const nativeCommand = withCwd(rawCommand, cwd, this.input.directory)
         const extraCwd = cwd && !sameDir(cwd, this.input.directory) ? { cwd } : {}
+        const key = `cmd:${String(params.threadId ?? this.nativeId ?? "")}:${String(params.itemId ?? "")}`
+        const escalated = this.isSandboxEscalation("item/commandExecution/requestApproval", params, key)
+        if (escalated && this.access === "full") {
+          const sandboxMode = this.effectiveSandbox().mode
+          this.host.log("permission", {
+            action: "shell",
+            resources: [unwrapCommand(rawCommand)],
+            effect: "deny",
+            rule: `sandbox "${sandboxMode}"`,
+            ...(typeof params.reason === "string" && params.reason.trim() ? { reason: params.reason.trim() } : {}),
+            message: `Blocked unsandboxed escalation outside Codex ${sandboxMode} sandbox`,
+          })
+          return { decision: "decline" }
+        }
+        const unsandboxed = escalated ? this.escalationWarning(this.effectiveSandbox().mode, params) : undefined
         const call: ToolCall = {
           id: String(params.itemId),
           name: "bash",
           input: { command: unwrapCommand(rawCommand), ...extraCwd },
-          native: { name: "bash", input: { command: nativeCommand, ...extraCwd } },
+          native: { name: "bash", input: { command: nativeCommand, ...extraCwd, ...(unsandboxed ? { unsandboxed } : {}) } },
         }
         const answer = await this.approveOrInterrupt(call)
         return { decision: answer.allow ? "accept" : "decline" }
@@ -892,11 +917,27 @@ class CodexSession implements DriverSession {
         const cwd = typeof params.cwd === "string" && params.cwd.trim() ? params.cwd : undefined
         const nativeCommand = withCwd(rawCommand, cwd, this.input.directory)
         const extraCwd = cwd && !sameDir(cwd, this.input.directory) ? { cwd } : {}
+        const key = `exec:${String(params.conversationId ?? params.threadId ?? this.nativeId ?? "")}:${String(params.callId ?? "")}`
+        const escalated = this.isSandboxEscalation("execCommandApproval", params, key)
+        if (escalated && this.access === "full") {
+          const sandboxMode = this.effectiveSandbox().mode
+          const rejection = `Blocked unsandboxed escalation outside Codex ${sandboxMode} sandbox`
+          this.host.log("permission", {
+            action: "shell",
+            resources: [unwrapCommand(rawCommand)],
+            effect: "deny",
+            rule: `sandbox "${sandboxMode}"`,
+            ...(typeof params.reason === "string" && params.reason.trim() ? { reason: params.reason.trim() } : {}),
+            message: rejection,
+          })
+          return { decision: { denied: { rejection } } }
+        }
+        const unsandboxed = escalated ? this.escalationWarning(this.effectiveSandbox().mode, params) : undefined
         const call: ToolCall = {
           id: String(params.callId ?? params.approvalId ?? crypto.randomUUID()),
           name: "bash",
           input: { command: unwrapCommand(rawCommand), ...extraCwd },
-          native: { name: "bash", input: { command: nativeCommand, ...extraCwd } },
+          native: { name: "bash", input: { command: nativeCommand, ...extraCwd, ...(unsandboxed ? { unsandboxed } : {}) } },
         }
         const answer = await this.approveOrInterrupt(call)
         return { decision: answer.allow ? "approved" : { denied: { rejection: answer.message || "Declined in Mi" } } }
@@ -947,6 +988,32 @@ class CodexSession implements DriverSession {
       default:
         throw new Error(`Mi doesn't handle ${method}`)
     }
+  }
+
+  /** Detects when Codex requests an unsandboxed escalation retry while an OS sandbox is active. */
+  private isSandboxEscalation(
+    method: "item/commandExecution/requestApproval" | "execCommandApproval",
+    params: Record<string, unknown>,
+    key: string,
+  ): boolean {
+    if (this.effectiveSandbox().mode === "off") return false
+    if (method === "item/commandExecution/requestApproval" && params.kind === "writeStdin") return false
+    const repeated = this.seenCommandApprovals.has(key)
+    this.seenCommandApprovals.add(key)
+    if (repeated) return true
+    if (typeof params.approvalId === "string" && params.approvalId.trim() !== "") return true
+    if (typeof params.reason === "string" && params.reason.trim() !== "") return true
+    if (params.additionalPermissions != null) return true
+    if (params.networkApprovalContext != null) return true
+    if (Array.isArray(params.proposedNetworkPolicyAmendments) && params.proposedNetworkPolicyAmendments.length > 0) return true
+    return false
+  }
+
+  private escalationWarning(sandboxMode: ResolvedSandbox["mode"], params: Record<string, unknown>): string {
+    const reason = typeof params.reason === "string" && params.reason.trim() ? params.reason.trim() : undefined
+    return reason
+      ? `Unsandboxed escalation outside Codex ${sandboxMode} sandbox: ${reason}`
+      : `Unsandboxed escalation outside Codex ${sandboxMode} sandbox`
   }
 
   private async approveOrInterrupt(call: ToolCall): Promise<PermissionAnswer> {
@@ -1199,6 +1266,7 @@ function argvToShell(argv: ReadonlyArray<unknown>): string {
 }
 
 const sameDir = (a: string, b: string) => path.resolve(b, a) === path.resolve(b)
+const expandHome = (file: string) => (file === "~" ? os.homedir() : file.startsWith("~/") ? path.join(os.homedir(), file.slice(2)) : file)
 
 function withCwd(command: string, cwd: string | undefined, sessionDir: string): string {
   if (!command.trim() || !cwd || sameDir(cwd, sessionDir)) return command
