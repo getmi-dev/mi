@@ -109,11 +109,20 @@ export const PLAN_MUTATION_PERMISSIONS: Ruleset = [
   { action: "sudo", resource: "*", effect: "deny" },
 ]
 
+/** Host-level permission floor enforced when `sandbox.mode === "workspace-write"`, even in full-access. */
+export const SANDBOX_WORKSPACE_WRITE_PERMISSIONS: Ruleset = [{ action: "sudo", resource: "*", effect: "deny" }]
+
 /** Write and host-mutation floor enforced when `sandbox.mode === "read-only"`, even in full-access. */
 export const SANDBOX_READ_ONLY_PERMISSIONS: Ruleset = [
   { action: "edit", resource: "*", effect: "deny" },
   ...PLAN_MUTATION_PERMISSIONS,
 ]
+
+/** Permission tightening rules for a resolved OS sandbox, or undefined when unsandboxed. */
+export function sandboxPermissions(sandbox: ResolvedSandbox | undefined): Ruleset | undefined {
+  if (!sandbox || sandbox.mode === "off") return undefined
+  return sandbox.mode === "read-only" ? SANDBOX_READ_ONLY_PERMISSIONS : SANDBOX_WORKSPACE_WRITE_PERMISSIONS
+}
 
 /** Full read-only floor enforced when plan mode runs on a driver without native plan-mode enforcement. */
 export const PLAN_READ_ONLY_PERMISSIONS: Ruleset = [

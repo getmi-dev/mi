@@ -270,7 +270,7 @@ describe("Mi Host Plugin & Custom Tool System", () => {
       },
     ])
 
-    const { token } = await startSession()
+    const { token } = await startSession("full-access")
     const listed = await rpc(token, "tools/list")
     const sudoTools = (listed?.result?.tools ?? []).filter((t) => t.name === "sudo")
     expect(sudoTools).toHaveLength(1)

@@ -480,7 +480,6 @@ describe("Core MCP sudo tool & permissions", () => {
     const sub = sudoSubject(
       { command: "cat passwd", reason: "Check users", cwd: "/etc" },
       project,
-      { sandbox: { mode: "workspace-write", network: false, writable: [] } },
     )
     expect(sub.cwd).toBe("/etc")
     expect(sub.subject.action).toBe("sudo")
@@ -488,12 +487,12 @@ describe("Core MCP sudo tool & permissions", () => {
     expect(sub.subject.external).toContain("/etc/*")
     expect(sub.subject.reads).toEqual({ resources: ["/etc/passwd"], external: ["/etc/*"] })
     expect(sub.subject.save).toEqual([])
-    expect(sub.subject.askReason).toContain("outside the workspace-write sandbox")
-    expect(sub.subject.askReason).toContain("network access")
+    expect(sub.subject.askReason).toBe("Runs as root via native OS authentication")
     expect(sub.subject.metadata).toMatchObject({
       command: "cat passwd",
       reason: "Check users",
       cwd: "/etc",
+      warning: "Runs as root via native OS authentication",
       required: true,
     })
 
@@ -504,12 +503,36 @@ describe("Core MCP sudo tool & permissions", () => {
     expect(opaque.subject.save).toEqual([])
   })
 
-  test("sudo always requires Mi TUI one-shot confirmation even in full-access + workspace-write sandbox and rejects on decline", async () => {
-    writeFileSync(path.join(root, "config.json"), JSON.stringify({ sandbox: { mode: "workspace-write", network: false } }))
+  test("execSudo refuses execution whenever an active sandbox is provided", async () => {
+    const fakePkexec = path.join(root, "fake-pkexec-sandbox")
+    writeFileSync(fakePkexec, "#!/bin/sh\necho SHOULD_NOT_RUN\n", { mode: 0o700 })
+    chmodSync(fakePkexec, 0o700)
+
+    for (const mode of ["workspace-write", "read-only"] as const) {
+      await expect(
+        execSudo(
+          { command: "id" },
+          {
+            directory: project,
+            platform: "linux",
+            env: { PATH: process.env.PATH, WAYLAND_DISPLAY: "wayland-1" },
+            pkexecBin: fakePkexec,
+            shell: "/bin/sh",
+            sandbox: { mode, network: false, writable: [] },
+          },
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow(`\`sudo\` is disabled while the ${mode} sandbox is active`)
+    }
+  })
+
+  test("sudo always requires Mi TUI one-shot confirmation when unsandboxed (full-access or explicit sandbox: off) and rejects on decline", async () => {
+    // 1. full-access with default sandbox: "auto" (resolves to "off")
     const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
     await core.prompt(id, { id: "msg_1", text: "go", files: [], delivery: "steer" })
     const mi = fake.last.input.mcpServers?.find((s) => s.name === "mi")
     const mcpToken = mi?.type === "remote" ? mi.url.split("/").pop()! : ""
+    expect((await rpc(mcpToken, "tools/list"))?.result?.tools?.some((t) => t.name === "sudo")).toBe(true)
 
     const pending = rpc(mcpToken, "tools/call", {
       name: "sudo",
@@ -524,13 +547,100 @@ describe("Core MCP sudo tool & permissions", () => {
       reason: "Reload config",
       cwd: "/etc",
       required: true,
-      warning: expect.stringContaining("outside the workspace-write sandbox"),
+      warning: "Runs as root via native OS authentication",
     })
 
     core.session(id).reply(req.id, { decision: "reject", message: "Not now" })
     const res = await pending
     expect(res?.result?.isError).toBe(true)
     expect(res?.result?.content?.[0]?.text).toContain("Not now")
+
+    // 2. ask mode with explicit sandbox: "off" exposes sudo and confirms in TUI
+    writeFileSync(path.join(root, "config.json"), JSON.stringify({ sandbox: "off" }))
+    const askSession = core.create({ directory: project, harness: "fake", model: "m1", mode: "ask" })
+    await core.prompt(askSession.id, { id: "msg_2", text: "go", files: [], delivery: "steer" })
+    const askMi = fake.last.input.mcpServers?.find((s) => s.name === "mi")
+    const askToken = askMi?.type === "remote" ? askMi.url.split("/").pop()! : ""
+    expect((await rpc(askToken, "tools/list"))?.result?.tools?.some((t) => t.name === "sudo")).toBe(true)
+
+    const askPending = rpc(askToken, "tools/call", { name: "sudo", arguments: { command: "id" } })
+    await waitUntil(() => core.view(askSession.id).permissions.length === 1)
+    const askReq = core.view(askSession.id).permissions[0]!
+    expect(askReq.action).toBe("sudo")
+    expect(askReq.save).toBeUndefined()
+    core.session(askSession.id).reply(askReq.id, { decision: "reject", message: "Declined" })
+    const askRes = await askPending
+    expect(askRes?.result?.isError).toBe(true)
+    expect(askRes?.result?.content?.[0]?.text).toContain("Declined")
+  })
+
+  test("sudo is hidden and refused at runtime whenever workspace-write sandbox is active (explicit or via sandbox: auto in ask/accept-edits)", async () => {
+    const logged: Array<{ message: string; extra?: unknown }> = []
+    const sbFake = new FakeDriver("fake", "Fake")
+    const sbConfig = path.join(root, "sandbox-config.json")
+    const sbCore = new Core({
+      dataDir: path.join(root, "sandbox-data"),
+      configFile: sbConfig,
+      log: (message, extra) => logged.push({ message, extra }),
+      drivers: [sbFake],
+      flushMs: 0,
+      sudoAvailable: () => true,
+    })
+    sbCore.mcpEndpoint = "http://127.0.0.1:1/mcp"
+    const sbRpc = async (token: string, method: string, params?: Record<string, unknown>) => {
+      const res = await sbCore.serveMcp(
+        new Request(`http://127.0.0.1:1/mcp/${token}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        }),
+        token,
+      )
+      return res?.json() as Promise<{
+        result?: { tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean }
+      }>
+    }
+
+    try {
+      // 1. Explicit workspace-write sandbox in full-access mode
+      writeFileSync(sbConfig, JSON.stringify({ sandbox: { mode: "workspace-write", network: false } }))
+      const full = sbCore.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+      await sbCore.prompt(full.id, { id: "msg_ww", text: "go", files: [], delivery: "steer" })
+      const fullMi = sbFake.last.input.mcpServers?.find((s) => s.name === "mi")
+      const fullToken = fullMi?.type === "remote" ? fullMi.url.split("/").pop()! : ""
+
+      expect((await sbRpc(fullToken, "tools/list"))?.result?.tools?.some((t) => t.name === "sudo")).toBe(false)
+      const fullStale = await sbRpc(fullToken, "tools/call", {
+        name: "sudo",
+        arguments: { command: "systemctl restart nginx", reason: "Reload config" },
+      })
+      expect(fullStale?.result?.isError).toBe(true)
+      expect(fullStale?.result?.content?.[0]?.text).toContain("`sudo` is disabled while the workspace-write sandbox is active")
+      expect(sbCore.view(full.id).permissions).toHaveLength(0)
+      expect(logged.findLast((entry) => entry.message === "permission")?.extra).toMatchObject({
+        session: full.id,
+        action: "sudo",
+        resources: ["systemctl restart nginx"],
+        effect: "deny",
+        rule: 'sandbox "workspace-write"',
+      })
+
+      // 2. sandbox: "auto" in ask and accept-edits modes (resolves to workspace-write)
+      writeFileSync(sbConfig, JSON.stringify({ sandbox: "auto" }))
+      for (const mode of ["ask", "accept-edits"] as const) {
+        const session = sbCore.create({ directory: project, harness: "fake", model: "m1", mode })
+        await sbCore.prompt(session.id, { id: `msg_${mode}`, text: "go", files: [], delivery: "steer" })
+        const mi = sbFake.last.input.mcpServers?.find((s) => s.name === "mi")
+        const token = mi?.type === "remote" ? mi.url.split("/").pop()! : ""
+        expect((await sbRpc(token, "tools/list"))?.result?.tools?.some((t) => t.name === "sudo")).toBe(false)
+        const stale = await sbRpc(token, "tools/call", { name: "sudo", arguments: { command: "id" } })
+        expect(stale?.result?.isError).toBe(true)
+        expect(stale?.result?.content?.[0]?.text).toContain("`sudo` is disabled while the workspace-write sandbox is active")
+        expect(sbCore.view(session.id).permissions).toHaveLength(0)
+      }
+    } finally {
+      await sbCore.close()
+    }
   })
 
   test("sudo enforces shell, read, edit, and external_directory deny rules before prompting", async () => {
@@ -575,7 +685,7 @@ describe("Core MCP sudo tool & permissions", () => {
     expect((await rpc(mcpToken, "initialize", { protocolVersion: "2025-06-18" }))?.result?.instructions).toBeUndefined()
     const stale = await rpc(mcpToken, "tools/call", { name: "sudo", arguments: { command: "id" } })
     expect(stale?.result?.isError).toBe(true)
-    expect(stale?.result?.content?.[0]?.text).toContain('Blocked by Mi permission rule sudo "*"')
+    expect(stale?.result?.content?.[0]?.text).toContain("`sudo` is disabled while the read-only sandbox is active")
 
     // 2. blanket deny
     writeFileSync(path.join(root, "config.json"), JSON.stringify({ permissions: { sudo: "deny" } }))

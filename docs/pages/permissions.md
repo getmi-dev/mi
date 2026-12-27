@@ -102,8 +102,8 @@ Or use a shorthand string: `"sandbox": "auto" | "workspace-write" | "read-only" 
 | Value | Effect |
 |---|---|
 | `auto` *(default)* | `workspace-write` (no network) in `ask` and `accept-edits`; `off` in `full-access` (the default mode) |
-| `workspace-write` | Keep the OS sandbox on even in `full-access` mode — ideal for auto-approving in-workspace commands safely |
-| `read-only` | Read-only sandbox: enables read-only OS sandboxes on Codex, Muse, and Claude Code (`denyWrite`), enforces Mi's `edit`/mutation deny floor (even in `full-access`), and hides `worktree` and `sudo` |
+| `workspace-write` | Keep the OS sandbox on even in `full-access` mode — ideal for auto-approving in-workspace commands safely; also hides and blocks `sudo` |
+| `read-only` | Read-only sandbox: enables read-only OS sandboxes on Codex, Muse, and Claude Code (`denyWrite`), enforces Mi's `edit`/mutation deny floor (even in `full-access`), and hides and blocks `worktree` and `sudo` |
 | `off` | Disable the harness sandbox |
 
 - `network` (`boolean`): allow network access inside the sandbox (defaults to `false` when sandboxed).
@@ -111,11 +111,11 @@ Or use a shorthand string: `"sandbox": "auto" | "workspace-write" | "read-only" 
 
 ## Sudo
 
-When an agent needs root privileges (including outside a `workspace-write` sandbox), Mi provides a `sudo` tool gated by both Mi's TUI confirmation and the native OS authentication dialog:
+When an agent needs root privileges in an unsandboxed session (`sandbox` resolved to `off`), Mi provides a `sudo` tool gated by both Mi's TUI confirmation and the native OS authentication dialog:
 
 - Evaluates `sudo`, `shell`, `read`, `edit`, and `external_directory` `deny` rules first (for example `"sudo": { "rm *": "deny" }`, `"sudo": "deny"`, or `"shell": { "rm *": "deny" }`).
-- Always asks for one-shot confirmation in Mi's TUI (showing the exact command, reason, working directory, opaque-command warnings, and any active sandbox boundary) before triggering native OS auth (`pkexec` / Polkit on Linux, SecurityAgent / Touch ID on macOS) — never auto-allowed by `full-access` mode or TUI auto-accept, and never saved as a standing allow rule.
-- Automatically hidden (from both tool lists and MCP instructions) in `read-only` sandboxes, `plan` mode, subagents, when `"sudo": "deny"` is configured, and on platforms/sessions without a native OS dialog (Windows, SSH, headless Linux).
+- Always asks for one-shot confirmation in Mi's TUI (showing the exact command, reason, working directory, and any opaque-command warnings) before triggering native OS auth (`pkexec` / Polkit on Linux, SecurityAgent / Touch ID on macOS) — never auto-allowed by `full-access` mode or TUI auto-accept, and never saved as a standing allow rule.
+- Automatically hidden from MCP tool lists and blocked at runtime whenever any sandbox (`workspace-write` or `read-only`, including `"sandbox": "auto"` in `ask` / `accept-edits` modes) is active, as well as in `plan` mode, subagents, when `"sudo": "deny"` is configured, and on platforms/sessions without a native OS dialog (Windows, SSH, headless Linux).
 - Mi never receives, handles, or caches sudo passwords; cancelling either prompt aborts without running the command.
 
 ## What each effect does

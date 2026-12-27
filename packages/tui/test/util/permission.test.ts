@@ -40,7 +40,7 @@ test("preserves permission roots and self-contained metadata", () => {
         command: "systemctl restart nginx",
         reason: "Reload config",
         cwd: "/etc/nginx",
-        warning: "Runs as root outside the workspace-write sandbox (with network access)",
+        warning: "Runs as root via native OS authentication",
       },
     }),
   ).toEqual({
@@ -50,7 +50,7 @@ test("preserves permission roots and self-contained metadata", () => {
       "$ sudo systemctl restart nginx",
       "Reason: Reload config",
       "Directory: /etc/nginx",
-      "Warning: Runs as root outside the workspace-write sandbox (with network access)",
+      "Warning: Runs as root via native OS authentication",
     ],
   })
 })

@@ -18,6 +18,8 @@ import {
   policyFor,
   resolveSandbox,
   SANDBOX_READ_ONLY_PERMISSIONS,
+  SANDBOX_WORKSPACE_WRITE_PERMISSIONS,
+  sandboxPermissions,
   type Rule,
 } from "../src/permissions"
 import { subjectFor, type Subject } from "../src/subject"
@@ -439,5 +441,19 @@ describe("config", () => {
       ),
     ).toBe(true)
     expect(isBlanketDenied(policyFor({ mode: "full-access", sandbox: SANDBOX_READ_ONLY_PERMISSIONS }), "sudo")).toBe(true)
+    expect(isBlanketDenied(policyFor({ mode: "full-access", sandbox: SANDBOX_WORKSPACE_WRITE_PERMISSIONS }), "sudo")).toBe(true)
+  })
+
+  test("SANDBOX_WORKSPACE_WRITE_PERMISSIONS denies sudo without blocking workspace edits, shell, or worktrees", () => {
+    expect(sandboxPermissions(undefined)).toBeUndefined()
+    expect(sandboxPermissions({ mode: "off", network: true, writable: [] })).toBeUndefined()
+    expect(sandboxPermissions({ mode: "workspace-write", network: false, writable: [] })).toBe(SANDBOX_WORKSPACE_WRITE_PERMISSIONS)
+    expect(sandboxPermissions({ mode: "read-only", network: false, writable: [] })).toBe(SANDBOX_READ_ONLY_PERMISSIONS)
+
+    const policy = policyFor({ mode: "full-access", sandbox: SANDBOX_WORKSPACE_WRITE_PERMISSIONS })
+    expect(judge(policy, { action: "sudo", resources: ["id"], external: [], save: [], metadata: {} }).effect).toBe("deny")
+    expect(judge(policy, subjectFor("Edit", { file_path: "/p/a.ts" }, "/p")).effect).toBe("allow")
+    expect(judge(policy, subjectFor("bash", { command: "echo $(date)" }, "/p")).effect).toBe("allow")
+    expect(judge(policy, { action: "git.worktree", resources: ["mi/feat"], external: [], save: [], metadata: {} }).effect).toBe("allow")
   })
 })
