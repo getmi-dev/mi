@@ -278,16 +278,6 @@ export const settings: Setting[] = [
     keywords: ["mouse capture"],
   },
   {
-    title: "Editor context",
-    category: "Input",
-    path: ["prompt", "editor"],
-    description: "Whether your editor's selection is added to prompts",
-    default: true,
-    values: [false, true],
-    labels: ["off", "on"],
-    keywords: ["file context", "prompt context", "editor selection"],
-  },
-  {
     title: "Large pastes",
     category: "Input",
     path: ["prompt", "paste"],

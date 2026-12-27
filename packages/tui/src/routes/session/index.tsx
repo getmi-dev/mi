@@ -58,7 +58,6 @@ import { DialogExecute } from "./dialog-execute"
 import { RetryProvider } from "../../component/retry-provider"
 import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
 import { useClient } from "../../context/client"
-import { useEditorContext } from "../../context/editor"
 import { useDialog } from "../../ui/dialog"
 import { DialogAlert } from "../../ui/dialog-alert"
 import { contextUsage, formatContextUsage } from "../../util/session"
@@ -344,7 +343,6 @@ export function Session(props: {
         })
     })
   })
-  const editor = useEditorContext()
   const [rowsSynced, setRowsSynced] = createSignal(false)
   const rows = createSessionRows(
     () => route.sessionID,
@@ -417,7 +415,6 @@ export function Session(props: {
         sessionTabs.enabled() ? sessionTabs.close(sessionID) : navigate({ type: "home" })
         return
       }
-      editor.reconnect(info.location.directory)
       setSynced(true)
     })().catch((error) => {
       if (route.sessionID !== sessionID) return

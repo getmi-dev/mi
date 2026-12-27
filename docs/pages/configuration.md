@@ -97,7 +97,6 @@ Cursor shape and blink live in [`style.toml`](styling.md#cursor) under `[cursor]
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `prompt.editor` | `boolean` | `true` | Attach your editor's open file or selection (VS Code, Cursor, JetBrains, and Zed) |
 | `prompt.paste` | `compact` \| `full` | `compact` | Long pastes (3+ lines or 150+ chars) collapse to a placeholder |
 | `prompt.imagePreview` | `boolean` | `true` | Attachment previews above the prompt |
 

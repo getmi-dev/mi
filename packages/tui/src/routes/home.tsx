@@ -1,11 +1,10 @@
 import { Prompt, type PromptRef } from "../component/prompt"
-import { createEffect, createMemo, createSignal, For, onMount, Show, untrack } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Logo } from "../component/logo"
 import { useArgs } from "../context/args"
 import { useRouteData } from "../context/route"
 import { usePromptRef } from "../context/prompt"
 import { useLocal } from "../context/local"
-import { useEditorContext } from "../context/editor"
 import { useData } from "../context/data"
 import { useLocation } from "../context/location"
 import { FormPrompt } from "./session/form"
@@ -21,7 +20,6 @@ export function Home() {
   const [startup, setStartup] = createSignal<string>()
   const args = useArgs()
   const local = useLocal()
-  const editor = useEditorContext()
   const data = useData()
   const location = useLocation()
   const dimensions = useTerminalDimensions()
@@ -40,10 +38,6 @@ export function Home() {
   createEffect(() => {
     const target = { ...currentLocation() }
     untrack(() => location.set(target))
-  })
-
-  onMount(() => {
-    editor.clearSelection()
   })
 
   const bind = (r: PromptRef | undefined) => {
