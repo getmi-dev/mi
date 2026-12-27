@@ -115,7 +115,6 @@ Both Mi's `subagent` sessions and mirrored harness-native subagents appear in th
 
 - Click a subagent in the transcript or in the sidebar's **Subagents** panel to open its live transcript.
 - Press <kbd>↓</kbd> with an empty prompt to open the inline [subagent picker](interface.md#subagent-composer-picker) (<kbd>enter</kbd> open, <kbd>ctrl+d</kbd> interrupt, <kbd>ctrl+a</kbd> toggle inactive; <kbd>↑</kbd> inside a subagent returns to its parent).
-- Enable `attention.sound` or `attention.notifications` for `subagent_done` alerts.
 
 ## Disabling subagents
 

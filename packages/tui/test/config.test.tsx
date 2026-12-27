@@ -2,45 +2,41 @@
 import { testRender } from "@opentui/solid"
 import { expect, test } from "bun:test"
 import { Schema } from "effect"
-import { AttentionSoundName, ConfigProvider, Info, resolve, useConfig } from "../src/config"
+import { ConfigProvider, Info, resolve, useConfig } from "../src/config"
 
 const decodeInfo = Schema.decodeUnknownSync(Info)
-
-test("defines attention sound names", () => {
-  expect(AttentionSoundName.literals).toEqual(["default", "question", "permission", "error", "done", "subagent_done"])
-})
 
 test("validates config constraints", () => {
   expect(
     decodeInfo({
       leader: { timeout: 250 },
-      attention: { volume: 1, sounds: { done: "done.wav" } },
       scroll: { speed: 0.001 },
       diffs: { view: "unified" },
       session: { toolOutput: "expanded" },
     }),
   ).toMatchObject({
     leader: { timeout: 250 },
-    attention: { volume: 1 },
     diffs: { view: "unified" },
     session: { toolOutput: "expanded" },
   })
   expect(() => decodeInfo({ leader: { timeout: 0 } })).toThrow()
-  expect(() => decodeInfo({ attention: { volume: 1.1 } })).toThrow()
   expect(() => decodeInfo({ scroll: { speed: 0 } })).toThrow()
   expect(() => decodeInfo({ session: { toolOutput: "always" } })).toThrow()
-  expect(decodeInfo({ attention: { sounds: { unknown: "sound.wav" } } })).toEqual({ attention: { sounds: {} } })
+})
+
+test("ignores legacy attention config keys without breaking loading", () => {
+  const legacy = {
+    mode: "ask",
+    attention: { notifications: true, sound: true, volume: 0.5, sounds: { done: "done.wav" } },
+  }
+  expect(decodeInfo(legacy)).toEqual({ mode: "ask" })
+  const resolved = resolve(legacy as Info, { terminalSuspend: true })
+  expect(resolved.mode).toBe("ask")
 })
 
 test("resolves host-neutral defaults", () => {
   const config = resolve({}, { terminalSuspend: true })
 
-  expect(config.attention).toEqual({
-    notifications: false,
-    sound: false,
-    volume: 0.4,
-    sounds: {},
-  })
   expect(config.leader.timeout).toBe(2000)
   expect(config.mouse).toBe(true)
   expect(config.keybinds.has("terminal.suspend")).toBe(true)
@@ -52,12 +48,6 @@ test("resolves overrides without mutating input", () => {
     mode: "ask",
     mouse: false,
     leader: { timeout: 750 },
-    attention: {
-      notifications: true,
-      sound: true,
-      volume: 0.8,
-      sounds: { question: "/sounds/question.wav" },
-    },
     keybinds: { "session.list": "ctrl+l" },
     session: { toolOutput: "expanded" },
   }
@@ -67,7 +57,6 @@ test("resolves overrides without mutating input", () => {
     mode: "ask",
     mouse: false,
     leader: { timeout: 750 },
-    attention: input.attention,
     session: { toolOutput: "expanded" },
   })
   expect(config.keybinds.get("session.list")).toHaveLength(1)

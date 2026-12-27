@@ -22,14 +22,14 @@ test("validates inline diff presentation settings", () => {
 test("validates unified plugins map, subagents boolean/map, mcp env, instructions, and skills settings", () => {
   expect(
     decodeInfo({
-      plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
+      plugins: { "mi.sidebar.footer": false, db: { defaultProfile: "local" }, "./local": true },
       subagents: { worker: false },
       mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
       instructions: { source: "~/.agents/AGENTS.md", claude: true },
       skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { copilot: false } },
     }),
   ).toEqual({
-    plugins: { "mi.notifications": false, db: { defaultProfile: "local" }, "./local": true },
+    plugins: { "mi.sidebar.footer": false, db: { defaultProfile: "local" }, "./local": true },
     subagents: { worker: false },
     mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
     instructions: { source: "~/.agents/AGENTS.md", claude: true },
@@ -148,6 +148,7 @@ test("shows session inspector placement options in settings and omits tabs setti
   })
   expect(settings.find((setting) => setting.path.join(".") === "layout.sidebar")).toBeUndefined()
   expect(settings.filter((setting) => setting.category === "Tabs")).toEqual([])
+  expect(settings.filter((setting) => setting.category === "Alerts")).toEqual([])
 })
 
 test("shows the new session location default in settings", () => {

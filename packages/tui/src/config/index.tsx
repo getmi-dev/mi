@@ -16,17 +16,6 @@ export interface Interface {
   readonly update: (update: (draft: any) => void) => Promise<Info>
 }
 
-export const AttentionSoundName = Schema.Literals([
-  "default",
-  "question",
-  "permission",
-  "error",
-  "done",
-  "subagent_done",
-])
-export type AttentionSoundName = Schema.Schema.Type<typeof AttentionSoundName>
-export type AttentionSoundPaths = Partial<Record<AttentionSoundName, string>>
-
 export const Plugin = Schema.Union([
   Schema.Boolean,
   Schema.Record(Schema.String, Schema.Any),
@@ -99,18 +88,6 @@ export const Info = Schema.Struct({
       }),
     }),
   ).annotate({ description: "Scrolling behavior" }),
-  attention: Schema.optional(
-    Schema.Struct({
-      notifications: Schema.optional(Schema.Boolean).annotate({ description: "Show system notifications" }),
-      sound: Schema.optional(Schema.Boolean).annotate({ description: "Play attention sounds" }),
-      volume: Schema.optional(
-        Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0), Schema.isLessThanOrEqualTo(1)),
-      ).annotate({ description: "Attention sound volume from 0 to 1" }),
-      sounds: Schema.optional(Schema.Record(AttentionSoundName, Schema.optionalKey(Schema.String))).annotate({
-        description: "Sound file overrides by attention event",
-      }),
-    }),
-  ).annotate({ description: "System notification and sound settings" }),
   diffs: Schema.optional(
     Schema.Struct({
       wrap: Schema.optional(Schema.Literals(["word", "none"])).annotate({
@@ -308,13 +285,7 @@ export const Info = Schema.Struct({
 })
 export type Info = Schema.Schema.Type<typeof Info>
 
-export type Resolved = Omit<Info, "attention" | "keybinds" | "leader" | "mouse" | "sidebar" | "session"> & {
-  attention: {
-    notifications: boolean
-    sound: boolean
-    volume: number
-    sounds: AttentionSoundPaths
-  }
+export type Resolved = Omit<Info, "keybinds" | "leader" | "mouse" | "sidebar" | "session"> & {
   keybinds: TuiKeybind.BindingLookupView
   leader: { timeout: number }
   mouse: boolean
@@ -366,12 +337,6 @@ export function resolve(
 
   return {
     ...input,
-    attention: {
-      notifications: input.attention?.notifications ?? false,
-      sound: input.attention?.sound ?? false,
-      volume: input.attention?.volume ?? 0.4,
-      sounds: input.attention?.sounds ?? {},
-    },
     keybinds: createBindingLookup(TuiKeybind.toBindingConfig(TuiKeybind.parse(keybinds)), {
       bindingDefaults: TuiKeybind.bindingDefaults(),
     }),

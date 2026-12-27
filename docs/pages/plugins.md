@@ -77,7 +77,7 @@ Configure any plugin under [`plugins`](configuration.md#plugins) in `~/.config/m
 ```json
 {
   "plugins": {
-    "mi.notifications": false,
+    "mi.sidebar.footer": false,
     "deploy": { "endpoint": "https://deploy.example" }
   }
 }

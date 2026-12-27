@@ -7,7 +7,7 @@ description: Optional session inspector (left, right, top, or bottom), subagent 
 
 # Interface & inspector
 
-Mi wraps every harness in one workspace designed to live inside terminal multiplexers (Herdr, cmux, tmux, Rex, Zellij) or standalone terminals: an optional session inspector you can dock on any edge, `/sessions` for switching, transcript navigation and export tools, a power-user composer, and proactive alerts.
+Mi wraps every harness in one workspace designed to live inside terminal multiplexers (Herdr, cmux, tmux, Rex, Zellij) or standalone terminals: an optional session inspector you can dock on any edge, `/sessions` for switching, transcript navigation and export tools, a power-user composer, and OSC 7501 status reporting.
 
 ## Session inspector
 
@@ -54,4 +54,4 @@ Press <kbd>↓</kbd> with an empty prompt to open an inline subagent picker abov
 ## Usage limits & alerts
 
 - **Plan limits (`/usage`):** Inspect quota windows and per-model breakdowns; Mi refreshes limits after each turn and warns when approaching a cap.
-- **Attention alerts:** Enable sounds and unfocused desktop notifications per event under [`attention`](configuration.md#attention) in `config.json` (or `/settings`).
+- **Terminal status & alerts (OSC 7501):** Mi reports working, idle, and blocked (permission or question) state via OSC 7501 so terminals and session multiplexers (Herdr, Rex, etc.) can handle notifications, badges, and alert sounds natively.

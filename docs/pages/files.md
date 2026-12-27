@@ -54,7 +54,7 @@ Mi uses XDG directories, each with a `mi/` subfolder:
 | `MI_MODE` | Default permission mode (`ask`, `accept-edits`, `full-access`) |
 | `MI_HOME` | Put config, data, state, and cache under one directory |
 | `MI_DEBUG` | Print stack traces on fatal errors |
-| `MI_REMOTE` | `1`/`0` forces or disables remote-terminal mode (clipboard, audio, openers, rendering) |
+| `MI_REMOTE` | `1`/`0` forces or disables remote-terminal mode (clipboard, openers, rendering) |
 | `VISUAL`, `EDITOR`, `SHELL` | External editor (`/editor`) and shell (`!`) |
 | `XDG_*_HOME`, `XDG_RUNTIME_DIR` | XDG base directories |
 

@@ -11,7 +11,7 @@ Mi has two config files in `~/.config/mi/`:
 
 | File | Holds |
 |---|---|
-| `config.json` | Behavior, workspace & accessibility: mode, sandbox, permissions, presets, MCP servers, keybinds, transcript detail, inspector, diffs, animations, and alerts (this page) |
+| `config.json` | Behavior, workspace & accessibility: mode, sandbox, permissions, presets, MCP servers, keybinds, transcript detail, inspector, diffs, and animations (this page) |
 | `style.toml` | Looks & layout chrome: preset, theme, colors, borders, splash, spacing, icons, cursor, sidebar visibility, prompt status bar, and message chrome ([Styling](styling.md)) |
 
 `config.json` uses plain JSON with `camelCase` keys. Saved edits apply immediately; invalid JSON keeps the last valid config. `/settings` edits most options interactively.
@@ -30,7 +30,6 @@ Project-level permission rules go in `<project>/.mi/permissions.json` (shared) a
     "github": { "type": "local", "command": ["github-mcp-server", "stdio"] }
   },
   "keybinds": { "leader": "ctrl+x" },
-  "attention": { "sound": true, "notifications": true, "volume": 0.3 },
   "diffs": { "view": "split", "wrap": "word" },
   "sidebar": { "inspector": "auto" },
   "session": { "thinking": "show", "scrollbar": true },
@@ -140,29 +139,6 @@ See [Git & worktrees](git-worktrees.md#worktrees) for `/worktrees` and cleanup s
 | `worktrees.cleanup` | `merged` \| `never` \| days | `merged` | Auto-remove Mi worktrees once merged into the default branch, never, or after N inactive days |
 | `worktrees.keepDirty` | `boolean` | `true` | Never auto-remove worktrees with uncommitted or unpushed changes |
 
-## Attention
-
-Sounds and unfocused terminal notifications when a turn ends or needs input (both off by default).
-
-| Key | Type | Default | Effect |
-|---|---|---|---|
-| `attention.sound` | `boolean` | `false` | Play sounds |
-| `attention.notifications` | `boolean` | `false` | Desktop notifications when unfocused |
-| `attention.volume` | `0`–`1` | `0.4` | Sound volume |
-| `attention.sounds` | `object` | | Custom sound file per event (`done`, `subagent_done`, `question`, `permission`, `error`, `default`) |
-
-```json
-{
-  "attention": {
-    "sound": true,
-    "sounds": {
-      "done": "~/sounds/ding.wav",
-      "permission": "~/sounds/knock.wav"
-    }
-  }
-}
-```
-
 ## Plugins
 
 | Key | Type | Effect |
@@ -172,4 +148,4 @@ Sounds and unfocused terminal notifications when a turn ends or needs input (bot
 Built-in plugin IDs (set any to `false` to disable):
 
 - **Sidebar inspector:** `mi.sidebar.todo`, `mi.sidebar.subagents`, `mi.sidebar.files`, `mi.sidebar.context`, `mi.sidebar.limit`, `mi.sidebar.footer`
-- **Footers & system:** `mi.home.footer`, `mi.prompt.footer`, `mi.notifications`
+- **Footers:** `mi.home.footer`, `mi.prompt.footer`
