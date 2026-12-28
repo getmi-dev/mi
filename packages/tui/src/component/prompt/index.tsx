@@ -1121,12 +1121,12 @@ export function Prompt(props: PromptProps) {
       return false
     }
     if (exitWord) {
-      clearPrompt()
+      resetComposer()
       void exit()
       return true
     }
     if (slash) {
-      clearPrompt()
+      resetComposer()
       await slash.command.run(slash.input)
       return true
     }
@@ -1138,7 +1138,7 @@ export function Prompt(props: PromptProps) {
         toast.show({ message: "This prompt cannot be queued", variant: "warning" })
         return false
       }
-      clearPrompt()
+      resetComposer()
       await slashEntry.command.run()
       return true
     }

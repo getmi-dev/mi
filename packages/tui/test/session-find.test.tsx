@@ -446,13 +446,14 @@ test("findParts indexes user-run inline shell commands and ANSI-stripped output"
   const shellMessage = {
     id: "msg_shell_1",
     type: "shell" as const,
+    shellID: "sh_1",
     command: "echo HELLO_FROM_MI_SHELL",
-    status: "completed" as const,
-    output: { output: "\x1b[32mHELLO_FROM_MI_SHELL\x1b[0m\n", truncated: false },
+    status: "exited" as const,
+    output: { output: "\x1b[32mHELLO_FROM_MI_SHELL\x1b[0m\n", cursor: 0, size: 20, truncated: false },
     exit: 0,
     time: { created: 1 },
   }
-  const parts = findParts([{ type: "message", messageID: shellMessage.id, key: shellMessage.id }], () => shellMessage)
+  const parts = findParts([{ type: "message", messageID: shellMessage.id }], () => shellMessage)
   expect(parts).toEqual([
     { messageID: "msg_shell_1", partID: "shell:command", text: "$ echo HELLO_FROM_MI_SHELL" },
     { messageID: "msg_shell_1", partID: "shell:output", text: "HELLO_FROM_MI_SHELL" },

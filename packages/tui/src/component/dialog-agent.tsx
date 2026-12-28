@@ -31,7 +31,7 @@ export function DialogAgent() {
     <DialogSelect
       title="Agents"
       searchInTitle
-      titlePlaceholder="Search agents (enter starts new session; @name delegates)"
+      titlePlaceholder="Search agents (@name delegates)"
       options={options()}
       onSelect={(option) => {
         const picked = presets().find((item) => item.id === option.value)
