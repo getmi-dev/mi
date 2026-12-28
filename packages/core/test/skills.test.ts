@@ -263,4 +263,30 @@ describe("safety, adopt, unlink, and formatting", () => {
     expect(formatted).toContain("claude-only")
     expect(formatted).toContain("Harnesses:")
   })
+
+  test("parses YAML block-scalar skill descriptions and formats status without trailing spaces or nested parens", () => {
+    const { home, base } = setupSandbox(["claude", "codex"])
+    const foldedDir = path.join(home, ".agents", "skills", "folded-skill")
+    mkdirSync(foldedDir, { recursive: true })
+    writeFileSync(
+      path.join(foldedDir, "SKILL.md"),
+      "---\nname: folded-skill\ndescription: >\n  First line of folded\n  description text.\n---\nBody\n",
+    )
+    const literalDir = path.join(home, ".agents", "skills", "literal-skill")
+    mkdirSync(literalDir, { recursive: true })
+    writeFileSync(
+      path.join(literalDir, "SKILL.md"),
+      "---\nname: literal-skill\ndescription: |\n  Line one\n  Line two\n---\nBody\n",
+    )
+    createSkill(path.join(home, ".codex", "skills"), "folded-skill")
+
+    const report = inspectSkills(base)
+    expect(report.skills.find((s) => s.name === "folded-skill")?.description).toBe("First line of folded description text.")
+    expect(report.skills.find((s) => s.name === "literal-skill")?.description).toBe("Line one\nLine two")
+
+    const formatted = formatSkillsStatus(report, home)
+    expect(formatted).not.toMatch(/enabled +$/m)
+    expect(formatted).not.toContain("(Reads ~/.agents/skills natively (")
+    expect(formatted).toContain("Reads ~/.agents/skills natively · 1 redundant local copy in ~/.codex/skills")
+  })
 })

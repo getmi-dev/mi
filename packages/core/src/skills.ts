@@ -572,15 +572,15 @@ export function inspectSkills(options: SkillsOptions): SkillsStatusReport {
       const dupCount = localSkills.filter((item) => item.duplicate).length
       detail =
         dupCount > 0
-          ? `Reads ${shortenHome(sourceDir, home)} natively (${dupCount} redundant local cop${dupCount === 1 ? "y" : "ies"} in ${shortenHome(targetDir, home)})`
+          ? `Reads ${shortenHome(sourceDir, home)} natively · ${dupCount} redundant local cop${dupCount === 1 ? "y" : "ies"} in ${shortenHome(targetDir, home)}`
           : `Reads ${shortenHome(sourceDir, home)} natively`
     } else if (mode === "via-claude") {
       harnessState = "via-claude"
       const dupCount = localSkills.filter((item) => item.duplicate).length
       detail =
         dupCount > 0
-          ? `Reads ~/.claude/skills (${dupCount} redundant local cop${dupCount === 1 ? "y" : "ies"} in ${shortenHome(targetDir, home)})`
-          : "Reads ~/.claude/skills (no duplicate links needed)"
+          ? `Reads ~/.claude/skills · ${dupCount} redundant local cop${dupCount === 1 ? "y" : "ies"} in ${shortenHome(targetDir, home)}`
+          : "Reads ~/.claude/skills · no duplicate links needed"
     } else if (brokenCount > 0) {
       harnessState = "broken-symlink"
       detail = `${brokenCount} broken symlink${brokenCount === 1 ? "" : "s"}`
@@ -1052,9 +1052,8 @@ export function formatSkillsStatus(report: SkillsStatusReport, home = os.homedir
     out.push("Skills:")
     for (const skill of report.skills) {
       const flag = skill.enabled ? "[on ]" : "[off]"
-      const state = skill.state.padEnd(10)
-      const detail = skill.detail ? `  (${skill.detail})` : ""
-      out.push(`  ${flag}  ${skill.name.padEnd(nameWidth)}  ${state}${detail}`)
+      const state = skill.detail ? `${skill.state.padEnd(10)}  (${skill.detail})` : skill.state
+      out.push(`  ${flag}  ${skill.name.padEnd(nameWidth)}  ${state}`)
     }
     out.push("")
   }
@@ -1124,16 +1123,50 @@ function scanSkillEntries(dir: string): Array<{ readonly name: string; readonly 
   return out.toSorted((a, b) => a.name.localeCompare(b.name))
 }
 
+function readYamlField(frontmatter: string, key: string): string | undefined {
+  const lines = frontmatter.split(/\r?\n/)
+  const pattern = new RegExp(`^\\s*${key}:\\s*(.*)$`)
+  for (let i = 0; i < lines.length; i++) {
+    const match = pattern.exec(lines[i]!)
+    if (!match) continue
+    const raw = match[1]!.trim()
+    // Multiline YAML block scalar (`>`, `>-`, `>+`, `|`, `|-`, `|+`)
+    if (/^[>|][+-]?\d*$/.test(raw)) {
+      const folded = raw.startsWith(">")
+      const block: string[] = []
+      let baseIndent: number | undefined
+      for (let j = i + 1; j < lines.length; j++) {
+        const line = lines[j]!
+        if (line.trim() === "") {
+          if (baseIndent !== undefined) block.push("")
+          continue
+        }
+        const indent = /^(\s*)/.exec(line)![1]!.length
+        if (indent === 0) break
+        if (baseIndent === undefined) baseIndent = indent
+        if (indent < baseIndent) break
+        block.push(line.slice(baseIndent).trimEnd())
+      }
+      while (block.length > 0 && block[block.length - 1] === "") block.pop()
+      const joined = folded ? block.map((line) => line.trim()).filter(Boolean).join(" ") : block.join("\n")
+      return joined.trim() || undefined
+    }
+    const unquoted = raw.replace(/^["']|["']$/g, "").trim()
+    return unquoted || undefined
+  }
+  return undefined
+}
+
 function readSkillMeta(skillFile: string): { readonly name?: string; readonly description?: string } {
   try {
     const head = readFileSync(skillFile, "utf8").slice(0, 4096)
     const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(head)
     if (!frontmatter?.[1]) return {}
-    const nameMatch = /^\s*name:\s*["']?([^"'\r\n]+?)["']?\s*$/m.exec(frontmatter[1])
-    const descMatch = /^\s*description:\s*["']?([^"'\r\n]+?)["']?\s*$/m.exec(frontmatter[1])
+    const name = readYamlField(frontmatter[1], "name")
+    const description = readYamlField(frontmatter[1], "description")
     return {
-      ...(nameMatch?.[1]?.trim() ? { name: nameMatch[1].trim() } : {}),
-      ...(descMatch?.[1]?.trim() ? { description: descMatch[1].trim() } : {}),
+      ...(name ? { name } : {}),
+      ...(description ? { description } : {}),
     }
   } catch {
     return {}
