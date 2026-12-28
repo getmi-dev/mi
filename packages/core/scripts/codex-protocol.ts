@@ -28,7 +28,7 @@ function imports(file: string, base: string) {
 const roots = readdirSync(drivers)
   .filter((name) => name.startsWith("codex") && name.endsWith(".ts"))
   .flatMap((name) => imports(path.join(drivers, name), target))
-  .filter((file) => !file.startsWith(".."))
+  .filter((file) => !file.startsWith("..") && file !== "VERSION.ts")
 const keep = new Set<string>()
 const queue = [...roots]
 while (queue.length) {
