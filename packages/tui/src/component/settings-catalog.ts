@@ -297,16 +297,15 @@ export const settings: Setting[] = [
 
   // ── Session ─────────────────────────────────────────────────────────────────────────────────
   {
-    title: "Session status bar",
+    title: "Status bar",
     section: "session",
     category: "Session",
     path: ["sidebar", "inspector"],
     storage: "config",
     kind: "select",
-    description:
-      "Where to show the one-line session status bar (context, limits, todos, subagents, files); auto hides inside Herdr/Rex/cmux",
-    default: "auto",
-    values: ["auto", "off", "top", "bottom"],
+    description: "Where to place the one-line status bar (workspace, context, limits, todos, subagents, files, hints)",
+    default: "bottom",
+    values: ["bottom", "top"],
     keywords: ["context", "status", "statusline", "inspector", "sidebar", "bar", "stats", "placement", "position"],
   },
   {

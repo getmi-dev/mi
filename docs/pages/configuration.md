@@ -12,7 +12,7 @@ Mi has two config files in `~/.config/mi/`:
 | File | Holds |
 |---|---|
 | `config.json` | Behavior, workspace & accessibility: mode, sandbox, permissions, presets, MCP servers, keybinds, transcript detail, status bar, diffs, and animations (this page) |
-| `style.toml` | Looks & layout chrome: preset, theme, colors, borders, splash, spacing, icons, cursor, status bar visibility, prompt status bar, and message chrome ([Styling](styling.md)) |
+| `style.toml` | Looks & layout chrome: preset, theme, colors, borders, splash, spacing, icons, cursor, status bar items, and message chrome ([Styling](styling.md)) |
 
 `config.json` uses plain JSON with `camelCase` keys. Saved edits apply immediately; invalid JSON keeps the last valid config. `/settings` edits most options interactively.
 
@@ -31,7 +31,7 @@ Project-level permission rules go in `<project>/.mi/permissions.json` (shared) a
   },
   "keybinds": { "leader": "ctrl+x" },
   "diffs": { "view": "split", "wrap": "word" },
-  "sidebar": { "inspector": "auto" },
+  "sidebar": { "inspector": "bottom" },
   "session": { "thinking": "show", "scrollbar": true },
   "scroll": { "speed": 2 }
 }
@@ -103,11 +103,11 @@ Prompt shortcut hints (`"hints"`), model, and usage items live in [`style.toml`]
 
 ## Session status bar & view
 
-See [Interface & status bar](interface.md) for how the status bar placement and transcript controls work together. Default visibility for `auto` mode (`[layout] sidebar`) lives in [`style.toml`](styling.md#layout).
+See [Interface & status bar](interface.md) for how the unified status bar placement and transcript controls work together. Which items appear in the status bar (`[prompt] status`) lives in [`style.toml`](styling.md#prompt).
 
 | Key | Type | Default | Effect |
 |---|---|---|---|
-| `sidebar.inspector` | `auto` \| `off` \| `top` \| `bottom` | `auto` | One-line session status bar (workspace, context, subagents, modified files, todos, cost, limits): `auto` shows at the top edge outside Herdr/Rex/cmux and hides inside them; `top`/`bottom` pin it to that edge |
+| `sidebar.inspector` | `bottom` \| `top` | `bottom` | One-line status bar (workspace, context, subagents, modified files, todos, cost, limits, shortcuts) pinned to the bottom or top edge |
 | `session.thinking` | `show` \| `hide` | `hide` | Show model reasoning |
 | `session.verbosity` | `low` \| `medium` \| `high` | `low` | Transcript tool detail level |
 | `session.toolOutput` | `collapsed` \| `expanded` | `collapsed` | Start shell and tool output collapsed or expanded |

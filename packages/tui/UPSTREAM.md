@@ -25,8 +25,8 @@ in-process HTTP/SSE `packages/bridge` facade have been removed. Only `@opencode/
   `opencode.update`, the `updater` input, the home update banner), the v1 migration overlay.
 - MCP management: `dialog-mcp.tsx`, `feature-plugins/sidebar/mcp.tsx`, `context/client-mcp.tsx` and its experiment,
   the `mcp.list` command, the MCP failure toasts.
-- Plugin runtime, slots, `PanelHost`, and `@opencode/plugin`: removed entirely. The surviving built-in UI pieces (`HomeFooter`, `PromptFooter`) are plain SolidJS components wired directly.
-- Vertical sidebar (`routes/session/sidebar.tsx` and `Sidebar*`): replaced by the optional one-line horizontal session status bar (`component/horizontal-session-status.tsx`).
+- Plugin runtime, slots, `PanelHost`, and `@opencode/plugin`: removed entirely.
+- Vertical sidebar (`routes/session/sidebar.tsx` and `Sidebar*`), `HomeFooter`, and `PromptFooter`: merged into one unified edge status bar (`component/horizontal-session-status.tsx`, placed at `bottom` by default or `top`).
 - Features Mi's core host has no counterpart for:
   - `/btw` (`feature-plugins/prompt/btw.tsx`), the goal pill and dialog (`feature-plugins/prompt/goal.tsx`,
     `/api/rpc/opencode.goal`), and upstream's stats plugin (`feature-plugins/system/stats.tsx`, `stats-data.ts`).
@@ -120,7 +120,7 @@ the `opencode` theme names.
   - `component/dialog-theme-list.tsx` (previews don't persist), `component/logo.tsx` (rewritten: icon, block wordmark, art
     file, gradients), `routes/home.tsx` (show, tagline, align), `component/prompt/index.tsx`
     (border, padding, focus color, placeholder, footer items, status), `component/prompt/metadata.tsx` (ordered
-    items and separator), `component/prompt/footer.tsx` (usage and hints items), `ui/dialog.tsx` (frame,
+    items and separator), `ui/dialog.tsx` (frame,
     padding), `ui/toast.tsx` (frame), `component/horizontal-session-status.tsx` and `component/session-frame.tsx` (status bar, frame),
     `routes/session/index.tsx` (transcript padding, message spacing, user message style, tool block and diff
     borders, tool icons and color, tool output default, reasoning default, assistant label, timestamps),

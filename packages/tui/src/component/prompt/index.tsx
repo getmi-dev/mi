@@ -9,7 +9,7 @@ import {
   stripAnsiSequences,
   type KeyEvent,
 } from "@opentui/core"
-import { createEffect, createMemo, onMount, createSignal, onCleanup, on, Show, Switch, Match } from "solid-js"
+import { createEffect, createMemo, onMount, createSignal, onCleanup, on, Show } from "solid-js"
 import { useLocal } from "../../context/local"
 import { useTheme, useThemes } from "../../context/theme"
 import { tint } from "../../theme/color"
@@ -78,15 +78,11 @@ import { Keymap, type KeymapCommand } from "../../context/keymap"
 import { findSlash } from "../../util/slash-commands"
 import { styledCommands, useSlashCatalog, useSlashConflicts } from "./slash"
 import { useInteractivity } from "../../context/interactivity"
-import { abbreviateHome } from "../../runtime"
-import { ConnectedPromptFooter } from "./footer"
 import {
   deduplicatePromptImages,
   preserveMentionlessPromptAttachments,
   promptAttachmentLabel,
 } from "../../prompt/attachment"
-import { useWorkingDirectoryActions } from "../../ui/working-directory-actions"
-import { truncateFilePath } from "../../ui/file-path"
 import { PromptMetadataRow } from "./metadata"
 import { useCursorStyle, useStyle } from "../../style/context"
 import { borderProps, isBox } from "../../style/border"
@@ -1583,11 +1579,6 @@ export function Prompt(props: PromptProps) {
     if (agentLabel()) revealedPromptMetadata.add(local)
   })
   const borderHighlight = createMemo(() => tint(theme.border.base, highlight(), agentMetaAlpha()))
-  const footerInput = () => ({
-    sessionID: props.sessionID,
-    mode: store.mode,
-    showDetails: store.interrupt === 0 || dimensions().width >= 80,
-  })
 
   const placeholderText = createMemo(() => {
     if (!props.showPlaceholder) return undefined
@@ -1598,30 +1589,6 @@ export function Prompt(props: PromptProps) {
     if (!value) return undefined
     const width = dimensions().width < 44 ? dimensions().width - 5 : Math.min(75, dimensions().width - 4) - 5
     return Locale.takeWidth(value, Math.max(1, width)).trimEnd()
-  })
-  const footerLocation = createMemo(() => {
-    if (!props.sessionID) {
-      // No session yet: show where the next session will be created.
-      return currentLocation.ref ?? data.location.default()
-    }
-    if (status() !== "idle") return
-    return data.session.get(props.sessionID)?.location
-  })
-  const locationLabel = createMemo(() => {
-    const location = footerLocation()
-    if (!location) return
-    const directory = abbreviateHome(location.directory, paths.home)
-    const branch = data.location.vcs.info(location)?.branch.current
-    return branch ? `${directory}:${branch}` : directory
-  })
-  const [locationWidth, setLocationWidth] = createSignal(dimensions().width)
-  const locationLabelDisplay = createMemo(() => {
-    const label = locationLabel()
-    if (!label) return
-    return truncateFilePath(label, Math.max(1, locationWidth()))
-  })
-  const locationActions = useWorkingDirectoryActions({
-    directory: () => footerLocation()?.directory,
   })
 
   const spinnerDef = createMemo(() => {
@@ -1876,18 +1843,10 @@ export function Prompt(props: PromptProps) {
             }
           />
         </box>
-        <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
-          <box
-            flexGrow={1}
-            flexShrink={1}
-            minWidth={0}
-            onSizeChange={function (this: BoxRenderable) {
-              const width = this.width
-              queueMicrotask(() => setLocationWidth(width))
-            }}
-          >
-            <Switch>
-              <Match when={status() === "running"}>
+        <Show when={status() === "running" || store.mode === "shell"}>
+          <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
+            <box flexGrow={1} flexShrink={1} minWidth={0}>
+              <Show when={status() === "running"}>
                 <box flexDirection="row" gap={1} flexGrow={1} justifyContent="flex-start">
                   <box marginLeft={1}>
                     <Show when={config.animations ?? true} fallback={<text fg={theme.text.muted}>[⋯]</text>}>
@@ -1903,35 +1862,18 @@ export function Prompt(props: PromptProps) {
                     flash={theme.decrease(theme.text.feedback.warning.base, 2)}
                   />
                 </box>
-              </Match>
-              <Match when={true}>
-                <Show when={style.prompt.status.includes("location") && locationLabelDisplay()} fallback={<text />}>
-                  {(location) => (
-                    <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0}>
-                      <text
-                        id="prompt.footer.location"
-                        fg={locationActions.hovered() ? theme.text.base : theme.text.muted}
-                        wrapMode="none"
-                        truncate
-                        flexShrink={1}
-                        onMouseOver={locationActions.onMouseOver}
-                        onMouseOut={locationActions.onMouseOut}
-                        onMouseUp={locationActions.onMouseUp}
-                      >
-                        {location()}
-                      </text>
-                    </box>
-                  )}
-                </Show>
-              </Match>
-            </Switch>
+              </Show>
+            </box>
+            <Show when={store.mode === "shell"}>
+              <text fg={theme.text.base} flexShrink={0}>
+                esc{" "}
+                <span style={{ fg: theme.text.muted }}>
+                  {dimensions().width < 44 ? "shell" : "exit shell mode"}
+                </span>
+              </text>
+            </Show>
           </box>
-          <ConnectedPromptFooter
-            sessionID={footerInput().sessionID}
-            mode={footerInput().mode}
-            showDetails={footerInput().showDetails}
-          />
-        </box>
+        </Show>
       </box>
       <Autocomplete
         sessionID={props.sessionID}

@@ -62,7 +62,7 @@ test("clicking a backfilled thought group toggles it", async () => {
       app: { name: "test", version: "test", channel: "test" },
       client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
       config: {
-        get: async () => ({ animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } }),
+        get: async () => ({ animations: false, session: { verbosity: "medium" } }),
         update: async () => ({}),
       },
       args: { sessionID: session.id },

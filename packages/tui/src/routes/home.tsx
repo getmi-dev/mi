@@ -9,7 +9,6 @@ import { useData } from "../context/data"
 import { Keymap } from "../context/keymap"
 import { useLocation } from "../context/location"
 import { FormPrompt } from "./session/form"
-import { HomeFooter } from "../component/home-footer"
 import { useTerminalDimensions } from "@opentui/solid"
 import { useStyle } from "../style/context"
 import { useTheme } from "../context/theme"
@@ -131,9 +130,6 @@ export function Home() {
         <Show when={style.splash.show}>
           <box flexGrow={1} minHeight={0} />
         </Show>
-      </box>
-      <box width="100%" flexShrink={0}>
-        <HomeFooter />
       </box>
       <Show when={forms()[0]?.id} keyed>
         {(_) => {

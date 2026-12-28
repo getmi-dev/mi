@@ -71,7 +71,7 @@ test("a call the user stopped shows its output once, clipped like a finished cal
       app: { name: "test", version: "test", channel: "test" },
       client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
       config: {
-        get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "high" } }),
+        get: async () => ({ animations: false, session: { verbosity: "high" } }),
         update: async () => ({}),
       },
       args: { sessionID: session.id },

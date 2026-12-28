@@ -269,8 +269,7 @@ test("empty /rename opens the rename dialog instead of sending an empty title", 
     width: 110,
     height: 20,
     state: state.path,
-    style: { sidebar: "auto" },
-    config: { sidebar: { inspector: "off" } },
+    config: {},
     args: { sessionID: session.id },
     fetch: async (url, request) => {
       if (url.pathname === "/api/location") return json(location)
@@ -318,8 +317,7 @@ test("a finished compaction summary shows a last line that streaming would hold 
   }
   await using setup = await createAppFixture({
     state: state.path,
-    style: { sidebar: "hide" },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     args: { sessionID: session.id },
     fetch: (url) => {
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
@@ -368,10 +366,8 @@ test.each(["show", "hide"] as const)(
     }
     await using setup = await createAppFixture({
       state: state.path,
-      style: { sidebar: "hide" },
       config: {
         animations: false,
-        sidebar: { inspector: "off" },
         session: { verbosity: "medium", thinking },
       },
       args: { sessionID: session.id },
@@ -437,8 +433,7 @@ test("keeps assistant footer metrics current after prepend, refresh, and revert"
     width: 100,
     height: 40,
     state: state.path,
-    style: { sidebar: "hide" },
-    config: { animations: false, sidebar: { inspector: "off" }, session: { tps: true } },
+    config: { animations: false, session: { tps: true } },
     args: { sessionID: session.id },
     fetch: (url) => {
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
@@ -640,7 +635,7 @@ test("home startup prompt is submitted exactly once", async () => {
   await using setup = await createAppFixture({
     state: state.path,
     args: { prompt: "HOME_READY" },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     fetch: async (url, request) => {
       if (url.pathname === "/api/location") return json(location)
       if (url.pathname === "/api/fs/list") return json({ location, data: [] })
@@ -695,7 +690,7 @@ test.each([false, true])("uses the resolved launch directory for new prompts (fa
   let session: unknown
   await using setup = await createAppFixture({
     state: state.path,
-    config: { animations: false, sidebar: { inspector: "off" }, keybinds: { "session.new": "f6" } },
+    config: { animations: false, keybinds: { "session.new": "f6" } },
     fetch: async (url, request) => {
       requests.push(url)
       if (url.searchParams.has("location[directory]") && url.searchParams.get("location[directory]") !== target)
@@ -787,8 +782,7 @@ test("completed user shell output replaces a partial live read when the final re
   let failedReads = 0
   await using setup = await createAppFixture({
     state: state.path,
-    style: { sidebar: "hide" },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     args: { sessionID: session.id },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
@@ -996,6 +990,7 @@ test.skipIf(process.platform === "win32").each(["manual", "select"] as const)(
 
       await ready.promise
       await setup.waitForFrame((frame) => frame.includes("commands"))
+      await setup.waitFor(() => Boolean(setup.renderer.currentFocusedEditor))
       await setup.mockInput.typeText("selection audit draft")
       setup.mockInput.pressKey("a", { ctrl: true, shift: true })
       expect(setup.renderer.getSelection()?.getSelectedText()).toBe("selection audit draft")
@@ -1034,7 +1029,7 @@ test.each([100])("execution failure keeps the empty session composer and draft u
     width,
     state: state.path,
     args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
@@ -1087,7 +1082,7 @@ test.each([100])(
       width,
       state: state.path,
       args: { sessionID: session.id },
-      config: { animations: false, sidebar: { inspector: "off" } },
+      config: { animations: false },
       fetch: (url) => {
         if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
         if (url.pathname === `/api/session/${session.id}`) return json({ data: session })

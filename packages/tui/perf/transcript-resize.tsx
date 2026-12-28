@@ -84,7 +84,6 @@ await using app = await createAppFixture({
   config: {
     animations: false,
     session: { verbosity: "medium" },
-    sidebar: { inspector: "off" },
     keybinds: { "session.messages_last_user": "ctrl+shift+u" },
   },
   fetch: (url) => {

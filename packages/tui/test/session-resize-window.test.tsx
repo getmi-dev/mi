@@ -40,7 +40,6 @@ test("a resize away from the bottom unmounts rows far from the viewport", async 
     config: {
       animations: false,
       session: { verbosity: "medium" },
-      sidebar: { inspector: "off" },
       keybinds: {
         "session.messages_last_user": "ctrl+shift+u",
         "session.message.user.previous": "ctrl+shift+p",

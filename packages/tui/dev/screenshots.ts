@@ -197,7 +197,6 @@ async function capturePreset(preset: BuiltinPreset, view: "splash" | "working"):
   const calls = createDemoFetch()
   let config: Config.Info = {
     animations: false,
-    sidebar: { inspector: "top" },
     session: { verbosity: "high", grouping: "none" },
   }
   const client = createApi(calls.fetch as typeof globalThis.fetch)

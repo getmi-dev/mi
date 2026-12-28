@@ -373,11 +373,11 @@ describe("StyleProvider", () => {
       await app.waitForFrame((frame) => /Animations\s+‹\s*○\s*off\s*›/.test(frame))
       expect(settings.animations).toBeUndefined()
 
-      // Switch to Session tab to inspect Session status bar (default "auto") and cycle auto -> off.
+      // Switch to Session tab to inspect Status bar (default "bottom") and cycle bottom -> top.
       app.mockInput.pressTab()
-      await app.waitForFrame((frame) => /Session status bar\s+‹\s*auto\s*›/.test(frame))
+      await app.waitForFrame((frame) => /Status bar\s+‹\s*bottom\s*›/.test(frame))
       app.mockInput.pressArrow("right")
-      await app.waitForFrame((frame) => /Session status bar\s+‹\s*off\s*›/.test(frame))
+      await app.waitForFrame((frame) => /Status bar\s+‹\s*top\s*›/.test(frame))
 
       // Search for Thinking and verify its default in config.json is "hide".
       app.mockInput.pressKey("/")
@@ -388,7 +388,7 @@ describe("StyleProvider", () => {
       app.mockInput.pressKey("s", { ctrl: true })
       await until(() => /^mode = "auto"$/m.test(readFileSync(paths.file, "utf8")))
       await until(() => settings.animations === false)
-      await until(() => settings.sidebar?.inspector === "off")
+      await until(() => settings.sidebar?.inspector === "top")
     } finally {
       app.renderer.destroy()
       loader.close()

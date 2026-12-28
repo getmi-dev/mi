@@ -73,7 +73,7 @@ test.each([
       run({
         app: { name: "test", version: "test", channel: "test" },
         client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
-        config: { get: async () => ({ animations: false, sidebar: { inspector: "off" } }), update: async () => ({}) },
+        config: { get: async () => ({ animations: false }), update: async () => ({}) },
         args: { sessionID: session.id },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
         log: () => {},
