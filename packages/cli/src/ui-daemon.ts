@@ -35,6 +35,7 @@ import {
 } from "@mi-code/core"
 import pkg from "../package.json"
 import {
+  buildTuiArgs,
   createConfigStore,
   createTuiGlobalLayer,
   ensureEmbeddedGrammars,
@@ -733,13 +734,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
                 local: true,
                 config: sharedConfig,
                 style: true,
-                args: {
-                  sessionID: values.session,
-                  prompt: values.prompt,
-                  continue: values.continue,
-                  fork: values.fork,
-                  permissionMode: mode,
-                },
+                args: buildTuiArgs(values, mode),
                 log: (level, message, tags) => log(`[tui:${win.id}:${level}] ${message}`, tags),
                 reload: (sessionID) => (reload = { sessionID }),
               })

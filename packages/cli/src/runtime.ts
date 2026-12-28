@@ -37,6 +37,17 @@ export function parseCliArgs(argv: string[]) {
   return parsed
 }
 
+export function buildTuiArgs(values: ReturnType<typeof parseCliArgs>["values"], permissionMode: Mode) {
+  return {
+    sessionID: values.session,
+    agent: values.agent,
+    prompt: values.prompt,
+    continue: values.continue,
+    fork: values.fork,
+    permissionMode,
+  }
+}
+
 export function resolveDirectory(input: string | undefined, cwd = process.cwd()): string {
   const directory = path.resolve(cwd, input ?? ".")
   let stat: ReturnType<typeof statSync>

@@ -42,7 +42,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | Command | Aliases | Does |
 |---|---|---|
 | `/editor` | | Write the prompt in `$VISUAL` / `$EDITOR` |
-| `/skills` | `/skill` | Pick a skill (press <kbd>tab</kbd> or run `/skills manage` / `/skills toggle <name>` to toggle and sync skills across harnesses) |
+| `/skills` | `/skill` | Pick a skill (press <kbd>tab</kbd> or run `/skills manage`, `/skills sync`, `/skills harnesses`, or `/skills toggle\|enable\|disable <name>` to manage and sync skills across harnesses) |
 
 ## App
 
@@ -56,7 +56,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/restart` | | Restart the shared host when no session is working |
 | `/exit` | `/quit`, `/q` | Quit (typing `exit`, `quit`, or `:q` also quits) |
 
-Additional actions (`app.debug_info`, `session.copy`, `session.verbosity.cycle`) are available in the command palette (<kbd>ctrl+p</kbd>).
+Additional actions (`app.debug_info`, `session.copy`, `session.copy.id`, `session.verbosity.cycle`), direct settings search (jumping straight to that row in `/settings`), and direct session-ID lookup are available in the command palette (<kbd>ctrl+p</kbd>).
 
 ## Harness commands
 

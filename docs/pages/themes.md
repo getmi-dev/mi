@@ -29,4 +29,4 @@ blue = "#7aa2f7"
 magenta = "#ad8ee6"
 ```
 
-Saved edits reload immediately. JSON theme files in `~/.config/mi/themes/` and `<project>/.mi/themes/` also work.
+Saved edits reload immediately. Native v2 JSON theme files (`base` plus `dark` and/or `light` mode blocks) in `~/.config/mi/themes/` and `<project>/.mi/themes/` also work.

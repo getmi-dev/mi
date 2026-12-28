@@ -11,6 +11,7 @@ import { HostClient, miDirs, resolveConfigFile, type Mode } from "@mi-code/core"
 import pkg from "../package.json"
 import { execReplace } from "./exec"
 import {
+  buildTuiArgs,
   createConfigStore,
   createTuiGlobalLayer,
   ensureEmbeddedGrammars,
@@ -287,14 +288,7 @@ async function main() {
       config,
       // style.toml and themes/*.toml in the config directory; the theme lives there instead of config.json.
       style: true,
-      args: {
-        sessionID: values.session,
-        agent: values.agent,
-        prompt: values.prompt,
-        continue: values.continue,
-        fork: values.fork,
-        permissionMode: mode,
-      },
+      args: buildTuiArgs(values, mode),
       log: (level, message, tags) => log(`[tui:${level}] ${message}`, tags),
       reload: (sessionID) => (reload = { sessionID }),
     }).pipe(Effect.provide(createTuiGlobalLayer(dirs))),
