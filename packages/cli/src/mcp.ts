@@ -1,4 +1,4 @@
-// `mi mcp [list|describe|call|skill]`: CLI bridge for Mi's built-in session server (`MI_MCP_URL`)
+// `mi mcp [list|describe|call]`: CLI bridge for Mi's built-in session server (`MI_MCP_URL`)
 // and every local/remote MCP server in `~/.config/mi/config.json`.
 import os from "node:os"
 import { parseArgs } from "node:util"
@@ -6,13 +6,10 @@ import {
   MI_SERVER,
   callMcpTool,
   formatMcpToolResult,
-  installMcpFallbackSkill,
   listMcpTools,
   miDirs,
-  renderMcpFallbackSkill,
   resolveConfigFile,
   resolveMcpServers,
-  shortenHome,
   type McpServer,
   type McpToolInfo,
 } from "@mi-code/core"
@@ -25,23 +22,19 @@ Commands:
   list [server]                List available MCP servers, or list tools on <server> (default)
   describe <server> <tool>     Show a tool's description and input parameters
   call <server> <tool> [json]  Invoke a tool with a JSON object (positional or --stdin)
-  skill [print|install]        Print or install the \`mi-mcp\` CLI fallback skill into shared skills
 
 Options:
       --stdin                  Read JSON arguments from stdin (for \`call\`)
       --timeout <ms>           Request timeout in milliseconds
-      --no-sync                Write skill without running \`mi skills sync\` (for \`skill install\`)
       --json                   Output machine-readable JSON
   -h, --help                   Show this help`
 
 export interface RunMcpOptions {
   readonly configDir?: string
-  readonly dataDir?: string
   readonly configFile?: string
   readonly home?: string
   readonly env?: NodeJS.ProcessEnv
   readonly stdinText?: () => Promise<string>
-  readonly which?: (binary: string) => string | null | undefined
   readonly stdout?: (text: string) => void
   readonly stderr?: (text: string) => void
 }
@@ -61,8 +54,8 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
     command = rest[0]
     rest = rest.slice(1)
   }
-  if (!["list", "describe", "call", "skill"].includes(command)) {
-    err(`mi mcp: unknown command "${command}" (use list, describe, call, or skill)`)
+  if (!["list", "describe", "call"].includes(command)) {
+    err(`mi mcp: unknown command "${command}" (use list, describe, or call)`)
     return 2
   }
 
@@ -74,7 +67,6 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
       options: {
         stdin: { type: "boolean", default: false },
         timeout: { type: "string" },
-        "no-sync": { type: "boolean", default: false },
         json: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
@@ -93,7 +85,6 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
   const home = overrides.home ?? os.homedir()
   const dirs = miDirs(env, home)
   const configDir = overrides.configDir ?? dirs.config
-  const dataDir = overrides.dataDir ?? dirs.data
   const configFile = overrides.configFile ?? resolveConfigFile(configDir)
   const asJson = parsed.values.json === true
 
@@ -111,35 +102,6 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
   const findServer = (name: string) => resolved.servers.find((server) => server.name === name)
 
   try {
-    if (command === "skill") {
-      const action = parsed.positionals[0] ?? "print"
-      if (parsed.positionals.length > 1 || (action !== "print" && action !== "install")) {
-        err('mi mcp skill: expected "print" or "install"')
-        return 2
-      }
-      if (action === "print") {
-        const content = renderMcpFallbackSkill({ servers: resolved.servers })
-        out(asJson ? JSON.stringify({ name: "mi-mcp", content }, null, 2) : content.trimEnd())
-        return 0
-      }
-      const result = installMcpFallbackSkill({
-        configDir,
-        dataDir,
-        configFile,
-        home,
-        env,
-        sync: parsed.values["no-sync"] !== true,
-        ...(overrides.which ? { which: overrides.which } : {}),
-      })
-      if (asJson) {
-        out(JSON.stringify(result, null, 2))
-      } else {
-        out(`Installed skill ${result.name} at ${shortenHome(result.path, home)}.`)
-        if (result.syncedHarnesses.length > 0) out(`Available to harnesses: ${result.syncedHarnesses.join(", ")}.`)
-      }
-      return 0
-    }
-
     if (command === "list" && parsed.positionals.length === 0) {
       if (asJson) {
         out(

@@ -1,18 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { Core, type HostEvent } from "../src/core"
+import { Core } from "../src/core"
 import { serveMcp, type Delegation } from "../src/delegation"
 import {
-  MCP_FALLBACK_SKILL_NAME,
   MI_MCP_URL_ENV,
   callMcpTool,
-  detectBlockedMcpMessage,
   formatMcpToolResult,
-  installMcpFallbackSkill,
   listMcpTools,
-  renderMcpFallbackSkill,
   resolveMcpServers,
 } from "../src/mcp-client"
 import { FakeDriver } from "./fake-driver"
@@ -215,70 +211,7 @@ for await (const chunk of Bun.stdin.stream()) {
     expect(formatMcpToolResult(callRes)).toBe("hello:ok")
   })
 
-  test("detectBlockedMcpMessage parses Copilot and policy warning formats", () => {
-    const copilotConcat = detectBlockedMcpMessage(
-      "Warning: 3 MCP servers were blocked by policy: 'browse', 'grounded-docs', 'mi'Yes — and it’s a very common pattern",
-    )
-    expect(copilotConcat).toEqual({
-      servers: ["browse", "grounded-docs", "mi"],
-      reason: "3 MCP servers blocked by policy",
-    })
-
-    const singular = detectBlockedMcpMessage("1 MCP server was blocked by organization policy: mi.")
-    expect(singular?.servers).toEqual(["mi"])
-
-    expect(detectBlockedMcpMessage("All systems nominal.")).toBeUndefined()
-  })
-
-  test("renderMcpFallbackSkill and installMcpFallbackSkill write SKILL.md and sync to harnesses", () => {
-    const root = makeTemp("mi-mcp-skill-")
-    const home = path.join(root, "home")
-    const configDir = path.join(home, ".config", "mi")
-    const dataDir = path.join(home, ".local", "share", "mi")
-    mkdirSync(configDir, { recursive: true })
-    mkdirSync(dataDir, { recursive: true })
-    const configFile = path.join(configDir, "config.json")
-    writeFileSync(
-      configFile,
-      JSON.stringify({
-        mcp: {
-          browse: { type: "local", command: ["browse-mcp"] },
-        },
-      }),
-    )
-
-    // Pre-create a disabled copy to ensure install re-enables cleanly.
-    const disabledDir = path.join(home, ".agents", "skills", ".disabled", MCP_FALLBACK_SKILL_NAME)
-    mkdirSync(disabledDir, { recursive: true })
-    writeFileSync(path.join(disabledDir, "SKILL.md"), "old")
-
-    const preview = renderMcpFallbackSkill({ blockedServers: ["grounded-docs", "mi"] })
-    expect(preview).toContain("name: mi-mcp")
-    expect(preview).toContain("mi mcp call")
-    expect(preview).toContain("`grounded-docs`")
-
-    const installed = installMcpFallbackSkill({
-      configDir,
-      dataDir,
-      configFile,
-      home,
-      env: { HOME: home },
-      blockedServers: ["grounded-docs"],
-      which: (bin) => (bin === "claude" || bin === "codex" ? `/usr/bin/${bin}` : null),
-    })
-
-    expect(installed.name).toBe(MCP_FALLBACK_SKILL_NAME)
-    expect(existsSync(installed.path)).toBe(true)
-    expect(existsSync(disabledDir)).toBe(false)
-    const saved = readFileSync(installed.path, "utf8")
-    expect(saved).toContain("`browse`")
-    expect(saved).toContain("`grounded-docs`")
-    expect(lstatSync(path.join(home, ".claude", "skills", MCP_FALLBACK_SKILL_NAME)).isSymbolicLink()).toBe(true)
-    expect(installed.syncedHarnesses).toContain("claude")
-    expect(installed.syncedHarnesses).toContain("codex")
-  })
-
-  test("Core passes MI_MCP_URL to top-level sessions, omits for builtinTools:false, and forwards mcp.blocked", async () => {
+  test("Core passes MI_MCP_URL to top-level sessions and omits it when builtinTools is false", async () => {
     const root = makeTemp("mi-core-mcp-env-")
     const project = path.join(root, "project")
     mkdirSync(project, { recursive: true })
@@ -286,7 +219,6 @@ for await (const chunk of Bun.stdin.stream()) {
     writeFileSync(configFile, JSON.stringify({}))
 
     const fake = new FakeDriver("fake", "Fake")
-    const events: HostEvent[] = []
     const core = new Core({
       dataDir: path.join(root, "data"),
       configFile,
@@ -294,31 +226,12 @@ for await (const chunk of Bun.stdin.stream()) {
       drivers: [fake],
       flushMs: 0,
     })
-    core.subscribe((batch) => events.push(...batch))
     core.mcpEndpoint = "http://127.0.0.1:45678/mcp"
 
     try {
       const { id } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
       await core.prompt(id, { id: "msg_1", text: "hello", files: [], delivery: "steer" })
       expect(fake.last.input.env?.[MI_MCP_URL_ENV]).toMatch(/^http:\/\/127\.0\.0\.1:45678\/mcp\/[\w-]+$/)
-
-      // Driver emitting mcp.blocked emits a host event for TUI handling.
-      fake.last.host.emit({
-        type: "mcp.blocked",
-        servers: ["browse", "mi"],
-        reason: "2 MCP servers blocked by policy",
-      })
-      const blockedEvt = events.find((e) => e.type === "mcp.blocked")
-      expect(blockedEvt).toMatchObject({
-        type: "mcp.blocked",
-        data: {
-          sessionID: id,
-          harness: "fake",
-          servers: ["browse", "mi"],
-          reason: "2 MCP servers blocked by policy",
-        },
-        location: { directory: project },
-      })
 
       // When builtinTools is false, MI_MCP_URL is not passed.
       writeFileSync(configFile, JSON.stringify({ builtinTools: false }))

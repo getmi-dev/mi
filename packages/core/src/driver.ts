@@ -155,7 +155,6 @@ export type DriverEvent =
   | { readonly type: "limits"; readonly windows: ReadonlyArray<UsageWindow> }
   | { readonly type: "compaction"; readonly status: "started" | "completed" | "failed"; readonly summary?: string; readonly auto?: boolean }
   | { readonly type: "notice"; readonly text: string; readonly level?: "info" | "warning" | "error" }
-  | { readonly type: "mcp.blocked"; readonly servers: ReadonlyArray<string>; readonly reason?: string }
   | { readonly type: "commands"; readonly commands: ReadonlyArray<CommandInfo> }
   /** The harness named the session; it replaces a first-prompt title, never one the user gave. */
   | { readonly type: "title"; readonly title: string }

@@ -1225,19 +1225,6 @@ export class LiveSession {
         this.endStep("tool-calls")
         this.push({ id: newId("msg"), type: "system", text: event.text, description: event.text, time: { created: Date.now() } } as SessionMessageInfo)
         return
-      case "mcp.blocked": {
-        const servers = [...new Set(event.servers.filter(Boolean))]
-        if (servers.length === 0) return
-        const reason = event.reason?.trim()
-        this.deps.emit([
-          {
-            type: "mcp.blocked",
-            data: { sessionID: this.id, harness, servers, ...(reason ? { reason } : {}) },
-            location: { directory: this.record.directory },
-          },
-        ])
-        return
-      }
       case "commands":
         this.deps.commands(harness, event.commands)
         return

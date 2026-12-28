@@ -97,9 +97,6 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
   "skills.toggle": (input: { name: string; enabled?: boolean }) => core.skillsToggle(input),
   "skills.adopt": (input: { from: string; force?: boolean; backup?: boolean; move?: boolean }) => core.skillsAdopt(input),
   "skills.unlink": (input: { harnesses?: ReadonlyArray<string>; dryRun?: boolean }) => core.skillsUnlink(input),
-
-  // ── MCP CLI Fallback Skill ───────────────────────────────────────────────────────────────
-  "mcp.installSkill": (input: { blockedServers?: ReadonlyArray<string>; sync?: boolean }) => core.mcpInstallSkill(input),
 })
 
 export type Methods = ReturnType<typeof methods>

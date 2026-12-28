@@ -440,12 +440,6 @@ export function createApi(fetchFn: typeof globalThis.fetch, rawBaseUrl = "http:/
         (await req<{ output: any }>("POST", "/api/rpc/mi.host/skills.unlink", { body: { input: input ?? {} } })).output,
     },
 
-    mcp: {
-      installSkill: async (input) =>
-        (await req<{ output: any }>("POST", "/api/rpc/mi.host/mcp.installSkill", { body: { input: input ?? {} } }))
-          .output,
-    },
-
     shell: {
       list: (input) => req("GET", "/api/shell", { params: locParams(input?.location) }),
       output: (input) => {

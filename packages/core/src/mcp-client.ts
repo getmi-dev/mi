@@ -1,17 +1,14 @@
-// Generic MCP-to-CLI client bridge, blocked-MCP warning detection, and opt-in `mi-mcp` fallback skill generator.
-// Speaks MCP JSON-RPC 2.0 over local stdio (via StdioRpc) or remote Streamable HTTP / SSE, covering both Mi's
-// session-scoped built-in server (`MI_MCP_URL`) and enabled `mcp` entries in `~/.config/mi/config.json`.
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+// Generic MCP-to-CLI client bridge. Speaks MCP JSON-RPC 2.0 over local stdio (via StdioRpc) or remote Streamable HTTP /
+// SSE, covering both Mi's session-scoped built-in server (`MI_MCP_URL`) and enabled `mcp` entries in
+// `~/.config/mi/config.json`.
+import { existsSync, readFileSync } from "node:fs"
 import os from "node:os"
-import path from "node:path"
 import { MI_SERVER, MI_TOOL_TIMEOUT_S } from "./delegation"
 import { miDirs, resolveConfigFile } from "./dirs"
 import { StdioRpc } from "./drivers/stdio-rpc"
 import { isHttpUrl, isRecord, parseMcp, type McpServer } from "./mcp"
-import { readSkillsConfigFile, resolveDisabledSkillsDir, resolveSkillsSourceDir, syncSkills, type SkillsConfig } from "./skills"
 
 export const MI_MCP_URL_ENV = "MI_MCP_URL"
-export const MCP_FALLBACK_SKILL_NAME = "mi-mcp"
 
 const PROTOCOL_VERSION = "2025-11-25"
 const CLIENT_INFO = { name: "mi-cli", version: "0.2.1" }
@@ -37,27 +34,6 @@ export interface McpToolCallResult {
   readonly content: ReadonlyArray<McpContentBlock>
   readonly isError?: boolean
   readonly structuredContent?: unknown
-}
-
-export interface InstallMcpSkillOptions {
-  readonly configDir?: string
-  readonly dataDir?: string
-  readonly configFile?: string
-  readonly home?: string
-  readonly env?: NodeJS.ProcessEnv
-  readonly skillsConfig?: SkillsConfig
-  readonly customHarnessNames?: Readonly<Record<string, string>>
-  readonly blockedServers?: ReadonlyArray<string>
-  readonly sync?: boolean
-  readonly which?: (binary: string) => string | null | undefined
-}
-
-export interface InstallMcpSkillResult {
-  readonly name: string
-  readonly path: string
-  readonly content: string
-  readonly servers: ReadonlyArray<string>
-  readonly syncedHarnesses: ReadonlyArray<string>
 }
 
 interface JsonRpcResponse {
@@ -314,114 +290,4 @@ function parseSseJsonRpc(raw: string, expectedId: number | string | undefined): 
     }
   }
   return flush() ?? fallback
-}
-
-// ── Blocked MCP Detection ────────────────────────────────────────────────────────────────────
-
-const BLOCKED_POLICY_RE =
-  /(?:warning:\s*)?(?:\d+\s+)?mcp\s+servers?\s+(?:were|was|are|is)\s+blocked(?:\s+by\s+(?:org(?:anization)?\s+|enterprise\s+)?policy)?\s*:\s*([^\n\r]+)/i
-
-/**
- * Detects harness warnings that MCP servers were blocked by policy (e.g. Copilot CLI's
- * `Warning: 3 MCP servers were blocked by policy: 'browse', 'grounded-docs', 'mi'`).
- */
-export function detectBlockedMcpMessage(text: string): { readonly servers: ReadonlyArray<string>; readonly reason: string } | undefined {
-  const match = BLOCKED_POLICY_RE.exec(text)
-  if (!match) return undefined
-  const rawList = match[1]?.trim() ?? ""
-  // Copilot sometimes concatenates assistant text right after the final quote with no newline.
-  const quoted = [...rawList.matchAll(/['"`]([\w-]+)['"`]/g)].map((m) => m[1]!).filter(Boolean)
-  const servers =
-    quoted.length > 0
-      ? [...new Set(quoted)]
-      : [...new Set((rawList.split(/[.!?;]/)[0] ?? rawList).split(",").map((part) => part.trim()).filter((part) => /^[\w-]+$/.test(part)))]
-  if (servers.length === 0) return undefined
-  return {
-    servers,
-    reason: `${servers.length} MCP server${servers.length === 1 ? "" : "s"} blocked by policy`,
-  }
-}
-
-// ── Fallback Skill Generation & Installation ─────────────────────────────────────────────────
-
-/** Renders the `mi-mcp` `SKILL.md` for calling Mi's built-in server and configured MCP servers via `mi mcp`. */
-export function renderMcpFallbackSkill(options: { servers?: ReadonlyArray<Pick<McpServer, "name">>; blockedServers?: ReadonlyArray<string> } = {}): string {
-  const serverNames = [
-    ...new Set([
-      ...(options.servers ?? []).map((s) => s.name),
-      ...(options.blockedServers ?? []),
-    ].filter((name) => name !== MI_SERVER)),
-  ]
-  const lines = [
-    "---",
-    `name: ${MCP_FALLBACK_SKILL_NAME}`,
-    "description: Use `mi mcp` to discover and invoke Mi's built-in session tools (`mi`) and configured MCP servers over the shell when native MCP servers are blocked or unavailable.",
-    "---",
-    "",
-    "# Mi MCP CLI Bridge",
-    "",
-    "When native MCP servers are blocked by policy or unavailable in the current harness, use `mi mcp` over the shell.",
-    "",
-    "```sh",
-    "mi mcp list                                    # list available servers (`mi` in active Mi sessions + config.json)",
-    "mi mcp list <server>                           # list tools on a server (e.g. `mi mcp list mi`)",
-    "mi mcp describe <server> <tool>                # inspect a tool's description and parameters",
-    "mi mcp call <server> <tool> '{\"key\":\"value\"}'  # invoke a tool with JSON arguments (or `--stdin`)",
-    "```",
-    "",
-    "Inside a Mi session (`MI_MCP_URL` is set), the `mi` server exposes Mi's built-in tools (`subagent`, `switch_harness`, `session_read`, `sudo`) with the same permissions, sandbox, and TUI confirmation rules as native MCP.",
-    ...(serverNames.length > 0 ? ["", `Configured servers: ${serverNames.map((name) => `\`${name}\``).join(", ")}.`] : []),
-    "",
-  ]
-  return lines.join("\n")
-}
-
-/** Writes `mi-mcp/SKILL.md` into the shared skills directory and optionally syncs it across installed harnesses. */
-export function installMcpFallbackSkill(options: InstallMcpSkillOptions = {}): InstallMcpSkillResult {
-  const env = options.env ?? process.env
-  const home = options.home ?? os.homedir()
-  const dirs = miDirs(env, home)
-  const configDir = options.configDir ?? dirs.config
-  const dataDir = options.dataDir ?? dirs.data
-  const configFile = options.configFile ?? resolveConfigFile(configDir)
-
-  const loadedSkills = options.skillsConfig
-    ? { config: options.skillsConfig, customHarnessNames: options.customHarnessNames ?? {} }
-    : readSkillsConfigFile(configFile)
-  const resolved = resolveMcpServers({ configFile, env, home })
-  const content = renderMcpFallbackSkill({ servers: resolved.servers, blockedServers: options.blockedServers })
-
-  const sourceDir = resolveSkillsSourceDir(loadedSkills.config, home)
-  rmSync(path.join(resolveDisabledSkillsDir(sourceDir), MCP_FALLBACK_SKILL_NAME), { recursive: true, force: true })
-
-  const skillDir = path.join(sourceDir, MCP_FALLBACK_SKILL_NAME)
-  mkdirSync(skillDir, { recursive: true })
-  const skillFile = path.join(skillDir, "SKILL.md")
-  const temp = `${skillFile}.${process.pid}.${Date.now()}.tmp`
-  writeFileSync(temp, content, "utf8")
-  renameSync(temp, skillFile)
-
-  let syncedHarnesses: string[] = []
-  if (options.sync !== false) {
-    const synced = syncSkills({
-      configDir,
-      dataDir,
-      home,
-      env,
-      config: loadedSkills.config,
-      customHarnessNames: loadedSkills.customHarnessNames,
-      ...(options.which ? { which: options.which } : {}),
-    })
-    syncedHarnesses = synced.status.harnesses
-      .filter((h) => h.enabled && (h.mode === "native" || h.mode === "via-claude" || h.state === "synced"))
-      .map((h) => h.id)
-  }
-
-  return {
-    name: MCP_FALLBACK_SKILL_NAME,
-    path: skillFile,
-    content,
-    servers: [...new Set([MI_SERVER, ...resolved.servers.map((s) => s.name), ...(options.blockedServers ?? [])])],
-    syncedHarnesses,
-  }
 }

@@ -45,12 +45,20 @@ Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy 
 - To opt out of Mi's built-in MCP tools (`subagent`, `switch_harness`, `session_read`, `sudo`), set `"builtinTools": false` in `~/.config/mi/config.json` (which omits the `mi` server entirely), or toggle individual tools with `"builtinTools": { "sudo": false }`.
 - Tools show as `<server>_<tool>` in [permission rules](permissions.md#actions-and-resources): `"github_create_issue": "ask"`.
 
-## CLI fallback when MCP servers are blocked
+## CLI bridge (`mi mcp`)
 
-Some harnesses or enterprise policies block local or unlisted MCP servers (for example, Copilot CLI warning that MCP servers were blocked by policy) or restrict transports (for example, custom ACP harnesses with `httpMcpOnly: true`).
+When a harness or enterprise policy blocks native MCP servers—or a custom ACP harness sets `httpMcpOnly: true`—every server in `~/.config/mi/config.json` plus Mi's built-in server (`mi`, via `MI_MCP_URL` in top-level sessions with `builtinTools` enabled) can be called over the shell:
 
-- **Universal MCP bridge (`mi mcp`):** Every server in `~/.config/mi/config.json` plus Mi's own built-in server (`mi`, exported via `MI_MCP_URL` in top-level sessions with `builtinTools` enabled) can be discovered and called over the shell with `mi mcp list [server]`, `mi mcp describe <server> <tool>`, and `mi mcp call <server> <tool> '<json>'` (or `--stdin`). Calls to `mi` hit the same session-scoped host endpoint and enforce the exact same `builtinTools`, permission, sandbox, plan-mode, and TUI confirmation rules.
-- **Opt-in fallback skill (`mi-mcp`):** Mi never injects hidden system prompts. When a harness reports blocked MCP servers, Mi prompts in the TUI to generate and sync the `mi-mcp` skill (or run `mi mcp skill install` / `/mcp-skill` anytime).
+```sh
+mi mcp list                                    # list available servers
+mi mcp list <server>                           # list tools on a server
+mi mcp describe <server> <tool>                # inspect a tool's schema
+mi mcp call <server> <tool> '{"key":"value"}'  # invoke a tool (or `--stdin`)
+```
+
+- Calls to `mi` hit the same session-scoped host endpoint and enforce `builtinTools`, sandbox, plan-mode, and TUI `sudo` confirmation rules.
+- Calls to external servers run through shell execution (and therefore shell permission rules rather than `<server>_<tool>` MCP rules) and spawn local stdio servers per invocation.
+- If you want agents to use `mi mcp` automatically in locked-down environments, add a short note to your `AGENTS.md` or shared skills.
 
 ## Browser automation
 
