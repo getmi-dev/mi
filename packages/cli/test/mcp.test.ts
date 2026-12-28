@@ -163,6 +163,11 @@ describe("mi mcp CLI", () => {
     expect(noSession.code).toBe(1)
     expect(noSession.stderr).toContain("MI_MCP_URL is not set")
 
+    // Flags placed before the subcommand work cleanly
+    const jsonBeforeSubcmd = await run(["--json", "list"])
+    expect(jsonBeforeSubcmd.code).toBe(0)
+    expect(JSON.parse(jsonBeforeSubcmd.stdout).map((s: { name: string }) => s.name)).toEqual(["mi", "docs"])
+
     // Bad usage returns exit code 2
     expect((await run(["bogus"])).code).toBe(2)
     expect((await run(["skill", "install"])).code).toBe(2)

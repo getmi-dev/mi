@@ -176,6 +176,7 @@ Managed automatically by Mi (never needed directly in normal use):
 | `MI_STANDALONE=1` | Bypass the shared UI daemon (`mi ui`) and run the TUI in the foreground |
 | `MI_UI_SOCK` | Override the shared UI daemon Unix socket path |
 | `MI_RUNTIME` | Override the `mi-runtime` binary path invoked by the native `mi` thin client |
+| `MI_MCP_URL` | Session-scoped built-in MCP HTTP endpoint exported into harness/shell environments for `mi mcp` |
 | `MI_GRAMMARS` | Override the syntax grammar directory |
 | `MI_DISABLE_FILEWATCHER=1` | Disable watching config and style files |
 | `MI_OMARCHY_THEME_DIR` | Override Omarchy theme directory |

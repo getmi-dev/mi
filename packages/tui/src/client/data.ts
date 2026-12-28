@@ -861,6 +861,12 @@ export function createData(config: CreateDataInput) {
             sync.invalidate(`session:${sid}`)
             sync.invalidate(`session.permission:${sid}`)
             sync.invalidate(`session.form:${sid}`)
+            const loaded =
+              store.session.message[sid] !== undefined ||
+              store.session.status[sid] === "running" ||
+              (store.session.permission[sid]?.length ?? 0) > 0 ||
+              (store.session.form[sid]?.length ?? 0) > 0
+            if (!loaded) continue
             refresh(() => syncSessionInfo(sid))
             refresh(() => syncPermissions(sid))
             refresh(() => syncForms(sid))

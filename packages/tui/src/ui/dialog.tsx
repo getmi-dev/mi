@@ -454,8 +454,11 @@ function init() {
     ],
   }))
 
+  let beforeClose: (() => boolean) | undefined
+
   return {
     clear() {
+      beforeClose = undefined
       for (const item of store.stack) {
         if (item.onClose) item.onClose()
       }
@@ -466,7 +469,15 @@ function init() {
       })
       refocus()
     },
+    requestClose() {
+      if (beforeClose && !beforeClose()) return
+      this.clear()
+    },
+    setBeforeClose(handler: (() => boolean) | undefined) {
+      beforeClose = handler
+    },
     replace(input: () => JSX.Element, onClose?: () => void, options?: { key?: unknown; size?: DialogSize }) {
+      beforeClose = undefined
       if (store.stack.length === 0) {
         focus = renderer.currentFocusedRenderable
         focus?.blur()
@@ -539,7 +550,7 @@ export function DialogProvider(props: ParentProps) {
         }
       >
         <Show when={value.stack.length}>
-          <Dialog onClose={() => value.clear()} size={value.size} centered={value.centered}>
+          <Dialog onClose={() => value.requestClose()} size={value.size} centered={value.centered}>
             {/* Render each entry once: inserting the element function directly would re-run it, remounting
                 the dialog with fresh state, whenever a signal it reads at its root (e.g. a top-level <Show>) changes. */}
             <Show when={value.stack.at(-1)} keyed>

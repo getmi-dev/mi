@@ -25,7 +25,7 @@ mi [directory] [options]
 
 Mode precedence: `--mode`, then `MI_MODE`, then `mode` in `config.json`, then `full-access`. See [Permissions](permissions.md#modes).
 
-To open a directory whose name matches a subcommand (like `instructions` or `skills`), pass a relative path such as `mi ./skills`.
+To open a directory whose name matches a subcommand (like `instructions`, `skills`, or `mcp`), pass a relative path such as `mi ./skills`.
 
 ## Examples
 
@@ -74,7 +74,7 @@ Sync and toggle shared skills from `~/.agents/skills` (configurable via [`skills
 ## mi mcp
 
 ```sh
-mi mcp [list [server]|describe <server> <tool>|call <server> <tool> [json]] [options]
+mi mcp [list [server]|describe <server> <tool>|call <server> <tool> [json]] [--stdin] [--timeout <ms>] [--json]
 ```
 
 Discover and invoke Mi's session-scoped built-in MCP server (`mi`, when `MI_MCP_URL` is set inside a Mi session) and every enabled local/remote MCP server from `~/.config/mi/config.json` over the CLI.
@@ -84,6 +84,8 @@ Discover and invoke Mi's session-scoped built-in MCP server (`mi`, when `MI_MCP_
 | `list [server]` | List available MCP servers, or list tools on `<server>` (default) |
 | `describe <server> <tool>` | Show a tool's description and input parameters |
 | `call <server> <tool> [json]` | Invoke a tool with a JSON object (positional or `--stdin`) |
+
+Options: `--stdin` reads JSON arguments from stdin (`call`), `--timeout <ms>` overrides the request timeout, and `--json` prints machine-readable JSON.
 
 ## Exit codes
 

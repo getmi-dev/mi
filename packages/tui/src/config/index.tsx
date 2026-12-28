@@ -177,7 +177,7 @@ export const Info = Schema.Struct({
   mode: Schema.optional(Schema.Literals(["ask", "accept-edits", "full-access"])).annotate({
     description: "Default permission mode for new sessions: ask, accept-edits, or full-access (default full-access)",
   }),
-  // Mi: OS-level sandbox policy for harnesses that support it (Codex, Claude Code).
+  // Mi: OS-level sandbox policy for harnesses that support it (Codex, Claude Code, Copilot).
   sandbox: Schema.optional(
     Schema.Union([
       Schema.Literals(["auto", "workspace-write", "read-only", "off"]),
@@ -194,7 +194,7 @@ export const Info = Schema.Struct({
       }),
     ]),
   ).annotate({
-    description: "OS sandbox policy for harnesses that support one (Codex, Claude Code)",
+    description: "OS sandbox policy for harnesses that support one (Codex, Claude Code, Copilot)",
   }),
   // Mi: permission rules applied by the host to every harness's approval requests.
   permissions: Schema.optional(

@@ -81,7 +81,7 @@ export interface TurnRecord {
 
 /**
  * Turn and undo aggregates kept apart from transcripts (whose messages may be undone later).
- * Aggregates only: no prompt or output text.
+ * Aggregates only: no prompt or output text. Persisted in `mi.db`'s `events` table and read by `mi-skills` (`collectMi`).
  */
 export type StatsEvent =
   | {

@@ -302,6 +302,41 @@ function writesOf(words: ReadonlyArray<string>): string[] {
       else files.push(...pos)
       break
     }
+    case "find": {
+      let i = 0
+      const roots: string[] = []
+      let seenExpr = false
+      let hasDelete = false
+      while (i < args.length) {
+        const arg = args[i]!
+        if (!seenExpr && (arg === "-H" || arg === "-L" || arg === "-P" || arg === "-O0" || arg === "-O1" || arg === "-O2" || arg === "-O3")) {
+          i++
+          continue
+        }
+        if (!seenExpr && arg === "-D") {
+          i += 2
+          continue
+        }
+        if (!seenExpr && !arg.startsWith("-") && arg !== "!" && arg !== "(" && arg !== ")") {
+          roots.push(arg)
+          i++
+          continue
+        }
+        seenExpr = true
+        if (arg === "-delete") {
+          hasDelete = true
+        } else if (arg === "-fprint" || arg === "-fprint0" || arg === "-fls") {
+          if (args[i + 1]) files.push(args[i + 1]!)
+          i++
+        } else if (arg === "-fprintf") {
+          if (args[i + 1]) files.push(args[i + 1]!)
+          i += 2
+        }
+        i++
+      }
+      if (hasDelete) files.push(...(roots.length ? roots : ["."]))
+      break
+    }
     case "sed": {
       const inPlace = args.some((arg) => arg === "-i" || arg.startsWith("-i") || arg === "--in-place" || arg.startsWith("--in-place="))
       if (inPlace) {
@@ -724,6 +759,16 @@ function parseShellAt(command: string, depth: number, initialCwd: string | null)
       return
     }
     const program = stripPath(head)
+    if (program === "find") {
+      const args = argsWithoutRedirections(simple)
+      if (args.some((arg) => arg === "-exec" || arg === "-execdir" || arg === "-ok" || arg === "-okdir")) {
+        return "find command execution"
+      }
+    }
+    if (program === "sed") {
+      const sedOpaque = checkSedOpaque(argsWithoutRedirections(simple))
+      if (sedOpaque) return sedOpaque
+    }
     if (SHELLS.has(program)) {
       const flag = simple.findIndex((word, index) => index > 0 && /^-[a-z]*c[a-z]*$/.test(word))
       if (flag > 0) {
@@ -882,5 +927,107 @@ function prefix(words: ReadonlyArray<string>) {
   if (words.length > 1 && THREE_PAIR.has(`${head} ${words[1]}`)) return words.slice(0, 3)
   if (THREE_WORD.has(head)) return words.slice(0, 3)
   return TWO_WORD.has(head) ? words.slice(0, 2) : words.slice(0, 1)
+}
+
+/** Detects `sed` flags or scripts that read an external script file (`-f`) or execute/write via GNU `e`/`w`/`W`. */
+function checkSedOpaque(args: ReadonlyArray<string>): string | undefined {
+  const scripts: string[] = []
+  let literal = false
+  let firstPositional: string | undefined
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!
+    if (!literal && arg === "--") {
+      literal = true
+      continue
+    }
+    if (!literal && (arg === "-f" || arg === "--file" || arg.startsWith("--file=") || (/^-[a-zA-Z]*f/.test(arg) && !arg.startsWith("--")))) {
+      return "sed script file"
+    }
+    if (!literal && (arg === "-e" || arg === "--expression")) {
+      if (args[i + 1] !== undefined) scripts.push(args[++i]!)
+      continue
+    }
+    if (!literal && arg.startsWith("--expression=")) {
+      scripts.push(arg.slice("--expression=".length))
+      continue
+    }
+    if (!literal && arg.startsWith("-e") && arg.length > 2) {
+      scripts.push(arg.slice(2))
+      continue
+    }
+    if (!literal && arg.startsWith("-") && arg !== "-") continue
+    if (firstPositional === undefined) firstPositional = arg
+  }
+  if (scripts.length === 0 && firstPositional !== undefined) scripts.push(firstPositional)
+  for (const script of scripts) {
+    if (sedScriptHasWriteOrExec(script)) return "sed write/execute command"
+  }
+  return undefined
+}
+
+/** Walks a sed script skipping regex/substitution bodies so `/error/p` stays allowed while `1e`, `s/.../.../e`, and `w`/`W` are caught. */
+function sedScriptHasWriteOrExec(script: string): boolean {
+  let i = 0
+  const n = script.length
+  const skipDelimited = (delim: string) => {
+    while (i < n) {
+      const ch = script[i++]!
+      if (ch === "\\") {
+        i++
+        continue
+      }
+      if (ch === delim) return
+    }
+  }
+  while (i < n) {
+    // Skip whitespace, separators, and addresses (numbers, $, ~, +, ,, !, { , }, /regex/, \XregexX)
+    while (i < n) {
+      const ch = script[i]!
+      if (/[\s;0-9$,!~+{}-]/.test(ch)) {
+        i++
+        continue
+      }
+      if (ch === "/") {
+        i++
+        skipDelimited("/")
+        continue
+      }
+      if (ch === "\\" && i + 1 < n) {
+        const delim = script[i + 1]!
+        i += 2
+        skipDelimited(delim)
+        continue
+      }
+      break
+    }
+    if (i >= n) break
+    const cmd = script[i++]!
+    if (cmd === "#") {
+      while (i < n && script[i] !== "\n") i++
+      continue
+    }
+    if (cmd === "e" || cmd === "w" || cmd === "W") return true
+    if (cmd === "s" && i < n) {
+      const delim = script[i++]!
+      skipDelimited(delim)
+      skipDelimited(delim)
+      while (i < n && /[a-zA-Z0-9]/.test(script[i]!)) {
+        const flag = script[i++]!
+        if (flag === "e" || flag === "w" || flag === "W") return true
+      }
+      continue
+    }
+    if (cmd === "y" && i < n) {
+      const delim = script[i++]!
+      skipDelimited(delim)
+      skipDelimited(delim)
+      continue
+    }
+    if (cmd === "a" || cmd === "i" || cmd === "c" || cmd === "r" || cmd === "R" || cmd === ":" || cmd === "b" || cmd === "t" || cmd === "T") {
+      while (i < n && script[i] !== "\n" && script[i] !== ";") i++
+      continue
+    }
+  }
+  return false
 }
 

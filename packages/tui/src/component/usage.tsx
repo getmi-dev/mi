@@ -245,8 +245,22 @@ export function DialogUsageModel(props: { model: ModelInfo }) {
   )
 }
 
-// Each warning shows once per model while Mi runs, however many sessions use the model.
-const warned = new Set<string>()
+// Each warning shows once per model per window while Mi runs, however many sessions use the model.
+// Scoped per DataContext so separate windows in a shared `mi ui` daemon stay isolated and GC cleanly.
+const warnedByWindow = new WeakMap<object, Map<string, number>>()
+
+function windowWarned(scope: object): Map<string, number> {
+  let map = warnedByWindow.get(scope)
+  if (!map) {
+    map = new Map()
+    warnedByWindow.set(scope, map)
+  }
+  const now = Date.now()
+  for (const [key, resetsAt] of map) {
+    if (resetsAt > 0 && resetsAt <= now) map.delete(key)
+  }
+  return map
+}
 
 /** Reloads limits as the session's turns end, and warns once as the selected model runs low and once at its limit. */
 export function useUsageAlerts(sessionID: () => string) {
@@ -270,9 +284,10 @@ export function useUsageAlerts(sessionID: () => string) {
     const level = usageLevel(usage, model)
     if (level === "plenty") return
     // Mi: key warnings by reset window so a subsequent reset window can warn again.
+    const warned = windowWarned(data)
     const key = `${model.providerID}/${model.id}:${level === "reached" ? "reached" : "low"}:${usage.resetsAt}`
     if (warned.has(key)) return
-    warned.add(key)
+    warned.set(key, usage.resetsAt)
     if (level === "reached") {
       toast.show({
         title: `${model.name} limit reached`,

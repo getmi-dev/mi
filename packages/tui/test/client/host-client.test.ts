@@ -337,4 +337,24 @@ describe("files, vcs, attachments & shared cache", () => {
       defaultModel: { providerID: "codex", id: "gpt-6.3-astra" },
     })
   })
+
+  test("usage.limits({ refresh: true }) passes force: true to harness.limits and worktree.remove rejects relative paths", async () => {
+    const calls: Array<{ method: string; params: unknown }> = []
+    const base = connect(core)
+    const spy: HostConnection = {
+      ...base,
+      call: ((method: string, params?: unknown) => {
+        calls.push({ method, params })
+        return (base.call as (m: string, p?: unknown) => Promise<unknown>)(method, params)
+      }) as HostConnection["call"],
+    }
+    const spyClient = createHostClient({ host: spy, directory: project, dataDir: root })
+    try {
+      await spyClient.usage.limits({ refresh: true })
+      expect(calls.find((c) => c.method === "harness.limits")?.params).toEqual({ force: true })
+      await expect(spyClient.worktree.remove({ directory: "relative/path" })).rejects.toThrow(/not an absolute/i)
+    } finally {
+      spyClient.close?.()
+    }
+  })
 })

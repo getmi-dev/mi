@@ -119,8 +119,9 @@ export function DialogConfig(props: { current?: string }) {
   const [themeQuery, setThemeQuery] = createSignal("")
   const [themeCursor, setThemeCursor] = createSignal(0)
 
-  // Remember original saved theme so live preview can cleanly revert on Discard / Esc
-  const initialThemeName = themes.selected
+  // Remember original saved theme so live preview can cleanly revert on Discard / Esc.
+  // Signal so an external style.toml edit via `openExternal("style")` updates the baseline instead of reverting.
+  const [initialThemeName, setInitialThemeName] = createSignal(themes.selected)
   let savedThemeApplied = false
 
   let searchInput: InputRenderable | undefined
@@ -132,11 +133,19 @@ export function DialogConfig(props: { current?: string }) {
   onMount(() => {
     dialog.setSize("xlarge")
     dialog.setCentered(true)
+    dialog.setBeforeClose(() => {
+      if (dirtyCount() > 0 && !confirmDiscard()) {
+        setConfirmDiscard(true)
+        return false
+      }
+      return true
+    })
   })
 
   onCleanup(() => {
-    if (!savedThemeApplied && themes.selected !== initialThemeName) {
-      themes.set(initialThemeName, false)
+    dialog.setBeforeClose(undefined)
+    if (!savedThemeApplied && themes.selected !== initialThemeName()) {
+      themes.set(initialThemeName(), false)
     }
   })
 
@@ -153,7 +162,7 @@ export function DialogConfig(props: { current?: string }) {
       config: config.data,
       style: styleCtx.style,
       customPresets: snap.presets,
-      themeName: initialThemeName,
+      themeName: initialThemeName(),
       themeMode: themes.locked() ? themes.mode() : "system",
       availableThemes: availableThemes(),
       supportedThemeModes: supportedThemeModes(),
@@ -345,13 +354,27 @@ export function DialogConfig(props: { current?: string }) {
         }
       }
 
-      // If user toggles a subagent preset while master subagents is false, re-enable master so the record can persist
-      if (setting.path[0] === "subagents" && setting.path.length === 2) {
+      // Keep subagents master & individual preset toggles coherent (mirroring builtinTools)
+      if (id === "subagents") {
+        const presetSettings = allSettings().filter((s) => s.path[0] === "subagents" && s.path.length === 2)
+        for (const preset of presetSettings) {
+          const presetId = settingID(preset)
+          nextDraft[presetId] = Boolean(value)
+          nextResets.delete(presetId)
+        }
+      } else if (setting.path[0] === "subagents" && setting.path.length === 2) {
         const masterSetting = allSettings().find((s) => settingID(s) === "subagents")!
         const master = Boolean(effectiveSettingValue(masterSetting, readEnv(), nextDraft, nextResets, draftStyle()))
-        if (!master && value === false) {
+        if (value === true && !master) {
           nextDraft["subagents"] = true
           nextResets.delete("subagents")
+          const presetSettings = allSettings().filter((s) => s.path[0] === "subagents" && s.path.length === 2)
+          for (const preset of presetSettings) {
+            const presetId = settingID(preset)
+            if (presetId !== id && !Object.hasOwn(nextDraft, presetId)) {
+              nextDraft[presetId] = false
+            }
+          }
         }
       }
 
@@ -378,6 +401,15 @@ export function DialogConfig(props: { current?: string }) {
         for (const tool of BUILTIN_TOOL_KEYS) {
           delete nextDraft[`builtinTools.${tool}`]
           nextResets.add(`builtinTools.${tool}`)
+        }
+      }
+
+      if (id === "subagents") {
+        const presetSettings = allSettings().filter((s) => s.path[0] === "subagents" && s.path.length === 2)
+        for (const preset of presetSettings) {
+          const presetId = settingID(preset)
+          delete nextDraft[presetId]
+          nextResets.add(presetId)
         }
       }
 
@@ -533,7 +565,7 @@ export function DialogConfig(props: { current?: string }) {
 
   function cancelThemePicker() {
     const setting = allSettings().find((s) => settingID(s) === "theme.name")
-    const prev = setting ? String(currentValue(setting)) : initialThemeName
+    const prev = setting ? String(currentValue(setting)) : initialThemeName()
     themes.set(prev, false)
     setMode("browse")
   }
@@ -586,8 +618,8 @@ export function DialogConfig(props: { current?: string }) {
   }
 
   function discardAndClose() {
-    if (themes.selected !== initialThemeName) {
-      themes.set(initialThemeName, false)
+    if (themes.selected !== initialThemeName()) {
+      themes.set(initialThemeName(), false)
     }
     dialog.clear()
   }
@@ -607,6 +639,9 @@ export function DialogConfig(props: { current?: string }) {
         : resolveStyleFilePath(styleCtx.file, config.path, runtimeEnv)
     try {
       await openFileInEditor({ filePath, renderer, env: runtimeEnv })
+      if (which === "style" && !Object.hasOwn(draftValues(), "theme.name") && !resets().has("theme.name")) {
+        setInitialThemeName(themes.selected)
+      }
       toast.show({ variant: "info", message: `Closed ${path.basename(filePath)}` })
     } catch (error) {
       toast.error(error)

@@ -33,7 +33,7 @@ Mi uses XDG directories, each with a `mi/` subfolder:
 | `<project>/.mi/permissions.json` | Shared project [permission rules](permissions.md) |
 | `<project>/.mi/permissions.local.json` | Personal project [permission overrides](permissions.md) (gitignored) |
 | `<project>/.mi/agents/*.md` | Project [agent presets](agents.md#writing-overriding-and-disabling-presets) (main sessions & subagents) |
-| `<project>/.mi/themes/*.json` | Project [custom themes](themes.md#custom-themes) |
+| `<project>/.mi/themes/*.toml`, `*.json` | Project [custom themes](themes.md#custom-themes) |
 
 ## Data & logs
 
@@ -53,6 +53,7 @@ Mi uses XDG directories, each with a `mi/` subfolder:
 | `MI_HOME` | Put config, data, state, and cache under one directory |
 | `MI_DEBUG` | Print stack traces on fatal errors |
 | `MI_REMOTE` | `1`/`0` forces or disables remote-terminal mode (clipboard, openers, rendering) |
+| `MI_MCP_URL` | Set automatically inside Mi sessions so `mi mcp` can reach Mi's built-in session MCP server (`mi`) |
 | `VISUAL`, `EDITOR`, `SHELL` | External editor (`/editor`) and shell (`!`) |
 | `XDG_*_HOME`, `XDG_RUNTIME_DIR` | XDG base directories |
 

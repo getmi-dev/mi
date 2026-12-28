@@ -456,7 +456,7 @@ export const settings: Setting[] = [
     storage: "config",
     kind: "select",
     description:
-      "OS-level sandbox for supported harnesses (Claude Code, Codex); auto uses workspace-write unless mode is full-access",
+      "OS-level sandbox for supported harnesses (Claude Code, Codex, Copilot); auto uses workspace-write unless mode is full-access",
     default: "auto",
     values: ["auto", "workspace-write", "read-only", "off"],
     keywords: ["os sandbox", "security", "isolation", "seatbelt", "bubblewrap"],
@@ -1367,6 +1367,7 @@ export function readSavedValue(setting: Setting, env: SettingsReadEnv): unknown 
   if (setting.path[0] === "subagents" && setting.path.length === 2) {
     const preset = setting.path[1]!
     const sa = env.config.subagents
+    if (sa === false) return false
     if (sa && typeof sa === "object") return sa[preset] !== false
     return true
   }
@@ -1791,6 +1792,9 @@ export function buildSavePlan(
 }
 
 function hasRawConfigPath(config: Record<string, unknown>, path: readonly string[]): boolean {
+  if (path.length === 2 && path[0] === "sandbox" && path[1] === "mode" && typeof config.sandbox === "string") {
+    return true
+  }
   let cursor: unknown = config
   for (const segment of path) {
     if (!cursor || typeof cursor !== "object" || !(segment in (cursor as Record<string, unknown>))) return false

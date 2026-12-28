@@ -264,4 +264,49 @@ describe("tool calls", () => {
       resources: ["https://example.com"],
     })
   })
+
+  test("blocks mutating/executing find and sed invocations under read-only rules while allowing safe inspection", () => {
+    const readOnly = policyFor({
+      mode: "full-access",
+      plan: [
+        { action: "edit", resource: "*", effect: "deny" },
+        { action: "shell", resource: "*", effect: "deny" },
+        { action: "shell", resource: "find *", effect: "allow" },
+        { action: "shell", resource: "sed -n *", effect: "allow" },
+      ],
+    })
+
+    for (const safe of [
+      "find . -name '*.ts' -maxdepth 3",
+      "sed -n '1,20p' src/app.ts",
+      "sed -n '/error/p' src/app.ts",
+      "sed -n '/write/,/end/p' src/app.ts",
+    ]) {
+      expect(judge(readOnly, subject("bash", { command: safe })).effect).toBe("allow")
+    }
+
+    for (const mutating of [
+      "find . -delete",
+      "find src -name '*.tmp' -delete",
+      "find . -fprint out.txt",
+    ]) {
+      expect(judge(readOnly, subject("bash", { command: mutating })).effect).toBe("deny")
+    }
+
+    for (const opaque of [
+      "find . -maxdepth 0 -exec sh -c 'echo pwn' \\;",
+      "find . -execdir rm {} +",
+      "find . -ok rm {} \\;",
+      "sed -n '1e id' src/app.ts",
+      "sed -n 's/.*/id/e' src/app.ts",
+      "sed -n '1w out.txt' src/app.ts",
+      "sed -n '1W out.txt' src/app.ts",
+      "sed -n 's/a/b/w out.txt' src/app.ts",
+      "sed -n -f evil.sed src/app.ts",
+    ]) {
+      const verdict = judge(readOnly, subject("bash", { command: opaque }))
+      expect(verdict.effect).toBe("ask")
+      expect(verdict.reason).toBeTruthy()
+    }
+  })
 })

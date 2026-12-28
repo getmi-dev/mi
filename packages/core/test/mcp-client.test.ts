@@ -164,6 +164,33 @@ describe("MCP CLI client bridge", () => {
     expect(formatMcpToolResult(callRes)).toBe("called:second")
   })
 
+  test("HTTP SSE client resolves immediately on matching JSON-RPC id even when stream stays open", async () => {
+    const encoder = new TextEncoder()
+    const http = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const body = (await req.json()) as { id?: number; method?: string }
+        if (body.method === "notifications/initialized") return new Response(null, { status: 202 })
+        const reply =
+          body.method === "initialize"
+            ? { jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} } } }
+            : { jsonrpc: "2.0", id: body.id, result: { tools: [{ name: "streamed", description: "Fast SSE reply" }] } }
+        // Keep the SSE stream intentionally open after sending the matching response.
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(`event: message\ndata: ${JSON.stringify(reply)}\n\n`))
+          },
+        })
+        return new Response(stream, { headers: { "content-type": "text/event-stream" } })
+      },
+    })
+    servers.push(http)
+
+    const remote = { type: "remote" as const, name: "open-sse", url: `http://127.0.0.1:${http.port}/`, headers: {} }
+    const tools = await listMcpTools(remote, 2_000)
+    expect(tools.map((t) => t.name)).toEqual(["streamed"])
+  })
+
   test("local stdio client spawns server, passes env, ignores noise lines, and cleans up", async () => {
     const dir = makeTemp("mi-mcp-stdio-")
     const script = path.join(dir, "server.ts")

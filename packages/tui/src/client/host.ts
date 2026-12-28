@@ -2,6 +2,7 @@
 import { statSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { batch } from "solid-js"
 import {
   MODES,
   TRANSCRIPT_EVENTS,
@@ -15,7 +16,7 @@ import {
 } from "@mi-code/core"
 import { savePromptFiles } from "./attachments"
 import * as Catalog from "./catalog"
-import { Files, isInside } from "./files"
+import { Files } from "./files"
 import {
   MiClientError,
   type LocationRef,
@@ -91,6 +92,10 @@ export class MiClientSharedCache {
     this.harnessList = undefined
   }
 
+  invalidateWorktrees(directory: string) {
+    this.worktreesCache.delete(path.resolve(directory))
+  }
+
   linkedWorktrees(directory: string, now = Date.now()): Promise<string[]> {
     const key = path.resolve(directory)
     const existing = this.worktreesCache.get(key)
@@ -140,7 +145,6 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
   const version = options.version ?? "dev"
   const startedAt = Date.now()
   const attachmentsDir = path.join(options.dataDir, "attachments")
-  const worktreesDir = path.join(options.dataDir, "worktrees")
   const listeners = new Set<(event: MiEvent) => void>()
   const filesCache = new Map<string, Files>()
   const activeDirectories = new Set<string>([directory])
@@ -281,9 +285,7 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
   }
 
   function belongsToProject(dir: string): boolean {
-    if (dir === directory) return true
-    if (worktrees.has(dir)) return true
-    return isInside(worktreesDir, dir)
+    return dir === directory || worktrees.has(dir)
   }
 
   function existingDirectory(ref?: LocationRef): string {
@@ -330,27 +332,29 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
   }
 
   function forward(events: ReadonlyArray<HostEvent>) {
-    for (const event of events) {
-      if (TRANSCRIPT_EVENTS.has(event.type)) {
-        const sid = eventSessionId(event)
-        if (sid && !watchedSessions.has(sid)) continue
-      }
-      if (event.type === "session.deleted") {
-        const sid = eventSessionId(event)
-        if (sid && watchedSessions.delete(sid)) {
-          host.watch?.([...watchedSessions])
+    batch(() => {
+      for (const event of events) {
+        if (TRANSCRIPT_EVENTS.has(event.type)) {
+          const sid = eventSessionId(event)
+          if (sid && !watchedSessions.has(sid)) continue
         }
-      }
-      const { project: _, ...rest } = event
-      if (CATALOG_EVENTS.has(event.type)) {
-        invalidateHarnesses()
-        for (const dir of activeDirectories) {
-          emit({ ...rest, location: { directory: dir } })
+        if (event.type === "session.deleted") {
+          const sid = eventSessionId(event)
+          if (sid && watchedSessions.delete(sid)) {
+            host.watch?.([...watchedSessions])
+          }
         }
-        continue
+        const { project: _, ...rest } = event
+        if (CATALOG_EVENTS.has(event.type)) {
+          invalidateHarnesses()
+          for (const dir of activeDirectories) {
+            emit({ ...rest, location: { directory: dir } })
+          }
+          continue
+        }
+        emit(rest)
       }
-      emit(rest)
-    }
+    })
   }
 
   function checkHarnessInBackground(entry: HarnessEntry): Promise<void> {
@@ -540,14 +544,20 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
           manual: input.manual === true,
         })
         if (result.removed.length) {
+          for (const removed of result.removed) worktrees.delete(path.resolve(removed))
+          shared?.invalidateWorktrees(directory)
           emit({ type: "worktree.updated", data: { projectID: projectId(directory) }, location: { directory } })
         }
         return result
       },
       async remove(input) {
-        const target = path.isAbsolute(input.directory) ? path.resolve(input.directory) : directory
+        if (!path.isAbsolute(input.directory)) {
+          throw new MiClientError("BadRequestError", `${input.directory} is not an absolute worktree path`)
+        }
+        const target = path.resolve(input.directory)
         await removeGitWorktree(directory, target, input.force === true)
         worktrees.delete(target)
+        shared?.invalidateWorktrees(directory)
         emit({
           type: "worktree.updated",
           data: { projectID: input.projectID?.trim() || projectId(directory) },
@@ -612,7 +622,7 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
       async limits(input) {
         const dir = requestedDirectory(input?.location)
         if (input?.refresh) {
-          const list = await refreshLimits().catch(() => harnesses())
+          const list = await refreshLimits(true).catch(() => harnesses())
           return { location: { directory: dir }, data: Catalog.usageLimits(list) }
         }
         const list = await harnesses()

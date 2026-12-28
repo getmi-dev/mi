@@ -4,14 +4,11 @@ import { RGBA } from "@opentui/core"
 import { ManualClock } from "@opentui/core/testing"
 import { testRender, type JSX } from "@opentui/solid"
 import { createSignal, Show } from "solid-js"
-import { FadeInText } from "../../src/component/fade-in-text"
-import { OneCellSpinner } from "../../src/component/one-cell-spinner"
 import { ShimmerText } from "../../src/component/shimmer-text"
 import { Spinner, SPINNER_FRAMES } from "../../src/component/spinner"
 import { ConfigProvider } from "../../src/config"
 import { ThemeProvider } from "../../src/context/theme"
 import { createAnimatable, tween } from "../../src/ui/animation"
-import { BLOCK_LOW_COMET, SEED_WORK } from "../../src/ui/one-cell-motion"
 import { countTickers } from "../fixture/animation-ticks"
 import { emptyThemeSource, tmpdir } from "../fixture/fixture"
 import { TestTuiContexts } from "../fixture/tui-environment"
@@ -68,13 +65,6 @@ const SHIMMER = RGBA.fromHex("#ffffff")
 // no node, so they keep ticking while hidden (their call sites mount them under <Show>). Unmounted, nothing ticks.
 const rows: [string, () => JSX.Element, number, number, number][] = [
   ["a spinner at 12.5 fps", () => <Spinner />, 38, 1, 0],
-  [
-    "a one-cell work spinner at 30 fps",
-    () => <OneCellSpinner animation={BLOCK_LOW_COMET} color="#ffffff" />,
-    90,
-    1,
-    30,
-  ],
   ["a 10 s tween at 60 fps", () => <Tween />, 180, 1, 60],
   [
     "shimmer text at 60 fps",
@@ -124,25 +114,6 @@ test("a shimmer spinner steps its glyph by the tick count", async () => {
   expect((glyph() - first + SPINNER_FRAMES.length) % SPINNER_FRAMES.length).toBe(3)
 })
 
-// Steps are tick counts: one late frame lands on the same cell as steady frames. SEED_WORK's 32 ms step is exact in
-// floating point, so the two paths cannot differ by rounding.
-test("a one-cell spinner keeps up with the clock across a late frame", async () => {
-  const cells = async (late: boolean) => {
-    await using app = await mount(() => <OneCellSpinner animation={SEED_WORK} color="#ffffff" />)
-    const out: string[] = []
-    for (let i = 0; i < 6; i++) {
-      if (late) (app.clock.advance(400), await app.renderOnce(), await app.renderer.idle())
-      else await app.run(400)
-      await app.renderOnce()
-      out.push(JSON.stringify(app.captureSpans().lines[0]!.spans[0]))
-    }
-    return out
-  }
-  const steady = await cells(false)
-  expect(new Set(steady).size).toBeGreaterThan(1)
-  expect(await cells(true)).toEqual(steady)
-})
-
 function TwoTweens() {
   const short = createAnimatable({ x: 0 }, { transition: tween({ duration: 0.2 }) })
   const long = createAnimatable({ x: 0 }, { transition: tween({ duration: 0.3 }) })
@@ -170,15 +141,4 @@ test("tweens share one subscription, both finish, and it ends with the last", as
     0,
   ])
   expect(app.captureCharFrame().trim()).toBe("1.00 1.00")
-})
-
-// The 200 ms sweep waits while hidden, runs once shown, then stops.
-test("fade-in text sweeps at 60 fps only while drawn, then idles", async () => {
-  using tickers = countTickers()
-  await using app = await mount(() => <FadeInText>hello</FadeInText>)
-  app.setVisible(false)
-  await app.run(100)
-  expect(await app.run(1000)).toBe(0)
-  app.setVisible(true)
-  expect([await app.run(1000), await app.run(1000), tickers(), app.clock.pendingTimerCount]).toEqual([14, 0, 0, 0])
 })

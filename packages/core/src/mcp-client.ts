@@ -3,6 +3,7 @@
 // `~/.config/mi/config.json`.
 import { existsSync, readFileSync } from "node:fs"
 import os from "node:os"
+import pkg from "../package.json"
 import { MI_SERVER, MI_TOOL_TIMEOUT_S } from "./delegation"
 import { miDirs, resolveConfigFile } from "./dirs"
 import { StdioRpc } from "./drivers/stdio-rpc"
@@ -11,7 +12,7 @@ import { isHttpUrl, isRecord, parseMcp, type McpServer } from "./mcp"
 export const MI_MCP_URL_ENV = "MI_MCP_URL"
 
 const PROTOCOL_VERSION = "2025-11-25"
-const CLIENT_INFO = { name: "mi-cli", version: "0.2.1" }
+const CLIENT_INFO = { name: "mi-cli", version: pkg.version }
 const DEFAULT_TIMEOUT_MS = 60_000
 const MAX_LIST_PAGES = 50
 
@@ -78,8 +79,12 @@ export function resolveMcpServers(options: { configFile?: string; env?: NodeJS.P
 // ── MCP Client Operations ────────────────────────────────────────────────────────────────────
 
 /** Lists all tools exposed by an MCP server (handling cursor pagination). */
-export async function listMcpTools(server: McpServer, timeoutMs?: number): Promise<McpToolInfo[]> {
-  return withMcpClient(server, timeoutMs, async (rpc) => {
+export async function listMcpTools(
+  server: McpServer,
+  timeoutMs?: number,
+  env?: NodeJS.ProcessEnv,
+): Promise<McpToolInfo[]> {
+  return withMcpClient(server, timeoutMs, env, async (rpc) => {
     const tools: McpToolInfo[] = []
     let cursor: string | undefined
     for (let page = 0; page < MAX_LIST_PAGES; page++) {
@@ -107,8 +112,9 @@ export async function callMcpTool(
   toolName: string,
   args: Record<string, unknown> = {},
   timeoutMs?: number,
+  env?: NodeJS.ProcessEnv,
 ): Promise<McpToolCallResult> {
-  return withMcpClient(server, timeoutMs, async (rpc) => {
+  return withMcpClient(server, timeoutMs, env, async (rpc) => {
     const result = await rpc.request("tools/call", { name: toolName, arguments: args })
     const content = (Array.isArray(result.content) ? result.content : [])
       .filter(isRecord)
@@ -142,10 +148,15 @@ export function formatMcpToolResult(result: McpToolCallResult): string {
 
 // ── Transport Internals ──────────────────────────────────────────────────────────────────────
 
-async function withMcpClient<T>(server: McpServer, timeoutOverride: number | undefined, fn: (rpc: RpcSession) => Promise<T>): Promise<T> {
+async function withMcpClient<T>(
+  server: McpServer,
+  timeoutOverride: number | undefined,
+  envOverride: NodeJS.ProcessEnv | undefined,
+  fn: (rpc: RpcSession) => Promise<T>,
+): Promise<T> {
   const timeoutMs =
     timeoutOverride ?? (server.type === "remote" && server.toolTimeout ? server.toolTimeout * 1000 : DEFAULT_TIMEOUT_MS)
-  return server.type === "remote" ? withHttpClient(server, timeoutMs, fn) : withStdioClient(server, timeoutMs, fn)
+  return server.type === "remote" ? withHttpClient(server, timeoutMs, fn) : withStdioClient(server, timeoutMs, envOverride, fn)
 }
 
 async function withHttpClient<T>(
@@ -183,14 +194,22 @@ async function withHttpClient<T>(
         const body = (await response.text().catch(() => "")).trim()
         throw new Error(`MCP server "${server.name}" returned HTTP ${response.status}${body ? `: ${body.slice(0, 300)}` : ""}`)
       }
-      if (!expectReply) return undefined
+      if (!expectReply) {
+        await response.body?.cancel().catch(() => undefined)
+        return undefined
+      }
+
+      const id = payload.id as number | string | undefined
+      const isSse = (response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")
+      if (isSse && response.body) {
+        const parsed = await readSseJsonRpc(response.body, id)
+        if (!parsed) throw new Error(`MCP server "${server.name}" returned an unexpected response`)
+        return parsed
+      }
 
       const raw = await response.text()
       if (!raw.trim()) return undefined
-      const id = payload.id as number | string | undefined
-      const parsed = (response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")
-        ? parseSseJsonRpc(raw, id)
-        : parseJsonRpcBody(raw, id)
+      const parsed = isSse ? parseSseJsonRpc(raw, id) : parseJsonRpcBody(raw, id)
       if (!parsed) throw new Error(`MCP server "${server.name}" returned an unexpected response`)
       return parsed
     } finally {
@@ -218,10 +237,12 @@ async function withHttpClient<T>(
 async function withStdioClient<T>(
   server: Extract<McpServer, { type: "local" }>,
   timeoutMs: number,
+  envOverride: NodeJS.ProcessEnv | undefined,
   fn: (rpc: RpcSession) => Promise<T>,
 ): Promise<T> {
+  const baseEnv = envOverride ?? process.env
   const env = {
-    ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+    ...Object.fromEntries(Object.entries(baseEnv).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
     ...server.env,
   }
   const client = new StdioRpc({
@@ -290,4 +311,62 @@ function parseSseJsonRpc(raw: string, expectedId: number | string | undefined): 
     }
   }
   return flush() ?? fallback
+}
+
+/** Reads an SSE stream incrementally and resolves as soon as the matching JSON-RPC reply arrives. */
+async function readSseJsonRpc(
+  body: ReadableStream<Uint8Array>,
+  expectedId: number | string | undefined,
+): Promise<JsonRpcResponse | undefined> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let dataLines: string[] = []
+  let fallback: JsonRpcResponse | undefined
+
+  const flush = (): JsonRpcResponse | undefined => {
+    if (dataLines.length === 0) return undefined
+    const parsed = parseJsonRpcBody(dataLines.join("\n").trim(), expectedId)
+    dataLines = []
+    if (!parsed) return undefined
+    if (expectedId !== undefined && parsed.id === expectedId) return parsed
+    if (parsed.result !== undefined || parsed.error !== undefined) fallback = parsed
+    return undefined
+  }
+
+  const processLine = (rawLine: string): JsonRpcResponse | undefined => {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
+    if (line === "") return flush()
+    if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart())
+    return undefined
+  }
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (value) {
+        buffer += decoder.decode(value, { stream: true })
+        for (;;) {
+          const nl = buffer.indexOf("\n")
+          if (nl < 0) break
+          const match = processLine(buffer.slice(0, nl))
+          buffer = buffer.slice(nl + 1)
+          if (match) {
+            await reader.cancel().catch(() => undefined)
+            return match
+          }
+        }
+      }
+      if (done) {
+        buffer += decoder.decode()
+        if (buffer.length > 0) {
+          const match = processLine(buffer)
+          if (match) return match
+        }
+        return flush() ?? fallback
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
 }

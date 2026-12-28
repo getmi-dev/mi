@@ -59,10 +59,11 @@ export function useSessionDiffSummary(
   const trigger = createMemo(() => {
     const id = sessionID()
     if (!id) return undefined
-    const messages = data.session.message.list(id)
     const status = data.session.status(id)
     const revert = data.session.get(id)?.revert?.messageID ?? ""
-    return `${id}:${messages.length}:${status}:${revert}`
+    // Avoid spawning `git diff` mid-turn on every streaming message append; refresh when idle, switching sessions, or reverting.
+    const count = status === "running" ? "running" : String(data.session.message.list(id).length)
+    return `${id}:${count}:${status}:${revert}`
   })
 
   let lastSessionID: string | undefined

@@ -43,26 +43,10 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
   const out = overrides.stdout ?? ((text: string) => console.log(text))
   const err = overrides.stderr ?? ((text: string) => console.error(text))
 
-  if (argv[0] === "-h" || argv[0] === "--help" || argv[0] === "help") {
-    out(MCP_HELP)
-    return 0
-  }
-
-  let command = "list"
-  let rest = [...argv]
-  if (rest[0] && !rest[0].startsWith("-")) {
-    command = rest[0]
-    rest = rest.slice(1)
-  }
-  if (!["list", "describe", "call"].includes(command)) {
-    err(`mi mcp: unknown command "${command}" (use list, describe, or call)`)
-    return 2
-  }
-
   let parsed: ReturnType<typeof parseArgs>
   try {
     parsed = parseArgs({
-      args: rest,
+      args: [...argv],
       allowPositionals: true,
       options: {
         stdin: { type: "boolean", default: false },
@@ -76,9 +60,20 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
     return 2
   }
 
-  if (parsed.values.help) {
+  if (parsed.values.help || parsed.positionals[0] === "help") {
     out(MCP_HELP)
     return 0
+  }
+
+  let command = "list"
+  let positionals = parsed.positionals
+  if (positionals.length > 0) {
+    command = positionals[0]!
+    positionals = positionals.slice(1)
+  }
+  if (!["list", "describe", "call"].includes(command)) {
+    err(`mi mcp: unknown command "${command}" (use list, describe, or call)`)
+    return 2
   }
 
   const env = overrides.env ?? process.env
@@ -99,10 +94,13 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
   }
 
   const resolved = resolveMcpServers({ configFile, env, home })
+  if (resolved.invalid > 0 && !asJson) {
+    err(`mi mcp: skipped ${resolved.invalid} invalid MCP server ${resolved.invalid === 1 ? "entry" : "entries"} in ${configFile}`)
+  }
   const findServer = (name: string) => resolved.servers.find((server) => server.name === name)
 
   try {
-    if (command === "list" && parsed.positionals.length === 0) {
+    if (command === "list" && positionals.length === 0) {
       if (asJson) {
         out(
           JSON.stringify(
@@ -137,16 +135,16 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
     }
 
     if (command === "list") {
-      if (parsed.positionals.length !== 1) {
+      if (positionals.length !== 1) {
         err("mi mcp list: usage `mi mcp list [server]`")
         return 2
       }
-      const server = findServer(parsed.positionals[0]!)
+      const server = findServer(positionals[0]!)
       if (!server) {
-        err(unknownServerMessage(parsed.positionals[0]!, resolved.servers, resolved.hasSessionMi))
+        err(unknownServerMessage(positionals[0]!, resolved.servers, resolved.hasSessionMi))
         return 1
       }
-      const tools = await listMcpTools(server, timeoutMs)
+      const tools = await listMcpTools(server, timeoutMs, env)
       if (asJson) {
         out(JSON.stringify(tools, null, 2))
         return 0
@@ -164,17 +162,17 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
     }
 
     if (command === "describe") {
-      if (parsed.positionals.length !== 2) {
+      if (positionals.length !== 2) {
         err("mi mcp describe: usage `mi mcp describe <server> <tool>`")
         return 2
       }
-      const [serverName, toolName] = parsed.positionals as [string, string]
+      const [serverName, toolName] = positionals as [string, string]
       const server = findServer(serverName)
       if (!server) {
         err(unknownServerMessage(serverName, resolved.servers, resolved.hasSessionMi))
         return 1
       }
-      const tool = (await listMcpTools(server, timeoutMs)).find((item) => item.name === toolName)
+      const tool = (await listMcpTools(server, timeoutMs, env)).find((item) => item.name === toolName)
       if (!tool) {
         err(`mi mcp describe: tool "${toolName}" not found on server "${server.name}"`)
         return 1
@@ -184,11 +182,11 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
     }
 
     // call
-    if (parsed.positionals.length < 2 || parsed.positionals.length > 3) {
+    if (positionals.length < 2 || positionals.length > 3) {
       err("mi mcp call: usage `mi mcp call <server> <tool> [json]`")
       return 2
     }
-    const [serverName, toolName, positionalJson] = parsed.positionals as [string, string, string | undefined]
+    const [serverName, toolName, positionalJson] = positionals as [string, string, string | undefined]
     const server = findServer(serverName)
     if (!server) {
       err(unknownServerMessage(serverName, resolved.servers, resolved.hasSessionMi))
@@ -218,7 +216,7 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
       args = parsedInput as Record<string, unknown>
     }
 
-    const result = await callMcpTool(server, toolName, args, timeoutMs)
+    const result = await callMcpTool(server, toolName, args, timeoutMs, env)
     if (asJson) {
       out(JSON.stringify(result, null, 2))
       return result.isError ? 1 : 0

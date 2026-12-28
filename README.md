@@ -94,7 +94,7 @@ mi
 2. Type a prompt and press <kbd>Enter</kbd>. Toggle between **build** and **plan** mode with <kbd>Shift+Tab</kbd>.
 3. Roll back turns and files with `/undo`, or switch permission modes with `/mode`.
 
-Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi instructions` and `mi skills` — see [CLI](docs/pages/cli.md).
+Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi instructions`, `mi skills`, and `mi mcp` — see [CLI](docs/pages/cli.md).
 
 ## Harnesses
 

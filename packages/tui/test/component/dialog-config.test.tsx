@@ -449,4 +449,36 @@ describe("DialogConfig form", () => {
       await ctx.dispose()
     }
   })
+
+  test("keeps subagents master/preset toggles coherent and guards backdrop requestClose on unsaved edits", async () => {
+    const ctx = await mountForm({
+      width: 120,
+      height: 34,
+      initialConfig: { subagents: false, sandbox: "auto" },
+      current: "subagents",
+    })
+    try {
+      await ctx.app.waitForFrame((frame) => frame.includes("Subagents") && frame.includes("off"))
+      // Individual presets should read as off when master subagents is false
+      ctx.app.mockInput.pressArrow("down")
+      await ctx.app.waitForFrame((frame) => /Preset: @reviewer\s+‹\s*○ off\s*›/.test(frame))
+
+      // Enabling one preset while master is off turns master on and keeps other presets off
+      ctx.app.mockInput.pressKey(" ")
+      await ctx.app.waitForFrame((frame) => frame.includes("unsaved"))
+
+      // Backdrop close (dialog.requestClose) should prompt discard confirmation instead of silently dropping edits
+      ctx.dialog.requestClose()
+      await ctx.app.waitForFrame((frame) => frame.includes("Discard") && frame.includes("unsaved changes?"))
+      ctx.app.mockInput.pressEscape()
+      await ctx.app.waitForFrame((frame) => !frame.includes("unsaved changes?"))
+
+      // Save and verify only reviewer is enabled while scout & worker stay disabled
+      ctx.app.mockInput.pressKey("s", { ctrl: true })
+      await until(() => ctx.dialog.stack.length === 0)
+      expect(ctx.savedConfig.subagents).toEqual({ scout: false, worker: false })
+    } finally {
+      await ctx.dispose()
+    }
+  })
 })
