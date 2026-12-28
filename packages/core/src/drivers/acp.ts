@@ -60,7 +60,7 @@ import { discoverSkillOrigins, standardSkillSources, type SkillDirSource } from 
 export { withTimeout }
 export const message = errorMessage
 
-const CLIENT_INFO = { name: "mi", title: "Mi", version: "0.1.0" }
+const CLIENT_INFO = { name: "mi", title: "Mi", version: "0.2.0" }
 const INTERRUPT_TIMEOUT_MS = 10_000
 export const PROBE_TIMEOUT_MS = DEFAULT_PROBE_TIMEOUT_MS
 const COMMANDS_WAIT_MS = 2_000

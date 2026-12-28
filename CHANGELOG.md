@@ -6,19 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Added
 
 - **Cross-harness shared skills & global instructions sync:** `mi skills` / `/skills` for syncing and toggling `~/.agents/skills` across installed harnesses, and `mi instructions` / `/instructions` for syncing shared `AGENTS.md` (with optional per-harness sidecars).
 - **Native Claude Code & Codex quota refresh:** `/usage` and the session status bar refresh 5-hour, weekly, and per-model rate limits natively for Claude Code and Codex.
 - **Sectioned draft-mode `/settings` form:** Replaced the flat settings list with a sectioned draft-mode form covering both `config.json` and `style.toml` with live preview and fuzzy search.
 - **`builtinTools` configuration:** Opt out of individual or all built-in Mi MCP tools (`subagent`, `switch_harness`, `session_read`, `sudo`) in `config.json`, with zero MCP server `instructions` sent.
+- **Project `.mi/themes/*.toml` discovery:** Discover and hot-reload custom TOML palette themes from `<project>/.mi/themes/` alongside global themes.
 
 ### Changed
 
-- **Unified one-line status bar:** Replaced the vertical left sidebar, home footer, and duplicate prompt footer with one unified status bar (`sidebar.inspector`: `bottom` by default, or `top`) combining clickable workspace, context, subagents, modified files, todos, cost, plan limits, and shortcut hints.
+- **Unified one-line status bar:** Replaced the vertical left sidebar, home footer, and duplicate prompt footer with one unified status bar (`sidebar.inspector`: `bottom` by default docked directly beneath the prompt, or a transparent `top` bar with working indicator and shortcut hints under the prompt) combining clickable workspace, context, subagents, modified files, todos, cost, plan limits, and shortcut hints.
 - **OpenCode via ACP & direct `MiClient`:** Migrated the OpenCode driver to `opencode acp`, removed the in-process HTTP/SSE `packages/bridge` facade and `@opencode/client`/`@opencode/util` dependencies, and upgraded all built-in themes and palettes to native v2.
 - **Hardened `sudo` & read-only sandbox:** Simplified `sudo` to native OS dialogs (`pkexec` / SecurityAgent) with mandatory one-shot TUI confirmation, and hid and blocked `sudo` whenever any OS sandbox (`workspace-write` or `read-only`) is active.
 - **Trimmed worktrees:** Scoped built-in worktrees to isolated subagent worktrees (`@worker`, `worktree: true`) plus `/worktrees` inspection and safe auto-cleanup.
+
+### Fixed
+
+- Unified `projectId` hashing across core and TUI so `/sessions` reliably matches current-project sessions.
+- Detected signed-out Claude Code SDK accounts cleanly, suppressed duplicate auth notices, and excluded signed-out harnesses from catalog models and default model selection.
+- Updated Codex protocol types for `codex-cli 0.180.0`, parsed YAML block-scalar skill descriptions, indexed inline `!` shell output in `/find`, and polished `/skills`, `/models`, `/usage`, and `/agents` interactions.
 
 ### Removed
 
@@ -40,4 +49,5 @@ Initial public alpha release of Mi — one open-source terminal UI for every cod
 - **Analytics, mining & customization:** Local SQLite token/friction analytics (`/stats`, `mi stats`), read-only session mining (`/improve`, `mi improve`), 6 built-in layout presets (`opencode`, `claude`, `codex`, `pi`, `gemini`, `fx`), and 24 built-in themes hot-reloaded from `~/.config/mi/style.toml`.
 - **Standalone release packaging & docs site:** Prebuilt tarballs for Linux and macOS (`x64` and `arm64`) with bundled syntax grammars, plus static documentation at [getmi.dev](https://getmi.dev).
 
+[0.2.0]: https://github.com/getmi-dev/mi/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/getmi-dev/mi/releases/tag/v0.1.0

@@ -69,7 +69,7 @@ import protocolVersion from "./codex-protocol/VERSION" with { type: "text" }
 
 /** Codex's own opt-outs, as launch overrides: no analytics. */
 const LAUNCH_CONFIG = ["-c", "analytics.enabled=false"]
-const CLIENT = { name: "mi", title: "Mi", version: "0.1.0" }
+const CLIENT = { name: "mi", title: "Mi", version: "0.2.0" }
 const INTERRUPT_TIMEOUT_MS = 10_000
 const INTERRUPT_SETTLE_MS = 5_000
 const BG_CLEAN_TIMEOUT_MS = 5_000
