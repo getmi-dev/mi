@@ -68,6 +68,7 @@ export function DialogUsage() {
   const local = useLocal()
   const dialog = useDialog()
   const theme = useTheme().surface("dialog")
+  dialog.setSize("large")
   onMount(() => limits.load(true))
   const key = (model: ModelInfo) => `${model.providerID}/${model.id}`
   // Mi: the harness of the current model, which is the current session's.

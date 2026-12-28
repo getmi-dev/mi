@@ -88,8 +88,8 @@ export function parseSmokeArgs(argv: ReadonlyArray<string>): SmokeOptions {
 
 async function runOne(id: string, driver: Driver, options: SmokeOptions): Promise<"pass" | "skip" | "fail"> {
   const status = await driver.status()
-  if (!status.installed || status.problem) {
-    console.log(`[skip] ${id}: ${status.problem ?? "not installed"}`)
+  if (!status.installed || status.signedIn === false || status.problem) {
+    console.log(`[skip] ${id}: ${status.problem ?? (status.installed ? "not signed in" : "not installed")}`)
     return "skip"
   }
   const model = options.model ?? status.defaultModel ?? status.models[0]?.id ?? "default"

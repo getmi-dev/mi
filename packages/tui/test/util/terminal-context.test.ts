@@ -86,6 +86,7 @@ describe("terminal-context", () => {
     expect(describeTerminal({ TERM_PROGRAM: "kitty", HERDR_ENV: "1" })).toBe("kitty in herdr")
     expect(describeTerminal({ TERM: "xterm-256color", CMUX_WORKSPACE_ID: "ws-1" })).toBe("xterm-256color in cmux")
     expect(describeTerminal({ TERM: "xterm-256color", ZELLIJ_SESSION_NAME: "dev" })).toBe("xterm-256color in zellij")
+    expect(describeTerminal({ TERM_PROGRAM: "tmux", TERM_PROGRAM_VERSION: "3.8", TMUX: "/tmp/tmux-1000/default,1,0" })).toBe("tmux 3.8")
     expect(describeTerminal({ TERM: "xterm-256color" })).toBe("xterm-256color")
   })
 })

@@ -198,11 +198,15 @@ function promptMetadataLayout(input: {
 }) {
   const agent = input.terminalWidth < 44 ? undefined : input.agent
   const provider = input.terminalWidth < 44 ? "" : input.provider
+  // Avoid repeating the harness name when the model's display name already starts with `<Harness> / ` (e.g. OpenCode).
+  const prefix = provider ? `${provider} / ` : ""
+  const model =
+    prefix && input.model.toLowerCase().startsWith(prefix.toLowerCase()) ? input.model.slice(prefix.length) : input.model
   const limit = input.limit
   const selection = { variant: input.variant, runtime: input.runtime, limit }
   const candidates: Layout[] = [
-    { agent, auto: input.auto, model: input.model, provider, ...selection },
-    { agent, model: input.model, provider, ...selection },
+    { agent, auto: input.auto, model, provider, ...selection },
+    { agent, model, provider, ...selection },
     { agent, model: input.model, ...selection },
   ]
   const measure = (layout: Layout) => stringWidth(text(layout, input.items, input.separator))

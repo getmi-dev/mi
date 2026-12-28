@@ -20,6 +20,6 @@ export function describeTerminal(env: TerminalEnv = process.env) {
   const program = env.TERM_PROGRAM || env.TERM || "unknown"
   const version = env.TERM_PROGRAM_VERSION ? ` ${env.TERM_PROGRAM_VERSION}` : ""
   const mux = detectMultiplexer(env)
-  const multiplexer = mux ? ` in ${mux}` : ""
+  const multiplexer = mux && program.toLowerCase() !== mux.toLowerCase() ? ` in ${mux}` : ""
   return `${program}${version}${multiplexer}`
 }

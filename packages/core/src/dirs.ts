@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import os from "node:os"
 import path from "node:path"
 
@@ -26,4 +27,9 @@ export function miDirs(env: NodeJS.ProcessEnv = process.env, home = os.homedir()
 /** Resolves Mi's main config file (`config.json`). */
 export function resolveConfigFile(configDir: string): string {
   return path.join(configDir, "config.json")
+}
+
+/** Stable project identifier shared across core and TUI for a canonical project directory. */
+export function projectId(directory: string): string {
+  return `proj_${createHash("sha256").update(directory).digest("hex").slice(0, 16)}`
 }

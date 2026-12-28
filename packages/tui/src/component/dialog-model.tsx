@@ -90,6 +90,7 @@ function DialogConnectedModels(props: { onSelect: (providerID: string, modelID: 
           const favorite = isFavorite(value)
           return {
             value,
+            modelID: model.id,
             providerID: model.providerID,
             providerName: provider?.name ?? model.providerID,
             title: model.name,
@@ -115,7 +116,7 @@ function DialogConnectedModels(props: { onSelect: (providerID: string, modelID: 
     if (needle)
       return prioritizeFavorites(
         sortModelOptions(
-          fuzzysort.go(needle, modelOptions(), { keys: ["title", "category"] }).map((item) => item.obj),
+          fuzzysort.go(needle, modelOptions(), { keys: ["title", "modelID", "category"] }).map((item) => item.obj),
           false,
         ),
         favoritePriority,
@@ -201,7 +202,7 @@ function DialogConnectedModels(props: { onSelect: (providerID: string, modelID: 
       emptyView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
           <text fg={theme.text.muted} wrapMode="word">
-            No harness ready. Check /harnesses, or install Claude Code, Codex, Antigravity or Copilot.
+            No harness ready. Check /harnesses, or install Claude Code, Codex, Antigravity, Copilot or OpenCode.
           </text>
         </box>
       }

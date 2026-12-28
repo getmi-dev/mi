@@ -283,4 +283,46 @@ describe("files, vcs, attachments & shared cache", () => {
     expect(caught?.data?.forceRequired).toBe(true)
     await client.worktree.remove({ directory: realpathSync(wtDir), force: true })
   })
+
+  test("session.list filters by current location project.id cleanly", async () => {
+    const loc = await client.location.get()
+    const created = await client.session.create({ model: { providerID: "fake", id: "m1" } })
+    const listed = await client.session.list({ project: loc.project.id })
+    expect(listed.data.map((s) => s.id)).toContain(created.id)
+  })
+
+  test("Catalog.models and defaultModel omit signed-out harnesses and prefer signed-in ready harnesses", () => {
+    const entries = [
+      {
+        id: "claude",
+        name: "Claude Code",
+        status: {
+          installed: true,
+          signedIn: false,
+          problem: "Claude Code is not signed in. Run `claude` and sign in.",
+          models: [{ id: "default", name: "Default" }],
+          defaultModel: "default",
+          checkedAt: 1,
+        },
+      },
+      {
+        id: "codex",
+        name: "Codex",
+        status: {
+          installed: true,
+          signedIn: true,
+          models: [{ id: "gpt-6.3-astra", name: "GPT-6.3-Astra" }],
+          defaultModel: "gpt-6.3-astra",
+          checkedAt: 1,
+        },
+      },
+    ]
+    expect({
+      models: Catalog.models(entries).map((m) => `${m.providerID}/${m.id}`),
+      defaultModel: Catalog.defaultModel(entries),
+    }).toEqual({
+      models: ["codex/gpt-6.3-astra"],
+      defaultModel: { providerID: "codex", id: "gpt-6.3-astra" },
+    })
+  })
 })

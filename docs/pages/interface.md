@@ -13,8 +13,8 @@ Mi wraps every harness in one workspace designed to live inside terminal multipl
 
 Place the one-line status bar with `sidebar.inspector` in `config.json` (or `/settings`):
 
-- **`bottom` (default):** Minimal one-line status strip pinned to the bottom edge of the terminal.
-- **`top`:** Same one-line status strip pinned to the top edge of the terminal. Legacy `"left"` / `"show"` values map to `"top"`, and `"right"` / `"auto"` / `"off"` / `"hide"` map to `"bottom"`.
+- **`bottom` (default):** Minimal one-line status strip directly under the prompt with workspace, session metrics, working indicator, and shortcut hints on the same row.
+- **`top`:** Transparent one-line status strip at the top edge for workspace and session metrics, while the working indicator and `shift+tab` / `ctrl+p` hints stay under the prompt. Legacy `"left"` / `"show"` values map to `"top"`, and `"right"` / `"auto"` / `"off"` / `"hide"` map to `"bottom"`.
 
 Flip between `bottom` and `top` anytime with <kbd>leader</kbd> <kbd>b</kbd>. Customize which items appear (`location`, `model`, `usage`, `hints`) under `[prompt] status` in [`style.toml`](styling.md#prompt).
 

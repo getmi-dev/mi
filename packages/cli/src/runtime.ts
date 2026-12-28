@@ -149,7 +149,7 @@ export function createConfigStore(
         const tmp = `${configPath}.${process.pid}.tmp`
         mkdirSync(path.dirname(configPath), { recursive: true })
         try {
-          writeFileSync(tmp, JSON.stringify(next, null, 2))
+          writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`)
           renameSync(tmp, configPath)
         } catch (error) {
           rmSync(tmp, { force: true })

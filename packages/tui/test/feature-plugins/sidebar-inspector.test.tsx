@@ -167,7 +167,8 @@ test("sidebar.inspector defaults to bottom, supports top/bottom, and maps legacy
   expect(defaultLines.at(-1)).toContain("$0.14")
   expect(defaultLines.at(-1)).toContain("ctrl+p commands")
   expect(defaultLines[0]).not.toContain("18.4K 9%")
-  // No duplicate second status bar line directly above the bottom bar.
+  // Bottom bar sits directly beneath the prompt box (same line as its footer, no extra gap or duplicate row).
+  expect(defaultLines.at(-2)).toContain("╹")
   expect(defaultLines.at(-2)).not.toContain("18.4K")
   expect(defaultLines.at(-2)).not.toContain("ctrl+p commands")
 
@@ -184,15 +185,21 @@ test("sidebar.inspector defaults to bottom, supports top/bottom, and maps legacy
     const first = value.split("\n")[0] ?? ""
     return first.includes("18.4K 9%") && first.includes("◆1") && first.includes("+16 -4") && first.includes("☐2")
   })
-  const topLines = topFrame.split("\n")
+  const topLines = topFrame.trimEnd().split("\n")
   expect(topLines[0]).toContain("18.4K 9%")
   expect(topLines[0]).toContain("◆1")
   expect(topLines[0]).toContain("+16 -4")
   expect(topLines[0]).toContain("☐2")
   expect(topLines[0]).toContain("$0.14")
-  expect(topLines[0]).toContain("ctrl+p commands")
+  expect(topLines[0]).not.toContain("shift+tab plan")
+  expect(topLines[0]).not.toContain("ctrl+p commands")
+  // One blank row separates the transparent top bar from the transcript below.
+  expect(topLines[1]?.trim()).toBe("")
+  // Working bar and mode/command hints stay directly under the prompt in top mode.
+  expect(topLines.at(-1)).toContain("shift+tab plan")
+  expect(topLines.at(-1)).toContain("ctrl+p commands")
   expect(topLines.at(-1)).not.toContain("18.4K 9%")
-  expect(topLines.at(-1)).not.toContain("ctrl+p commands")
+  expect(topLines.at(-1)).not.toContain("◆1")
 
   // Legacy "left" maps cleanly to the top one-line status bar without crashing.
   await using legacyLeft = await createAppFixture({

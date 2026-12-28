@@ -56,6 +56,7 @@ export type AutocompleteOption = {
   description?: string
   isDirectory?: boolean
   onSelect?: () => void
+  onComplete?: () => void
   path?: string
   kind?: "skill" | "agent" | "reference" | "mi" | "harness" | "mcp"
   kindLabel?: string
@@ -405,7 +406,8 @@ export function Autocomplete(props: {
             aliases: [...entry.aliases],
             description: entry.description,
             kind: entry.source,
-            onSelect: entry.arguments ? () => insertSlash(entry.name) : () => entry.command.run(),
+            onSelect: () => entry.command.run(),
+            ...(entry.arguments ? { onComplete: () => insertSlash(entry.name) } : {}),
           }
         : entry.kind === "skill"
           ? {
@@ -507,7 +509,7 @@ export function Autocomplete(props: {
     setStore("selected", selected)
   }
 
-  function select() {
+  function select(complete = false) {
     const selected = options()[store.selected]
     if (!selected) {
       // Nothing selectable (e.g. "No matching ..." popup): close without erasing the token and let Enter submit.
@@ -516,7 +518,7 @@ export function Autocomplete(props: {
       return false
     }
     hide(true)
-    selected.onSelect?.()
+    ;(complete && selected.onComplete ? selected.onComplete : selected.onSelect)?.()
   }
 
   function expandDirectory() {
@@ -593,7 +595,7 @@ export function Autocomplete(props: {
             return
           }
 
-          select()
+          select(true)
         },
       },
     ],

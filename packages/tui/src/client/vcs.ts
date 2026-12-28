@@ -1,13 +1,10 @@
 // Git VCS lookups and worktree removal for the TUI window's workspace.
-import { createHash } from "node:crypto"
 import { stat } from "node:fs/promises"
 import path from "node:path"
+import { projectId } from "@mi-code/core"
 import { MiClientError, type VcsFileStatus, type VcsInfo } from "./types"
 
-/** Stable project identifier matching `packages/core/src/core.ts` (`projectId`). */
-export function projectId(directory: string): string {
-  return `proj_${createHash("sha256").update(directory).digest("hex").slice(0, 16)}`
-}
+export { projectId }
 
 async function git(directory: string, args: string[]) {
   const proc = Bun.spawn(["git", ...args], { cwd: directory, stdout: "pipe", stderr: "pipe" })

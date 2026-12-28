@@ -23,6 +23,8 @@ export const HARNESS_SIGN_IN: Record<string, string> = {
 }
 
 export const usable = (harness: HarnessEntry) => harness.status.installed
+const ready = (harness: HarnessEntry) =>
+  harness.status.installed && harness.status.signedIn !== false && !harness.status.problem
 
 export function providers(list: ReadonlyArray<HarnessEntry>): ProviderInfo[] {
   return list.filter(usable).map((harness) => ({
@@ -34,7 +36,12 @@ export function providers(list: ReadonlyArray<HarnessEntry>): ProviderInfo[] {
 }
 
 export function models(list: ReadonlyArray<HarnessEntry>): ModelInfo[] {
-  return list.filter(usable).flatMap((harness) =>
+  const readyHarnesses = list.filter(ready)
+  const ordered = [
+    ...readyHarnesses.filter((harness) => harness.status.signedIn === true),
+    ...readyHarnesses.filter((harness) => harness.status.signedIn !== true),
+  ]
+  return ordered.flatMap((harness) =>
     (harness.status?.models ?? []).map((model) => ({
       id: model.id,
       modelID: model.id,
@@ -52,7 +59,11 @@ export function models(list: ReadonlyArray<HarnessEntry>): ModelInfo[] {
 }
 
 export function defaultModel(list: ReadonlyArray<HarnessEntry>): ModelRef | undefined {
-  const harness = list.find((item) => usable(item) && item.status?.models.length)
+  const withModels = list.filter((item) => usable(item) && item.status?.models.length)
+  const harness =
+    withModels.find((item) => ready(item) && item.status.signedIn === true) ??
+    withModels.find(ready) ??
+    withModels[0]
   const model =
     harness?.status?.models.find((item) => item.id === harness.status?.defaultModel) ?? harness?.status?.models[0]
   return harness && model ? { providerID: harness.id, id: model.id } : undefined

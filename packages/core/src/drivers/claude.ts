@@ -138,9 +138,14 @@ export class ClaudeDriver extends BaseDriver<ClaudeRuntime> {
       const plan = skipOAuth
         ? init.account.subscriptionType
         : claudePlanLabel(meta?.tier, init.account.subscriptionType ?? meta?.subscriptionType)
+      const hasAuthSource = (value: string | undefined) => Boolean(value && value !== "none")
+      const signedIn = Boolean(
+        init.account.email || hasAuthSource(init.account.apiKeySource) || hasAuthSource(init.account.tokenSource),
+      )
       return {
         installed: true,
-        signedIn: Boolean(init.account.email || init.account.apiKeySource || init.account.tokenSource),
+        signedIn,
+        ...(!signedIn ? { problem: assistantError("authentication_failed") } : {}),
         ...(init.account.email ? { account: init.account.email } : {}),
         ...(plan ? { plan } : {}),
         models: init.models.map((model) => ({
@@ -259,6 +264,7 @@ class ClaudeSession implements DriverSession {
   private costSoFar = 0
   /** Token counts from the latest `message_start`, preserved across partial `message_delta` usage frames. */
   private lastTokens: TokenUsageInfo | undefined
+  private lastAssistantError: string | undefined
   private interruptTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -598,48 +604,65 @@ class ClaudeSession implements DriverSession {
     }
     const blocks = subagent ? subagent.blocks : this.blocks
     const tools = subagent ? subagent.tools : this.tools
-    for (const [index, block] of message.message.content.entries()) {
-      if (!block || typeof block !== "object") continue
-      if (block.type === "text" || block.type === "thinking") {
-        const text = block.type === "text" ? block.text : block.thinking
-        const streamed = [...blocks.values()].find((item) => item.type === block.type && !item.done)
-        // Thinking Claude keeps to itself arrives empty.
-        if (!text && !streamed?.text) {
+    const errorReason = message.error ? assistantError(message.error) : undefined
+    if (errorReason && !subagent) this.lastAssistantError = errorReason
+    const hasTools = message.message.content.some(
+      (block) =>
+        block &&
+        typeof block === "object" &&
+        (block.type === "tool_use" ||
+          block.type === "server_tool_use" ||
+          block.type === "mcp_tool_use" ||
+          (typeof block.type === "string" && block.type.endsWith("_tool_result"))),
+    )
+    const hasStreamed = [...blocks.values()].some((item) => Boolean(item.text))
+    // When Claude emits a synthetic error-only assistant frame (e.g. "Not logged in · Please run /login"),
+    // skip the duplicate prose and notice so the failing turn result reports the error once.
+    const skipSyntheticErrorText = Boolean(errorReason && !subagent && !hasTools && !hasStreamed)
+    if (!skipSyntheticErrorText) {
+      for (const [index, block] of message.message.content.entries()) {
+        if (!block || typeof block !== "object") continue
+        if (block.type === "text" || block.type === "thinking") {
+          const text = block.type === "text" ? block.text : block.thinking
+          const streamed = [...blocks.values()].find((item) => item.type === block.type && !item.done)
+          // Thinking Claude keeps to itself arrives empty.
+          if (!text && !streamed?.text) {
+            if (streamed) streamed.done = true
+            continue
+          }
+          const id = streamed?.id ?? `${message.uuid}:${index}`
+          if (!streamed && text) this.emitEvent({ type: block.type === "text" ? "text.delta" : "reasoning.delta", id, delta: text }, subagent)
           if (streamed) streamed.done = true
-          continue
+          this.emitEvent({ type: block.type === "text" ? "text.done" : "reasoning.done", id, text }, subagent)
+        } else if (block.type === "tool_use" || block.type === "server_tool_use" || block.type === "mcp_tool_use") {
+          if (tools.has(block.id)) continue
+          const input = (block.input ?? {}) as Record<string, unknown>
+          const call = claudeTool(block.id, block.name, input)
+          tools.set(block.id, call)
+          this.emitEvent({ type: "tool.started", call }, subagent)
+          if (block.name === "Task" || block.name === "Agent") {
+            this.startSubagent({
+              key: block.id,
+              toolUseId: block.id,
+              ...(subagent ? { parentKey: subagent.key } : {}),
+              ...(textField(input.description) ? { title: textField(input.description)! } : {}),
+              ...(textField(input.subagent_type) ? { agent: textField(input.subagent_type)! } : {}),
+              ...(textField(input.prompt) ? { prompt: textField(input.prompt)! } : {}),
+              ...(textField(input.model) ? { model: textField(input.model)! } : {}),
+              backgrounded: input.run_in_background === true,
+            })
+          }
+        } else if (typeof block.type === "string" && block.type.endsWith("_tool_result") && "tool_use_id" in block && typeof block.tool_use_id === "string") {
+          const call = tools.get(block.tool_use_id)
+          if (!call) continue
+          tools.delete(block.tool_use_id)
+          const resultBlock = block as { content?: unknown; is_error?: boolean }
+          const result = claudeToolResult(call, serverToolResultBlock(resultBlock), undefined)
+          this.emitEvent({ type: "tool.done", id: call.id, ...result }, subagent)
         }
-        const id = streamed?.id ?? `${message.uuid}:${index}`
-        if (!streamed && text) this.emitEvent({ type: block.type === "text" ? "text.delta" : "reasoning.delta", id, delta: text }, subagent)
-        if (streamed) streamed.done = true
-        this.emitEvent({ type: block.type === "text" ? "text.done" : "reasoning.done", id, text }, subagent)
-      } else if (block.type === "tool_use" || block.type === "server_tool_use" || block.type === "mcp_tool_use") {
-        if (tools.has(block.id)) continue
-        const input = (block.input ?? {}) as Record<string, unknown>
-        const call = claudeTool(block.id, block.name, input)
-        tools.set(block.id, call)
-        this.emitEvent({ type: "tool.started", call }, subagent)
-        if (block.name === "Task" || block.name === "Agent") {
-          this.startSubagent({
-            key: block.id,
-            toolUseId: block.id,
-            ...(subagent ? { parentKey: subagent.key } : {}),
-            ...(textField(input.description) ? { title: textField(input.description)! } : {}),
-            ...(textField(input.subagent_type) ? { agent: textField(input.subagent_type)! } : {}),
-            ...(textField(input.prompt) ? { prompt: textField(input.prompt)! } : {}),
-            ...(textField(input.model) ? { model: textField(input.model)! } : {}),
-            backgrounded: input.run_in_background === true,
-          })
-        }
-      } else if (typeof block.type === "string" && block.type.endsWith("_tool_result") && "tool_use_id" in block && typeof block.tool_use_id === "string") {
-        const call = tools.get(block.tool_use_id)
-        if (!call) continue
-        tools.delete(block.tool_use_id)
-        const resultBlock = block as { content?: unknown; is_error?: boolean }
-        const result = claudeToolResult(call, serverToolResultBlock(resultBlock), undefined)
-        this.emitEvent({ type: "tool.done", id: call.id, ...result }, subagent)
       }
+      if (errorReason && subagent) this.emitEvent({ type: "notice", level: "error", text: errorReason }, subagent)
     }
-    if (message.error) this.emitEvent({ type: "notice", level: "error", text: assistantError(message.error) }, subagent)
   }
 
   private toolResults(message: Extract<SDKMessage, { type: "user" }>, subagent?: ClaudeSubagent) {
@@ -693,9 +716,10 @@ class ClaudeSession implements DriverSession {
     if (interrupted) return this.finishTurn({ outcome: "interrupted" })
     if (message.subtype === "success" && !message.is_error) return this.finishTurn({ outcome: "succeeded" })
     const text =
-      message.subtype === "success"
+      this.lastAssistantError ??
+      (message.subtype === "success"
         ? message.result
-        : message.errors.join("\n") || message.subtype.replaceAll("_", " ")
+        : message.errors.join("\n") || message.subtype.replaceAll("_", " "))
     this.finishTurn({ outcome: "failed", error: { type: message.terminal_reason ?? "harness", message: text || "Claude Code failed" } })
   }
 
@@ -712,6 +736,7 @@ class ClaudeSession implements DriverSession {
     this.tools.clear()
     this.answers.clear()
     this.lastTokens = undefined
+    this.lastAssistantError = undefined
     this.running = false
     this.interrupting = false
     this.host.emit({ type: "turn.completed", ...input, ...(this.lastAssistant ? { checkpoint: this.lastAssistant } : {}) })

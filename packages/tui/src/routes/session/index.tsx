@@ -22,6 +22,7 @@ import { useSessionLinks } from "../../ui/session-link"
 import { useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
 import { Spinner, SPINNER_FRAMES } from "../../component/spinner"
 import { PatchDiff } from "../../component/patch-diff"
+import { useStatusBarEdge } from "../../component/horizontal-session-status"
 import { useTheme, useThemes } from "../../context/theme"
 import { BoxRenderable, ScrollBoxRenderable, addDefaultParsers, TextAttributes, RGBA } from "@opentui/core"
 import { Prompt, type PromptRef } from "../../component/prompt"
@@ -996,12 +997,14 @@ export function Session(props: {
   // The prompt refocuses itself once it is visible again.
   const closeFind = () => {
     findSeek = undefined
+    clearMessageNavigation()
     batch(() => {
       setFindOpen(false)
       setFindQuery("")
       setFindSelected(undefined)
       setFindShown(reconcile({}))
     })
+    if (scroll && !scroll.isDestroyed) updateAwayFromBottom()
   }
   // Find lives in the prompt's place, so a permission, form or composer that replaces the prompt closes it.
   createEffect(
@@ -1662,6 +1665,7 @@ export function Session(props: {
                   {(row, index) => (
                     <SessionRowView
                       row={row}
+                      first={index() === 0}
                       message={(messageID) => data.session.message.get(route.sessionID, messageID)}
                       boundaryID={boundaries()[index() + hidden()]}
                     />
@@ -1786,19 +1790,26 @@ export function Session(props: {
 
 type SessionRowViewProps = {
   row: SessionRow
+  first?: boolean
   message: (messageID: string) => SessionMessageInfo | undefined
   boundaryID?: string
 }
 
 function SessionRowView(props: SessionRowViewProps) {
   const style = useStyle().style
+  const statusBarEdge = useStatusBarEdge()
   const [target, setTarget] = createSignal<BoxRenderable>()
   useEntryAnchor({
     entry: () => (props.row.type === "group" ? undefined : props.row),
     node: target,
   })
   return (
-    <box ref={setTarget} id={sessionRowID(props.row, props.boundaryID)} marginTop={style.messages.spacing} flexShrink={0}>
+    <box
+      ref={setTarget}
+      id={sessionRowID(props.row, props.boundaryID)}
+      marginTop={props.first && statusBarEdge() === "top" ? 0 : style.messages.spacing}
+      flexShrink={0}
+    >
       <Switch>
         <Match when={props.row.type === "group" ? props.row : undefined}>
           {(row) => (
@@ -2460,6 +2471,7 @@ function ShellMessage(props: { message: Extract<SessionMessageInfo, { type: "she
 
   return (
     <ShellDisplay
+      messageID={props.message.id}
       shellID={props.message.shellID}
       command={props.message.command}
       status={props.message.status === "running" ? "running" : "completed"}
@@ -3087,6 +3099,7 @@ function stoppedShell(part: SessionMessageAssistantTool, metadata: Record<string
 
 function ShellDisplay(props: {
   part?: SessionMessageAssistantTool
+  messageID?: string
   shellID?: string
   command?: string
   workdir?: string
@@ -3221,13 +3234,27 @@ function ShellDisplay(props: {
           <Show
             when={isRunning()}
             fallback={
-              <text
-                fg={theme.text.base}
-                wrapMode={expanded() ? "word" : "char"}
-                maxHeight={expanded() ? undefined : 2}
+              <Show
+                when={props.messageID}
+                fallback={
+                  <text
+                    fg={theme.text.base}
+                    wrapMode={expanded() ? "word" : "char"}
+                    maxHeight={expanded() ? undefined : 2}
+                  >
+                    {limitedInput()}
+                  </text>
+                }
               >
-                {limitedInput()}
-              </text>
+                {(id) => (
+                  <FindText
+                    part={{ messageID: id(), partID: "shell:command", text: limitedInput() }}
+                    fg={theme.text.base}
+                    wrapMode={expanded() ? "word" : "char"}
+                    maxHeight={expanded() ? undefined : 2}
+                  />
+                )}
+              </Show>
             }
           >
             <box flexDirection="row" gap={1}>
@@ -3244,7 +3271,14 @@ function ShellDisplay(props: {
             </box>
           </Show>
           <Show when={limitedOutput()}>
-            <text fg={theme.text.muted}>{limitedOutput()}</text>
+            <Show when={props.messageID} fallback={<text fg={theme.text.muted}>{limitedOutput()}</text>}>
+              {(id) => (
+                <FindText
+                  part={{ messageID: id(), partID: "shell:output", text: limitedOutput() }}
+                  fg={theme.text.muted}
+                />
+              )}
+            </Show>
           </Show>
         </Show>
         <Show when={props.background}>
