@@ -22,6 +22,7 @@ import {
   resolveBuildId,
   resolveDirectory,
   resolveEffectiveMode,
+  resolveFallbackHostCommand,
   resolveHostCommand,
   resolveSelfBinary,
   rotateLog,
@@ -129,7 +130,13 @@ const windowEnv = Object.fromEntries(
   Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
 )
 
-const host = new HostClient({ dirs, build: resolveBuildId(isBuilt, pkg.version), command: hostCommand, log })
+const host = new HostClient({
+  dirs,
+  build: resolveBuildId(isBuilt, pkg.version),
+  command: hostCommand,
+  fallbackCommand: () => resolveFallbackHostCommand(isBuilt, selfBinary),
+  log,
+})
 let client: { close?(): void; notify?(toast: { title?: string; message: string; variant: "info" | "success" | "warning" | "error" }): void } | undefined
 
 let reported = false

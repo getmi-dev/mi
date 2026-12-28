@@ -31,8 +31,9 @@ function validateDaemonArgs(name: "host" | "ui", description: string, args: stri
 
 if (process.argv[2] === "host") {
   validateDaemonArgs("host", "Run the shared background host daemon (normally started automatically).", process.argv.slice(3))
-  const { runHost } = await import("@mi-code/core/host")
-  await runHost({ build: process.env.MI_BUILD ?? "dev" })
+  const [{ runHost }, { default: pkg }] = await Promise.all([import("@mi-code/core/host"), import("../package.json")])
+  const isBuilt = import.meta.url.includes("/$bunfs/") || import.meta.url.includes("/~BUN/")
+  await runHost({ build: isBuilt ? pkg.version : (process.env.MI_BUILD ?? "dev") })
 } else if (process.argv[2] === "ui") {
   validateDaemonArgs("ui", "Run the shared background UI daemon (normally started automatically).", process.argv.slice(3))
   const { runUiDaemon } = await import("./ui-daemon")

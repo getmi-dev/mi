@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { HostClient, resolveConfigFile } from "@mi-code/core"
@@ -13,6 +13,7 @@ import {
   resolveBuildId,
   resolveDirectory,
   resolveEffectiveMode,
+  resolveFallbackHostCommand,
   resolveHostCommand,
   resolveSelfBinary,
   rotateLog,
@@ -437,5 +438,23 @@ describe("scripts", () => {
 
     expect(resolveBuildId(true, "0.1.0")).toBe("0.1.0")
     expect(resolveBuildId(false, "0.1.0", dir)).toMatch(/^dev-\d+$/)
+  })
+
+  test("resolveFallbackHostCommand resolves stable executable launcher when built binary is missing", () => {
+    const dir = tempDir("mi-fallback-cmd-")
+    const oldRuntime = path.join(dir, "Cellar/mi/0.2.0/libexec/mi-runtime")
+    const stableBin = path.join(dir, "bin/mi")
+    mkdirSync(path.dirname(stableBin), { recursive: true })
+    writeFileSync(stableBin, "#!/bin/sh\n")
+    chmodSync(stableBin, 0o755)
+
+    expect(resolveFallbackHostCommand(false, oldRuntime, stableBin)).toBeUndefined()
+    expect(resolveFallbackHostCommand(true, oldRuntime, stableBin)).toEqual({ command: stableBin, args: ["host"] })
+    expect(resolveFallbackHostCommand(true, oldRuntime, "mi", (cmd) => (cmd === "mi" ? stableBin : null))).toEqual({
+      command: stableBin,
+      args: ["host"],
+    })
+    expect(resolveFallbackHostCommand(true, stableBin, stableBin, () => stableBin)).toBeUndefined()
+    expect(resolveFallbackHostCommand(true, oldRuntime, path.join(dir, "missing"), () => null)).toBeUndefined()
   })
 })

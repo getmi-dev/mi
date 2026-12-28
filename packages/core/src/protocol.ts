@@ -77,3 +77,28 @@ export function eventSessionId(event: { readonly data?: unknown }): string | und
   const data = event.data as { sessionID?: unknown } | undefined
   return typeof data?.sessionID === "string" ? data.sessionID : undefined
 }
+
+const DEV_TS_RE = /^dev-(\d+)$/
+const isDevBuild = (value: string) => value === "dev" || DEV_TS_RE.test(value)
+
+/**
+ * Decides whether a connecting client should retire an idle host of another build.
+ * Rejects older or unversioned (pre-0.2.2) callers so stale processes never kill a newer host during upgrades.
+ */
+export function shouldRetireHost(
+  hostBuild: string,
+  clientBuild: string | undefined,
+  hostProtocol: number,
+  clientProtocol?: number,
+): boolean {
+  if (clientProtocol !== undefined && clientProtocol !== hostProtocol) return clientProtocol > hostProtocol
+  if (!clientBuild || clientBuild === hostBuild) return false
+  try {
+    return Bun.semver.order(clientBuild, hostBuild) > 0
+  } catch {}
+  const hostDev = DEV_TS_RE.exec(hostBuild)
+  const clientDev = DEV_TS_RE.exec(clientBuild)
+  if (hostDev && clientDev) return Number(clientDev[1]) > Number(hostDev[1])
+  if (isDevBuild(clientBuild) !== isDevBuild(hostBuild)) return isDevBuild(clientBuild)
+  return true
+}
