@@ -6,7 +6,7 @@ const mi: MiSlashCommand[] = [
   { id: "session.compact", title: "Compact session", slash: { name: "compact" } },
   { id: "session.new", title: "New session", slash: { name: "new", aliases: ["clear"] } },
   { id: "session.list", title: "Sessions", slash: { name: "sessions", aliases: ["resume", "continue"] } },
-  { id: "session.cd", title: "Change directory", slash: { name: "cd", aliases: ["cwd"], arguments: true } },
+  { id: "worktrees.open", title: "Inspect worktrees", slash: { name: "worktrees", aliases: ["worktree"] } },
   { id: "status.show", title: "View session status", slash: { name: "status" } },
   { id: "palette.only", title: "No slash" },
 ]
@@ -18,7 +18,7 @@ test("hides harness commands Mi already runs through the harness, and keeps the 
     commands: mi,
     harness: [{ name: "model" }, { name: "compact" }, { name: "clear" }, { name: "goal", description: "Set a goal" }],
   })
-  expect(names(catalog)).toEqual(["mi:models", "mi:compact", "mi:new", "mi:sessions", "mi:cd", "mi:status", "harness:goal"])
+  expect(names(catalog)).toEqual(["mi:models", "mi:compact", "mi:new", "mi:sessions", "mi:worktrees", "mi:status", "harness:goal"])
   expect(catalog.conflicts).toEqual([])
 })
 
@@ -40,7 +40,7 @@ test("built-in aliases resolve directly to Mi commands", () => {
   expect(findSlash(catalog.entries, "clear")).toMatchObject({ kind: "mi", name: "new", aliases: ["clear"] })
   expect(findSlash(catalog.entries, "model")).toMatchObject({ kind: "mi", name: "models", aliases: ["model"] })
   expect(findSlash(catalog.entries, "resume")).toMatchObject({ name: "sessions", aliases: ["resume", "continue"] })
-  expect(findSlash(catalog.entries, "cwd")).toMatchObject({ name: "cd", arguments: true })
+  expect(findSlash(catalog.entries, "worktree")).toMatchObject({ name: "worktrees", aliases: ["worktree"] })
 })
 
 test("config renames, aliases and hides commands, Mi's and the harness's", () => {
@@ -48,10 +48,10 @@ test("config renames, aliases and hides commands, Mi's and the harness's", () =>
     commands: mi,
     harness: [{ name: "goal" }, { name: "code-review" }, { name: "mcp" }],
     harnessID: "claude",
-    overrides: { compact: "squash", cd: { aliases: ["chdir"] }, status: false, "claude:code-review": "cr", mcp: false },
+    overrides: { compact: "squash", worktrees: { aliases: ["wt"] }, status: false, "claude:code-review": "cr", mcp: false },
   })
   expect(findSlash(catalog.entries, "squash")).toMatchObject({ kind: "mi", aliases: ["compact"] })
-  expect(findSlash(catalog.entries, "chdir")).toMatchObject({ name: "cd", arguments: true })
+  expect(findSlash(catalog.entries, "wt")).toMatchObject({ name: "worktrees" })
   expect(findSlash(catalog.entries, "status")).toBeUndefined()
   expect(findSlash(catalog.entries, "cr")).toMatchObject({ kind: "harness", harnessName: "code-review" })
   expect(findSlash(catalog.entries, "mcp")).toBeUndefined()

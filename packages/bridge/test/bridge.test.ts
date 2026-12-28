@@ -233,10 +233,6 @@ describe("sessions", () => {
     expect((await call("POST", "/api/session/ses_val/revert/stage", {})).status).toBe(400)
     expect((await call("PATCH", "/api/session/ses_val/inbox/msg_1", { delivery: "queue" })).status).toBe(400)
     expect((await call("PATCH", "/api/session/ses_val/inbox/msg_1", {})).status).toBe(400)
-
-    // Reserved segment does not crash session move handler.
-    expect((await call("POST", "/api/session/active/move", { directory: project })).status).toBe(400)
-    expect((await call("POST", "/api/session/ses_val/move", {})).status).toBe(400)
   })
 })
 
@@ -395,66 +391,46 @@ describe("vcs and worktrees", () => {
     ])
   })
 
-  test("session move expands ~, resolves relative paths against the session directory, and rejects nonexistent targets", async () => {
-    const subpkg = path.join(project, "subpkg")
-    mkdirSync(subpkg)
-    const regularFile = path.join(project, "plain.txt")
-    writeFileSync(regularFile, "hi\n")
-
-    await call("POST", "/api/session", { id: "ses_cd", model: { providerID: "fake", id: "m1" } })
-
-    // Relative path resolves against session's current directory (project -> project/subpkg -> project).
-    expect((await call("POST", "/api/session/ses_cd/move", { directory: "subpkg" })).status).toBe(204)
-    expect(core.store.session("ses_cd")?.directory).toBe(subpkg)
-    expect((await call("POST", "/api/session/ses_cd/move", { directory: ".." })).status).toBe(204)
-    expect(core.store.session("ses_cd")?.directory).toBe(project)
-
-    // `~` expands to home directory.
-    expect((await call("POST", "/api/session/ses_cd/move", { directory: "~" })).status).toBe(204)
-    expect(core.store.session("ses_cd")?.directory).toBe(os.homedir())
-
-    // Nonexistent path returns 404 LocationNotFoundError and leaves session directory unchanged.
-    const missing = await call("POST", "/api/session/ses_cd/move", { directory: path.join(project, "nonexistent") })
-    expect(missing.status).toBe(404)
-    expect(missing.body._tag).toBe("LocationNotFoundError")
-    expect(core.store.session("ses_cd")?.directory).toBe(os.homedir())
-
-    // Regular file returns 400 and leaves session directory unchanged.
-    const notDir = await call("POST", "/api/session/ses_cd/move", { directory: regularFile })
-    expect(notDir.status).toBe(400)
-    expect(core.store.session("ses_cd")?.directory).toBe(os.homedir())
-  })
-
-  test("worktree list marks linked worktrees, create validates names, dirty delete requires force, and events emit", async () => {
+  test("worktree inspection lists linked worktrees with status, dirty delete requires force, and removed move/create routes are rejected", async () => {
     initGitRepo(project)
 
-    expect((await call("POST", "/api/worktree", { name: ".." })).status).toBe(400)
-    expect((await call("POST", "/api/worktree", { name: "." })).status).toBe(400)
-    expect((await call("POST", "/api/worktree", { name: "-bad" })).status).toBe(400)
-    expect((await call("POST", "/api/worktree", { from: "--orphan" })).status).toBe(400)
+    expect((await call("POST", "/api/worktree", { name: "feature-1" })).status).toBe(400)
+    expect((await call("POST", "/api/session/ses_cd/move", { directory: project })).status).toBe(400)
 
-    const created = await call("POST", "/api/worktree", { name: "feature-1" })
-    expect(created.status).toBe(200)
-    const wtDir = created.body.directory as string
+    const created = await core.createWorktree({ project, name: "feature-1" })
+    const wtDir = created.directory
     expect(wtDir).toContain(path.join(root, "worktrees"))
-    expect(forwarded).toContain("worktree.updated")
 
-    const list = await call("GET", "/api/worktree")
-    expect(list.status).toBe(200)
-    const mainEntry = list.body.find((item: { directory: string }) => realpathSync(item.directory) === realpathSync(project))
-    const linkedEntry = list.body.find((item: { directory: string }) => realpathSync(item.directory) === realpathSync(wtDir))
-    expect(mainEntry.strategy).toBeUndefined()
-    expect(linkedEntry.strategy).toBe("git")
+    const inspected = await call("POST", "/api/rpc/mi.worktree/list", { input: {} })
+    expect(inspected.status).toBe(200)
+    expect(inspected.body.output).toHaveLength(1)
+    expect(inspected.body.output[0]).toMatchObject({
+      directory: wtDir,
+      branch: "mi/feature-1",
+      managed: true,
+      dirty: false,
+      merged: false,
+      busy: false,
+    })
 
-    // Dirty the worktree so non-forced removal asks for force.
+    // Dirty the worktree so inspection marks dirty and non-forced removal asks for force.
     writeFileSync(path.join(wtDir, "dirty.txt"), "uncommitted")
+    const inspectedDirty = await call("POST", "/api/rpc/mi.worktree/list", { input: {} })
+    expect(inspectedDirty.body.output[0].dirty).toBe(true)
+
     const dirtyRemove = await call("DELETE", "/api/worktree", { directory: wtDir, force: false })
     expect(dirtyRemove.status).toBe(400)
     expect(dirtyRemove.body._tag).toBe("WorktreeError")
     expect(dirtyRemove.body.data?.forceRequired).toBe(true)
 
+    forwarded.length = 0
     const forcedRemove = await call("DELETE", "/api/worktree", { directory: wtDir, force: true })
     expect(forcedRemove.status).toBe(204)
+    expect(forwarded).toContain("worktree.updated")
+
+    const afterDelete = await call("POST", "/api/rpc/mi.worktree/list", { input: {} })
+    expect(afterDelete.body.output).toEqual([])
+    expect(core.store.worktrees()).toEqual([])
 
     forwarded.length = 0
     expect((await call("POST", "/api/worktree/refresh", {})).status).toBe(204)
@@ -463,8 +439,8 @@ describe("vcs and worktrees", () => {
 
   test("worktree cleanup previews and removes merged worktrees Mi created", async () => {
     initGitRepo(project)
-    const created = await call("POST", "/api/worktree", { name: "done" })
-    const wtDir = created.body.directory as string
+    const created = await core.createWorktree({ project, name: "done" })
+    const wtDir = created.directory
     writeFileSync(path.join(wtDir, "done.txt"), "done")
     git(wtDir, "add", ".")
     git(wtDir, "commit", "-m", "done")

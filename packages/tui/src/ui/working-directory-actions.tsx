@@ -6,24 +6,21 @@ import { useDialog, type DialogContext } from "./dialog"
 import { DialogSelect } from "./dialog-select"
 import { useToast } from "./toast"
 
-export function useWorkingDirectoryActions(input: { directory: () => string | undefined; onMove?: () => void }) {
+export function useWorkingDirectoryActions(input: { directory: () => string | undefined }) {
   return usePathActions({
     title: () => "Working directory",
     path: input.directory,
     folder: input.directory,
-    onMove: input.onMove,
   })
 }
 
 /**
- * A click target that opens a menu to copy `path`, open `folder` in the system file manager when this machine has it,
- * and move the session when `onMove` is given.
+ * A click target that opens a menu to copy `path` and open `folder` in the system file manager when this machine has it.
  */
 export function usePathActions(input: {
   title: () => string
   path: () => string | undefined
   folder?: () => string | undefined
-  onMove?: () => void
 }) {
   const clipboard = useClipboard()
   const dialog = useDialog()
@@ -71,16 +68,6 @@ export function usePathActions(input: {
                     }
                     void openPath(folder).catch(toast.error)
                   },
-                },
-              ]
-            : []),
-          ...(input.onMove
-            ? [
-                {
-                  title: "Workspaces",
-                  value: "worktrees.open",
-                  description: "to another working directory",
-                  onSelect: () => void input.onMove?.(),
                 },
               ]
             : []),

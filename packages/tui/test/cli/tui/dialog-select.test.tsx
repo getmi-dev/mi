@@ -55,8 +55,8 @@ async function renderSelect(
               onTrigger: onRow,
             },
             {
-              command: "dialog.worktrees.new",
-              title: "new",
+              command: "dialog.worktrees.refresh",
+              title: "refresh",
               selection: "none",
               onTrigger: onGlobal,
             },
@@ -376,7 +376,7 @@ test("dialog actions run without options while row actions still require a selec
   )
 
   try {
-    app.mockInput.pressKey("a", { ctrl: true })
+    app.mockInput.pressKey("r", { ctrl: true })
     app.mockInput.pressKey("d", { ctrl: true })
 
     expect(global).toBe(1)
@@ -448,8 +448,8 @@ test("footer actions run when filtering leaves no selected row", async () => {
 
     app.mockInput.pressKey("d", { ctrl: true })
     const frame = app.captureCharFrame().split("\n")
-    const row = frame.findIndex((line) => line.includes("new ctrl+a"))
-    await app.mockMouse.click(frame[row]!.indexOf("new ctrl+a") + 1, row)
+    const row = frame.findIndex((line) => line.includes("refresh ctrl+r"))
+    await app.mockMouse.click(frame[row]!.indexOf("refresh ctrl+r") + 1, row)
 
     expect(global).toBe(1)
     expect(rows).toEqual([])

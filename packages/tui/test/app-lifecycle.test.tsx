@@ -2,7 +2,6 @@ import { expect, test } from "bun:test"
 import { createTestRenderer } from "@opentui/core/testing"
 import { Effect, FileSystem } from "effect"
 import { Global } from "@opencode/util/global"
-import path from "node:path"
 import { Writable } from "node:stream"
 import { createEventStream, createFetch, directory, json } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"
@@ -915,113 +914,6 @@ test("new session inherits the active session model", async () => {
   await setup.renderOnce()
   const frame = setup.captureCharFrame()
   expect(frame).toContain("Session Model")
-})
-
-test("keeps the prompt display stable while a new location catalog loads", async () => {
-  const source = process.cwd()
-  const target = path.join(path.parse(source).root, "opencode-target")
-  const locationCatalog = Promise.withResolvers<void>()
-  const catalog = Promise.withResolvers<void>()
-  const providerCatalog = Promise.withResolvers<void>()
-  const locationRequested = Promise.withResolvers<void>()
-  const modelRequested = Promise.withResolvers<void>()
-  await using setup = await createAppFixture({
-    fetch: async (url) => {
-      const requestedDirectory = url.searchParams.get("location[directory]") ?? source
-      const location = {
-        directory: requestedDirectory,
-        project: {
-          id: requestedDirectory === target ? "target" : "source",
-          directory: requestedDirectory,
-          canonical: requestedDirectory,
-        },
-      }
-      if (url.pathname === "/api/location") {
-        if (requestedDirectory === target) {
-          locationRequested.resolve()
-          await locationCatalog.promise
-        }
-        return json(location)
-      }
-      if (url.pathname === "/api/agent") {
-        if (requestedDirectory === target) await catalog.promise
-        return json({
-          location,
-          data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }],
-        })
-      }
-      if (url.pathname === "/api/provider") {
-        if (requestedDirectory === target) await providerCatalog.promise
-        return json({ location, data: [{ id: "provider", name: "Provider" }] })
-      }
-      if (url.pathname === "/api/model") {
-        if (requestedDirectory === target) {
-          modelRequested.resolve()
-          await catalog.promise
-        }
-        return json({
-          location,
-          data: [
-            {
-              id: requestedDirectory === target ? "target-model" : "source-model",
-              providerID: "provider",
-              name: requestedDirectory === target ? "Target Model" : "Source Model",
-              variants: [],
-            },
-          ],
-        })
-      }
-      return undefined
-    },
-  })
-
-  try {
-    await setup.ready
-    await setup.waitForFrame((frame) => frame.includes("Build · Source Model · Provider"))
-    const agentSpan = () =>
-      setup
-        .captureSpans()
-        .lines.flatMap((line) => line.spans)
-        .find((span) => span.text.trim() === "Build")
-    const sourceAgentColor = agentSpan()?.fg.toInts()
-    expect(sourceAgentColor).toBeDefined()
-    await setup.mockInput.typeText(`/cd ${target}`)
-    await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain(`/cd ${target}`)
-    setup.mockInput.pressEscape()
-    setup.mockInput.pressEnter()
-    await Promise.race([
-      locationRequested.promise,
-      Bun.sleep(2_000).then(() => {
-        throw new Error("target location was not requested")
-      }),
-    ])
-    await setup.renderOnce()
-    expect(setup.captureCharFrame()).toContain(target)
-
-    locationCatalog.resolve()
-    await Promise.race([
-      modelRequested.promise,
-      Bun.sleep(2_000).then(() => {
-        throw new Error("target model catalog was not requested")
-      }),
-    ])
-    await setup.renderOnce()
-
-    expect(setup.captureCharFrame()).toContain("Build · Source Model · Provider")
-    expect(agentSpan()?.fg.toInts()).toEqual(sourceAgentColor)
-
-    catalog.resolve()
-    const resolved = await setup.waitForFrame((frame) => frame.includes("Build · Target Model · provider"))
-    expect(resolved).not.toContain("Source Model")
-
-    providerCatalog.resolve()
-    await setup.waitForFrame((frame) => frame.includes("Build · Target Model · Provider"))
-  } finally {
-    locationCatalog.resolve()
-    catalog.resolve()
-    providerCatalog.resolve()
-  }
 })
 
 test("configured app binding opens settings", async () => {

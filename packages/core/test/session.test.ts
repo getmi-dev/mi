@@ -630,47 +630,6 @@ describe("reliability and diffs", () => {
     await waiting
   })
 
-  test("move preserves project, closes open driver, and clears project when moved back", async () => {
-    const worktree = mkdtempSync(path.join(os.tmpdir(), "mi-wt-"))
-    try {
-      const { id } = create()
-      await prompt(id, "msg_1", "hi")
-      const firstDriver = fake.last
-      firstDriver.host.emit({ type: "turn.completed", outcome: "succeeded" })
-      await settle()
-
-      await core.move(id, worktree)
-      expect(firstDriver.closed).toBe(true)
-      expect(core.store.session(id)).toMatchObject({ directory: worktree, project })
-      expect(core.sessions(project).map((s) => s.id)).toContain(id)
-
-      await core.move(id, project)
-      expect(core.store.session(id)?.directory).toBe(project)
-      expect(core.store.session(id)?.project).toBeUndefined()
-    } finally {
-      rmSync(worktree, { recursive: true, force: true })
-    }
-  })
-
-  test("move rejects nonexistent paths and non-directories without mutating the session or closing the driver", async () => {
-    const file = path.join(project, "not-a-dir.txt")
-    writeFileSync(file, "hello\n")
-    const missing = path.join(project, "does-not-exist")
-    const { id } = create()
-    await prompt(id, "msg_1", "hi")
-    const driver = fake.last
-    driver.host.emit({ type: "turn.completed", outcome: "succeeded" })
-    await settle()
-
-    await expect(core.move(id, missing)).rejects.toThrow("does not exist")
-    expect(driver.closed).toBe(false)
-    expect(core.store.session(id)?.directory).toBe(project)
-
-    await expect(core.move(id, file)).rejects.toThrow("is not a directory")
-    expect(driver.closed).toBe(false)
-    expect(core.store.session(id)?.directory).toBe(project)
-  })
-
   test("limits falls back to known() before checkHarness; checkHarness emits skill.updated", async () => {
     const { id } = create()
     await prompt(id, "msg_1", "hi")
@@ -1203,7 +1162,7 @@ describe("reliability and diffs", () => {
     }
   })
 
-  test("session.diff works after moving a forked session to a non-git directory and handles missing snapshots", async () => {
+  test("session.diff works across worktree/project directories and handles missing snapshots", async () => {
     const nonGitDir = mkdtempSync(path.join(os.tmpdir(), "mi-nongit-"))
     try {
       writeFileSync(path.join(project, "note.txt"), "before\n")
@@ -1213,11 +1172,14 @@ describe("reliability and diffs", () => {
       fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
       await core.session(id).settled()
 
-      // Fork the session and move the fork to a non-git directory outside the repo.
+      // Fork the session and simulate a stored session whose directory points elsewhere while `project` retains the repo.
       const forked = await core.fork(id)
-      await core.move(forked.id, nonGitDir)
+      const forkedSession = core.session(forked.id)
+      forkedSession.record.project = project
+      forkedSession.record.directory = nonGitDir
+      forkedSession.save(true)
 
-      const diff = await core.session(forked.id).diff()
+      const diff = await forkedSession.diff()
       expect(diff).toContain("note.txt")
       expect(diff).toContain("-before")
       expect(diff).toContain("+after")
@@ -1227,7 +1189,7 @@ describe("reliability and diffs", () => {
         const { directory: _, ...legacy } = turn
         core.store.saveTurn(legacy)
       }
-      const legacyDiff = await core.session(forked.id).diff()
+      const legacyDiff = await forkedSession.diff()
       expect(legacyDiff).toContain("note.txt")
       expect(legacyDiff).toContain("+after")
 
@@ -1235,7 +1197,7 @@ describe("reliability and diffs", () => {
       for (const turn of core.store.turns(forked.id)) {
         core.store.saveTurn({ ...turn, before: "0".repeat(40) })
       }
-      expect(await core.session(forked.id).diff()).toBe("")
+      expect(await forkedSession.diff()).toBe("")
     } finally {
       rmSync(nonGitDir, { recursive: true, force: true })
     }

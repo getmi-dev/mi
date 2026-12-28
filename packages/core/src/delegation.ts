@@ -1,7 +1,7 @@
 // Mi's own MCP server, `mi`: the host serves it at /mcp/<token> (one token per session) and adds it to every harness
 // session, so the user can ask an agent, in a prompt, to run a subagent on another harness, hand the session to
-// another harness, move the session into a new worktree, read session transcripts, or run
-// sudo. Streamable HTTP without sessions or streams: each POST is answered with JSON once the call is done.
+// another harness, read session transcripts, or run sudo. Streamable HTTP without sessions or streams: each POST is
+// answered with JSON once the call is done.
 import type { HarnessEntry } from "./core"
 import { READ_LIMIT, READ_MAX, type ReadInput } from "./handoff"
 import type { SudoExecInput } from "./sudo"
@@ -42,24 +42,11 @@ export interface SwitchInput {
   readonly prompt?: string
 }
 
-export interface WorktreeInput {
-  /** Branch name for the new worktree (Mi prepends `worktrees.branchPrefix` when omitted). */
-  readonly branch: string
-  /** Commit or branch to start from; defaults to HEAD. */
-  readonly base?: string
-}
-
 /** Mi's built-in sudo runner: confirms in Mi's TUI and prompts via the native OS authentication dialog. */
 export interface SudoTool {
   /** When false, omitted from `tools/list` while still returning policy denials on stale calls. */
   readonly exposed?: boolean
   exec(input: SudoExecInput, signal: AbortSignal): Promise<string>
-}
-
-export interface WorktreeTool {
-  /** When false, omitted from `tools/list` while still returning policy denials on stale calls. */
-  readonly exposed?: boolean
-  run(input: WorktreeInput, signal: AbortSignal): Promise<string>
 }
 
 /** A user custom tool or plugin tool mounted on Mi's MCP server. */
@@ -85,8 +72,6 @@ export interface Delegation {
   readonly switchHarness?: (input: SwitchInput) => string
   /** A page of this session's own transcript. Omit to hide `session_read`. */
   readonly readSession?: (input: ReadInput) => string
-  /** Creates a tracked worktree on a new branch and moves the session into it on turn end. */
-  readonly worktree?: WorktreeTool | ((input: WorktreeInput, signal: AbortSignal) => Promise<string>)
   readonly sudo?: SudoTool
   readonly customTools?: ReadonlyArray<CustomMcpTool>
 }
@@ -98,7 +83,6 @@ export const MI_TOOLS = [
   "subagent",
   "switch_harness",
   "session_read",
-  "worktree",
   "sudo",
 ] as const
 export type MiTool = (typeof MI_TOOLS)[number]
@@ -112,7 +96,6 @@ export function parseBuiltinToolsConfig(value: unknown, subagents?: unknown): Bu
       subagent: false,
       switch_harness: false,
       session_read: false,
-      worktree: false,
       sudo: false,
     }
   }
@@ -120,7 +103,6 @@ export function parseBuiltinToolsConfig(value: unknown, subagents?: unknown): Bu
     subagent: true,
     switch_harness: true,
     session_read: true,
-    worktree: true,
     sudo: true,
   }
   let subagentExplicit = false
@@ -209,13 +191,6 @@ async function answer(message: RpcMessage, delegation: Delegation, signal: Abort
 
 function call(delegation: Delegation, name: unknown, args: Record<string, unknown>, signal: AbortSignal): Promise<string> | string {
   if (typeof name === "string") {
-    if (delegation.worktree && name === "worktree") {
-      const branch = text(args.branch)
-      if (!branch) throw new Error("`branch` is required")
-      const base = text(args.base)
-      const run = typeof delegation.worktree === "function" ? delegation.worktree : delegation.worktree.run
-      return run({ branch, ...(base ? { base } : {}) }, signal)
-    }
     if (delegation.sudo && name === "sudo") return callSudo(delegation.sudo, args, signal)
     const custom = delegation.customTools?.find((tool) => tool.name === name)
     if (custom) return custom.execute(args, signal)
@@ -411,31 +386,9 @@ function tools(delegation: Delegation) {
     inputSchema: tool.inputSchema,
     ...(tool.annotations ? { annotations: tool.annotations } : {}),
   }))
-  const worktreeExposed = isWorktreeExposed(delegation.worktree)
   const sudoExposed = Boolean(delegation.sudo && delegation.sudo.exposed !== false)
-  return [...coreTools, ...(worktreeExposed ? [worktreeTool()] : []), ...(sudoExposed ? sudoTools() : []), ...custom]
+  return [...coreTools, ...(sudoExposed ? sudoTools() : []), ...custom]
 }
-
-function isWorktreeExposed(worktree: Delegation["worktree"]): boolean {
-  if (!worktree) return false
-  return typeof worktree === "function" ? true : worktree.exposed !== false
-}
-
-const worktreeTool = () => ({
-  name: "worktree",
-  title: "Start a worktree",
-  description:
-    "Creates a Git worktree on a new branch where Mi keeps its worktrees, and moves this session into it once your current turn ends, so finish your reply after calling it. Uncommitted changes stay in the current directory.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      branch: { type: "string", description: "Short valid Git branch name (e.g. fix/parser-edge-case); Mi prepends `worktrees.branchPrefix` if omitted" },
-      base: { type: "string", description: "The branch or commit to start from; the session's current commit when left out" },
-    },
-    required: ["branch"],
-    additionalProperties: false,
-  },
-})
 
 function callSudo(sudo: SudoTool, args: Record<string, unknown>, signal: AbortSignal) {
   const command = text(args.command)

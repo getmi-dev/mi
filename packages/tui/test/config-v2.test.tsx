@@ -39,8 +39,12 @@ test("validates unified plugins map, subagents boolean/map, mcp env, instruction
   expect(decodeInfo({ subagents: true })).toEqual({ subagents: true })
   expect(decodeInfo({ builtinTools: false })).toEqual({ builtinTools: false })
   expect(decodeInfo({ builtinTools: true })).toEqual({ builtinTools: true })
+  expect(decodeInfo({ builtinTools: { sudo: false } })).toEqual({
+    builtinTools: { sudo: false },
+  })
+  // Legacy builtinTools.worktree key in existing config.json is ignored gracefully.
   expect(decodeInfo({ builtinTools: { sudo: false, worktree: false } })).toEqual({
-    builtinTools: { sudo: false, worktree: false },
+    builtinTools: { sudo: false },
   })
   expect(() => decodeInfo({ builtinTools: { sudo: "no" } })).toThrow()
   expect(() => decodeInfo({ subagents: { worker: { enabled: false } } })).toThrow()
@@ -240,7 +244,9 @@ test("accepts named command IDs", () => {
     "composer.subagent.select",
     "composer.subagent.interrupt",
     "app.settings",
-    "session.cd",
+    "worktrees.open",
+    "dialog.worktrees.delete",
+    "dialog.worktrees.refresh",
   ]
   const config = resolve(
     decodeInfo({ keybinds: Object.fromEntries(commands.map((command) => [command, "ctrl+alt+z"])) }),
@@ -268,7 +274,17 @@ test("centralizes named command defaults and resolves explicit none", () => {
 })
 
 test("rejects orphaned keybind definitions", () => {
-  expect(decodeInfo({ keybinds: { "app.heap_snapshot": "ctrl+h" } })).toEqual({ keybinds: {} })
+  expect(
+    decodeInfo({
+      keybinds: {
+        "app.heap_snapshot": "ctrl+h",
+        "dialog.worktrees.new": "ctrl+a",
+        "dialog.worktrees.move": "ctrl+g",
+        "dialog.worktree.generate": "tab",
+        "session.cd": "ctrl+k",
+      },
+    }),
+  ).toEqual({ keybinds: {} })
 })
 
 test("uses ctrl+z for input undo when terminal suspend is unavailable", () => {

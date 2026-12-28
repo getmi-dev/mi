@@ -1,6 +1,6 @@
-// The Git worktrees `/worktrees` creates: where they go (`worktrees.location` in config.json), and cleaning them up once
-// their branch is merged or they sit unused. Mi only ever removes worktrees it created (the store tracks them), never
-// the main checkout or a worktree the user made.
+// Git worktrees for isolated subagents: where they go (`worktrees.location` in config.json), inspecting their
+// status for `/worktrees`, and cleaning them up once their branch is merged or they sit unused. Mi only ever
+// auto-removes worktrees it created (the store tracks them), never the main checkout or a worktree the user made.
 import { existsSync, realpathSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -45,6 +45,20 @@ export interface CleanupPlan {
   readonly kept: Array<{ readonly directory: string; readonly reason: "dirty" | "unpushed" | "busy" }>
   /** Records of worktrees that are gone already (removed by hand). */
   readonly forgotten: string[]
+}
+
+/** Status of a linked worktree shown in `/worktrees` for inspection and cleanup. */
+export interface WorktreeStatus {
+  readonly directory: string
+  readonly repo: string
+  readonly branch?: string
+  /** True when Mi created and tracks this worktree (eligible for automatic/bulk cleanup). */
+  readonly managed: boolean
+  readonly dirty: boolean
+  readonly unpushed: boolean
+  readonly merged: boolean
+  readonly busy: boolean
+  readonly created?: number
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -244,6 +258,68 @@ export async function planCleanup(input: {
 async function someAsync<T>(items: ReadonlyArray<T>, test: (item: T) => Promise<boolean>) {
   for (const item of items) if (await test(item)) return true
   return false
+}
+
+/** Inspects linked worktrees of `repo` with dirty, unpushed, merged, and active status. */
+export async function inspectWorktrees(input: {
+  repo: string
+  records: ReadonlyArray<WorktreeRecord>
+  busy?: (directory: string) => boolean
+}): Promise<{ worktrees: WorktreeStatus[]; forgotten: string[] }> {
+  const { repo } = input
+  if (!existsSync(repo)) return { worktrees: [], forgotten: [] }
+  const listed = await listWorktrees(repo)
+  if (!listed) return { worktrees: [], forgotten: [] }
+
+  const repoReal = real(repo)
+  const listedByReal = new Map(listed.map((entry) => [real(entry.directory), entry]))
+  const recordByReal = new Map<string, WorktreeRecord>()
+  const forgotten: string[] = []
+  for (const record of input.records) {
+    const key = real(record.directory)
+    if (!listedByReal.has(key) || !existsSync(record.directory)) {
+      forgotten.push(record.directory)
+      continue
+    }
+    recordByReal.set(key, record)
+  }
+
+  const defaults = await defaultRefs(repo)
+  const worktrees: WorktreeStatus[] = []
+  for (const entry of listed) {
+    const key = real(entry.directory)
+    if (key === repoReal) continue
+    const record = recordByReal.get(key)
+    const busy = Boolean(input.busy?.(entry.directory))
+    const dirty = existsSync(entry.directory) && (await git(entry.directory, ["status", "--porcelain"])).text.trim() !== ""
+    const head = entry.head
+    const merged =
+      record !== undefined &&
+      head !== undefined &&
+      head !== record.base &&
+      (await someAsync(defaults, (ref) => mergedInto(repo, head, ref)))
+    const unpushed =
+      head !== undefined &&
+      !merged &&
+      Number((await git(repo, ["rev-list", "--count", head, "--not", "--remotes", ...defaults])).text.trim() || 0) > 0
+    worktrees.push({
+      directory: record?.directory ?? entry.directory,
+      repo,
+      ...(entry.branch ?? record?.branch ? { branch: entry.branch ?? record?.branch } : {}),
+      managed: record !== undefined,
+      dirty,
+      unpushed,
+      merged,
+      busy,
+      ...(record ? { created: record.created } : {}),
+    })
+  }
+  worktrees.sort((a, b) => {
+    if (a.managed !== b.managed) return a.managed ? -1 : 1
+    if ((a.created ?? 0) !== (b.created ?? 0)) return (b.created ?? 0) - (a.created ?? 0)
+    return a.directory.localeCompare(b.directory)
+  })
+  return { worktrees, forgotten }
 }
 
 /** Removes a planned worktree (and its branch, when merged). */

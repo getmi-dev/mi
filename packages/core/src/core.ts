@@ -52,7 +52,7 @@ import { LiveSession, type PromptInput } from "./session"
 import { Store, type SessionRecord } from "./store"
 import { TrustStore, type ProjectTrustStatus } from "./trust"
 import { ZERO_TOKENS, type SessionView } from "./view"
-import { createWorktree, parseWorktreeSettings, planCleanup, removeWorktree, repoRoot } from "./worktrees"
+import { createWorktree, inspectWorktrees, parseWorktreeSettings, planCleanup, removeWorktree, repoRoot, type WorktreeStatus } from "./worktrees"
 
 export interface CoreOptions {
   readonly dataDir: string
@@ -542,27 +542,6 @@ export class Core {
     )
   }
 
-  /** Moves a session to another directory (a worktree of its project, or back). */
-  async move(id: string, directory: string) {
-    const session = this.session(id)
-    if (session.busy) throw new Error("Stop the session before moving it")
-    let info: ReturnType<typeof statSync>
-    try {
-      info = statSync(directory)
-    } catch {
-      throw new Error(`${directory} does not exist`)
-    }
-    if (!info.isDirectory()) throw new Error(`${directory} is not a directory`)
-    if (session.record.directory === directory) return
-    const project = session.record.project ?? session.record.directory
-    if (directory !== project) session.record.project = project
-    else delete session.record.project
-    session.record.directory = directory
-    await session.closeDriver()
-    session.save(true)
-    session.flush()
-  }
-
   // ── Worktrees ────────────────────────────────────────────────────────────────────────────
 
   private worktreeQueue: Promise<unknown> = Promise.resolve()
@@ -575,17 +554,7 @@ export class Core {
     return { directory: record.directory, branch: record.branch }
   }
 
-  /**
-   * Mi's `worktree` tool: validates the requested branch (with `worktrees.branchPrefix`), checks `git.worktree`,
-   * creates the tracked worktree, and moves the session into it once its current turn ends.
-   */
-  private async worktreeFor(session: LiveSession, input: { branch: string; base?: string }, signal: AbortSignal) {
-    const created = await this.agentWorktree(session, input, signal)
-    void this.moveAfterTurn(session, created.directory)
-    return `Created worktree ${created.directory} on branch ${created.branch} (from ${created.base}). The session moves into it when this turn ends; uncommitted changes stay where they are. End your turn now.`
-  }
-
-  /** A worktree an agent or subagent asked for: validates the branch name, checks `git.worktree`, and tracks it for cleanup. */
+  /** A worktree an isolated subagent asked for: validates the branch name, checks `git.worktree`, and tracks it for cleanup. */
   private async agentWorktree(session: LiveSession, input: { branch: string; base?: string }, signal: AbortSignal) {
     const cwd = session.record.directory
     const base = input.base ?? "HEAD"
@@ -604,14 +573,19 @@ export class Core {
     return { ...created, base, from }
   }
 
-  /** Moves the session once it has no turn running (a queued prompt that starts first runs before the move). */
-  private async moveAfterTurn(session: LiveSession, directory: string) {
-    try {
-      while (session.busy) await session.waitForIdle(MOVE_WAIT_MS)
-      await this.move(session.id, directory)
-    } catch (error) {
-      this.options.log("moving the session into its new worktree failed", { session: session.id, directory, error: String(error) })
-    }
+  /** Linked worktrees for `project`'s repository with dirty, unpushed, merged, and active status. */
+  async listWorktrees(input: { project?: string }): Promise<WorktreeStatus[]> {
+    const repo = input.project ? await repoRoot(input.project) : undefined
+    if (!repo) return []
+    const records = this.store.worktrees().filter((record) => record.repo === repo)
+    const inside = (root: string, directory: string) => directory === root || directory.startsWith(root + path.sep)
+    const { worktrees, forgotten } = await inspectWorktrees({
+      repo,
+      records,
+      busy: (directory) => [...this.live.values()].some((session) => session.busy && inside(directory, session.record.directory)),
+    })
+    for (const directory of forgotten) this.store.deleteWorktree(directory)
+    return worktrees
   }
 
   /**
@@ -852,9 +826,6 @@ export class Core {
       enabled.add("switch_harness")
     }
     if (configured.session_read) enabled.add("session_read")
-    if (configured.worktree && (await repoRoot(record.directory))) {
-      enabled.add("worktree")
-    }
     if (configured.sudo && this.isSudoAvailable()) {
       enabled.add("sudo")
     }
@@ -970,12 +941,10 @@ export class Core {
       }))
       const sandbox = await session.resolvedSandbox()
       const sandboxActive = Boolean(sandbox && sandbox.mode !== "off")
-      const readOnlySandbox = sandbox?.mode === "read-only"
       const isPlan = session.record.agent === "plan"
       const sudoEnabled = enabledTools.has("sudo")
       const sudoBlanketDenied = sudoEnabled ? await session.isActionBlanketDenied("sudo") : true
       const sudoExposed = sudoEnabled && !isPlan && !sandboxActive && !sudoBlanketDenied
-      const worktreeExposed = enabledTools.has("worktree") && !isPlan && !readOnlySandbox
       const delegation: Delegation = {
         harness: session.record.harness,
         harnesses: this.harnesses(),
@@ -985,14 +954,6 @@ export class Core {
           ? { switchHarness: (input) => session.requestSwitch({ ...input, model: input.model ?? this.defaultModel(input.harness) }) }
           : {}),
         ...(enabledTools.has("session_read") ? { readSession: (input) => this.readSessionFor(session, input) } : {}),
-        ...(enabledTools.has("worktree")
-          ? {
-              worktree: {
-                exposed: worktreeExposed,
-                run: (input, signal) => this.worktreeFor(session, input, signal),
-              },
-            }
-          : {}),
         ...(sudoEnabled
           ? {
               sudo: {
@@ -1398,9 +1359,6 @@ export class Core {
     }
   }
 }
-
-/** How long a session the `worktree` tool moves may keep its turn running. */
-const MOVE_WAIT_MS = 24 * 60 * 60_000
 
 /** A request for something that doesn't exist: the TUI shows its message. */
 export class NotFound extends Error {

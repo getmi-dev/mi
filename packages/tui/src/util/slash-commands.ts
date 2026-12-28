@@ -78,7 +78,6 @@ const COVERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "session.compact": ["compact", "compress", "summarize"],
   "session.undo": ["undo", "rewind", "checkpoint", "rollback"],
   "messages.copy": ["copy"],
-  "session.cd": ["cd", "cwd"],
   "prompt.skills": ["skills", "skill"],
   "worktrees.open": ["worktree", "worktrees"],
 }

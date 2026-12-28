@@ -22,8 +22,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/compact` | | Compact the conversation through the harness |
 | `/find` | `/search` | Incremental search across the transcript (<kbd>leader</kbd> <kbd>f</kbd> / <kbd>super+f</kbd>) |
 | `/copy` | | Copy the last reply |
-| `/worktrees` | `/worktree` | Switch, create, move sessions across, or clean up Git worktrees ([Git & worktrees](git-worktrees.md#worktrees)) |
-| `/cd <dir>` | `/cwd` | Change working directory (`~` and relative paths work) |
+| `/worktrees` | `/worktree` | Inspect and clean up leftover Git worktrees ([Git & worktrees](git-worktrees.md#worktrees)) |
 
 ## Models, modes & harnesses
 
@@ -69,7 +68,7 @@ The active harness's slash commands and skills appear alongside Mi's in `/` auto
 
 ## Renaming commands
 
-Common CLI aliases (`/clear`, `/model`, `/resume`, `/config`, `/theme`, `/rewind`, `/worktree`, `/permissions`, `/login`, `/cwd`, `/search`, `/quit`) work out of the box.
+Common CLI aliases (`/clear`, `/model`, `/resume`, `/config`, `/theme`, `/rewind`, `/worktree`, `/permissions`, `/login`, `/search`, `/quit`) work out of the box.
 
 `commands` in `config.json` renames, aliases, or hides individual commands (prefix with `harness:` to target one harness):
 
@@ -77,7 +76,7 @@ Common CLI aliases (`/clear`, `/model`, `/resume`, `/config`, `/theme`, `/rewind
 {
   "commands": {
     "compact": "squash",
-    "cd": { "aliases": ["chdir"] },
+    "worktrees": { "aliases": ["wt"] },
     "status": false,
     "claude:code-review": "cr"
   }

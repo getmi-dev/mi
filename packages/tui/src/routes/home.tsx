@@ -42,10 +42,8 @@ export function Home() {
   })
   let sent = false
 
-  // Track only the route location and (when absent) the default location; location.set
-  // reads other signals internally and tracking them would re-assert the route location
-  // after the user overrides it with /cd. Copy the fields: navigating Home to Home reconciles
-  // the route's location object in place, so tracking the object alone misses the change.
+  // Track only the route location and (when absent) the default location; copy the fields because
+  // navigating Home to Home reconciles the route's location object in place.
   createEffect(() => {
     const target = { ...currentLocation() }
     untrack(() => location.set(target))

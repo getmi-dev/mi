@@ -84,7 +84,7 @@ export function DialogWorkspaceFileChanges(props: {
     >
       <box gap={1}>
         <text fg={theme.text.muted} wrapMode="word">
-          {props.message ?? "Do you want to move these changes with the session?"}
+          {props.message ?? "This worktree has uncommitted file changes."}
         </text>
         <DialogBleed>
           <scrollbox

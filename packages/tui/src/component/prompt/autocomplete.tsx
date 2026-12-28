@@ -24,7 +24,6 @@ import { createStore } from "solid-js/store"
 import { useClient } from "../../context/client"
 import { useData } from "../../context/data"
 import { getScrollAcceleration } from "../../util/scroll"
-import { useTuiPaths } from "../../context/runtime"
 import { useConfig } from "../../config"
 import { useLocation } from "../../context/location"
 import { useTheme } from "../../context/theme"
@@ -34,8 +33,8 @@ import { Locale } from "../../util/locale"
 import type { ChipData, PromptInfo, PromptPartRef } from "../../prompt/history"
 import { useFrecency } from "../../prompt/frecency"
 import { deleteCells } from "../../prompt/content"
-import { Keymap, type KeymapCommand } from "../../context/keymap"
-import { styledCommands, useSlashCatalog } from "./slash"
+import { Keymap } from "../../context/keymap"
+import { useSlashCatalog } from "./slash"
 import type { SkillOrigin } from "../../util/slash-commands"
 import { mentionTriggerIndex, slashTriggerIndex } from "../../prompt/display"
 import type { FileSystemEntry } from "@opencode/client"
@@ -43,11 +42,10 @@ import { Skill } from "@opencode/schema/skill"
 import { stringWidth } from "../../util/string-width"
 import { parseFileLineRange, stripFileLineRange } from "../../prompt/parse"
 import { moveSelection, reconcileSelectionWindow, revealSelectionOffset } from "../../ui/select-controller"
-import { directoryAutocomplete, slashArgumentAutocomplete } from "../../prompt/directory-completion"
 
 export type AutocompleteRef = {
   onInput: (value: string) => void
-  visible: false | "reference" | "command" | "directory"
+  visible: false | "reference" | "command"
   completeQueueableCommand: () => boolean
 }
 
@@ -60,8 +58,6 @@ export type AutocompleteOption = {
   isDirectory?: boolean
   onSelect?: () => void
   path?: string
-  absolute?: string
-  destructive?: { id: string; confirm: string; run: () => void }
   kind?: "skill" | "agent" | "reference" | "mi" | "plugin" | "harness" | "mcp"
   kindLabel?: string
   skillOrigin?: SkillOrigin
@@ -79,8 +75,6 @@ type AutocompleteResults = {
 export function Autocomplete(props: {
   value: string
   sessionID?: string
-  argumentAutocomplete?: (command: KeymapCommand) => "directory" | undefined
-  directoryOptions?: (query: string) => AutocompleteOption[]
   setPrompt: (input: (prompt: PromptInfo) => void) => void
   setExtmark: (part: PromptPartRef, extmarkId: number) => void
   anchor: () => BoxRenderable
@@ -100,7 +94,6 @@ export function Autocomplete(props: {
   const dimensions = useTerminalDimensions()
   const frecency = useFrecency()
   const config = useConfig().data
-  const paths = useTuiPaths()
   const location = useLocation()
   const [store, setStore] = createStore({
     index: 0,
@@ -110,7 +103,6 @@ export function Autocomplete(props: {
 
   const [positionTick, setPositionTick] = createSignal(0)
   const [dismissedValue, setDismissedValue] = createSignal<string>()
-  const [confirming, setConfirming] = createSignal<string>()
 
   createEffect(() => {
     if (!store.visible) return
@@ -156,7 +148,7 @@ export function Autocomplete(props: {
 
     return props
       .input()
-      .getTextRange(store.visible === "directory" ? store.index : store.index + 1, props.input().cursorOffset)
+      .getTextRange(store.index + 1, props.input().cursorOffset)
   })
 
   // filter() reads reactive props.value plus non-reactive cursor/text state.
@@ -287,12 +279,6 @@ export function Autocomplete(props: {
     }
   }
 
-  function insertDirectory(directory: string) {
-    const input = props.input()
-    deleteCells(input, store.index, input.cursorOffset)
-    input.insertText(directory)
-  }
-
   const [files] = createResource(
     () => ({ query: search(), location: location.current, visible: store.visible }),
     async (input, info): Promise<AutocompleteResults> => {
@@ -303,32 +289,6 @@ export function Autocomplete(props: {
         directory: input.location?.directory,
       }
       const width = props.anchor().width - 4
-      if (input.visible === "directory") {
-        const result = await directoryAutocomplete(
-          client.api.file,
-          { ...requestLocation, directory: requestLocation.directory ?? paths.cwd },
-          base,
-          paths.home,
-        ).catch(() => undefined)
-        if (!result)
-          return info.value?.mode === input.visible
-            ? { ...info.value, failed: true }
-            : { options: [], failed: true, mode: input.visible, query: input.query, resolved: false }
-        return {
-          options: result.map((item) => ({
-            display: Locale.truncateMiddle(item.value, width),
-            value: item.value,
-            isDirectory: true,
-            path: item.value,
-            absolute: item.absolute,
-            onSelect: () => insertDirectory(item.value),
-          })),
-          failed: false,
-          mode: input.visible,
-          query: input.query,
-          resolved: true,
-        }
-      }
       const result = await client.api.file.find({ query: base, limit: 20, location: requestLocation }).then(
         (result) => result,
         () => undefined,
@@ -487,31 +447,11 @@ export function Autocomplete(props: {
     }))
   })
 
-  const supplementalDirectoryOptions = createMemo((): AutocompleteOption[] => {
-    const results = visibleFiles()
-    if (store.visible !== "directory" || !results.resolved) return []
-    const width = props.anchor().width - 4
-    return (props.directoryOptions?.(results.query) ?? []).map((item) => {
-      const value = item.value
-      return {
-        ...item,
-        display: Locale.truncateMiddle(item.display, width),
-        onSelect: item.onSelect ?? (value ? () => insertDirectory(value) : undefined),
-      }
-    })
-  })
-
   const options = createMemo(() => {
     const fileSearch = visibleFiles()
     const agentsValue = agents()
     const commandsValue = commands()
     const searchValue = search()
-
-    if (store.visible === "directory") {
-      const supplemental = supplementalDirectoryOptions()
-      const paths = new Set(supplemental.map((item) => item.absolute))
-      return [...supplemental, ...fileSearch.options.filter((item) => !paths.has(item.absolute))]
-    }
 
     // Files come from fff already fuzzy ranked and filtered
     // it shouldn't be additionally sorted by fuzzysort as it will loose the results
@@ -539,7 +479,6 @@ export function Autocomplete(props: {
   createEffect(() => {
     filter()
     setStore("selected", 0)
-    setConfirming(undefined)
   })
 
   function move(direction: -1 | 1) {
@@ -549,7 +488,6 @@ export function Autocomplete(props: {
   }
 
   function moveTo(next: number) {
-    if (next !== store.selected) setConfirming(undefined)
     setStore("selected", next)
     if (!scroll) return
     const offset = revealSelectionOffset(scroll.scrollTop, {
@@ -569,7 +507,6 @@ export function Autocomplete(props: {
       offset: scroll.scrollTop,
     })
     if (selected === store.selected) return
-    setConfirming(undefined)
     setStore("selected", selected)
   }
 
@@ -581,31 +518,8 @@ export function Autocomplete(props: {
       hide()
       return false
     }
-    if (store.visible !== "directory") {
-      hide(true)
-      selected.onSelect?.()
-      return
-    }
-    const before = props.input().plainText
-    selected.onSelect?.()
-    const after = props.input().plainText
-    setDismissedValue(after)
     hide(true)
-    // If the directory argument was already complete (e.g. `/cd ..` or right after `Tab` completion),
-    // let Enter execute immediately rather than requiring a second Enter press.
-    if (after === before) return false
-  }
-
-  function triggerDestructive() {
-    const action = options()[store.selected]?.destructive
-    if (!action) return false
-    if (confirming() !== action.id) {
-      setConfirming(action.id)
-      return
-    }
-    action.run()
-    setStore("selected", Math.max(0, Math.min(store.selected, options().length - 2)))
-    setConfirming(undefined)
+    selected.onSelect?.()
   }
 
   function expandDirectory() {
@@ -617,12 +531,6 @@ export function Autocomplete(props: {
 
     const displayText = (selected.value ?? selected.display).trimEnd()
     const selectedPath = displayText.startsWith("@") ? displayText.slice(1) : displayText
-
-    if (store.visible === "directory") {
-      insertDirectory(selectedPath.endsWith(path.sep) ? selectedPath : selectedPath + path.sep)
-      setStore("selected", 0)
-      return
-    }
 
     deleteCells(input, store.index, currentCursorOffset)
     input.insertText("@" + selectedPath + "/")
@@ -691,13 +599,6 @@ export function Autocomplete(props: {
           select()
         },
       },
-      {
-        id: "prompt.autocomplete.destructive",
-        title: "Confirm autocomplete action",
-        group: "Autocomplete",
-        bind: "ctrl+d",
-        run: triggerDestructive,
-      },
     ],
   }))
 
@@ -717,7 +618,6 @@ export function Autocomplete(props: {
         draft.text = input.plainText
       })
     }
-    setConfirming(undefined)
     setStore("visible", false)
   }
 
@@ -737,16 +637,6 @@ export function Autocomplete(props: {
         const input = props.input()
         const offset = input.cursorOffset
         const beforeCursor = input.getTextRange(0, offset)
-        const argument = slashArgumentAutocomplete(
-          beforeCursor,
-          renderer.widthMethod,
-          styledCommands(slashCommands()),
-          props.argumentAutocomplete,
-        )
-        if (argument?.type === "directory") {
-          show("directory", argument.index)
-          return
-        }
 
         if (store.visible) {
           if (
@@ -793,11 +683,6 @@ export function Autocomplete(props: {
   const emptyMessage = createMemo(() => {
     const fileSearch = visibleFiles()
     if (store.visible === "command") return "No matching commands"
-    if (store.visible === "directory") {
-      if (files.loading) return "Searching…"
-      if (fileSearch.failed) return "Could not search directories. Keep typing to try again."
-      return "No matching directories"
-    }
     if (files.loading) return "Searching…"
     if (fileSearch.failed) return "Could not search files. Keep typing to try again."
     return "No matching files, agents, or references"
@@ -878,7 +763,6 @@ export function Autocomplete(props: {
           }
         >
           {(option, index) => {
-            const destructive = () => option().destructive
             const label = () => {
               const kind = option().kind
               return option().kindLabel ?? (kind ? labels[kind] : undefined)
@@ -894,53 +778,26 @@ export function Autocomplete(props: {
               const text = label()
               return Math.max(1, position().width - 4 - (text ? stringWidth(text) + 2 : 0))
             }
-            const confirmingAction = () => {
-              const action = destructive()
-              return action !== undefined && action.id === confirming()
-            }
             return (
-              <AutocompleteRail
-                color={
-                  confirmingAction()
-                    ? theme.text.feedback.error.base
-                    : index === store.selected
-                      ? theme.text.formfield.focused
-                      : undefined
-                }
-              >
+              <AutocompleteRail color={index === store.selected ? theme.text.formfield.focused : undefined}>
                 <box
                   paddingLeft={1}
                   paddingRight={1}
                   flexGrow={1}
-                  backgroundColor={
-                    confirmingAction()
-                      ? theme.background.action.destructive.focused
-                      : index === store.selected
-                        ? theme.background.action.primary.focused
-                        : rowBackground()
-                  }
+                  backgroundColor={index === store.selected ? theme.background.action.primary.focused : rowBackground()}
                   flexDirection="row"
                   onMouseMove={() => moveTo(index)}
                   onMouseDown={() => moveTo(index)}
                   onMouseUp={() => select()}
                 >
                   <text
-                    fg={
-                      confirmingAction()
-                        ? theme.text.action.destructive.focused
-                        : index === store.selected
-                          ? theme.text.action.primary.focused
-                          : theme.text.base
-                    }
+                    fg={index === store.selected ? theme.text.action.primary.focused : theme.text.base}
                     flexShrink={0}
                     wrapMode="none"
                   >
-                    {Locale.truncateMiddle(
-                      confirmingAction() ? (destructive()?.confirm ?? "") : option().display,
-                      contentWidth(),
-                    )}
+                    {Locale.truncateMiddle(option().display, contentWidth())}
                   </text>
-                  <Show when={!confirmingAction() && option().description}>
+                  <Show when={option().description}>
                     <text
                       fg={index === store.selected ? theme.text.action.primary.focused : theme.text.muted}
                       wrapMode="none"
@@ -950,7 +807,7 @@ export function Autocomplete(props: {
                       {" " + option().description?.replace(/\s+/g, " ").trim()}
                     </text>
                   </Show>
-                  <Show when={!confirmingAction() && label()}>
+                  <Show when={label()}>
                     <box flexGrow={1} minWidth={2} />
                     <text flexShrink={0} fg={labelColor()}>
                       {label()}
