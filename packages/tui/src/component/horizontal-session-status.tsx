@@ -70,8 +70,50 @@ export function fitStatusSegments(segments: readonly StatusSegment[], maxWidth: 
   return items.length > 0 ? { items, width: used + pad } : { items: [], width: 0 }
 }
 
+function buildPromptHintSegments(
+  shortcuts: ReturnType<typeof Keymap.useShortcuts>,
+  agentID: string | undefined,
+  includeModeHint: boolean,
+): StatusSegment[] {
+  const result: StatusSegment[] = []
+  if (includeModeHint) {
+    const modeKey = shortcuts.list("mode.cycle")[0]
+    if (modeKey) {
+      const modeLabel = agentID === "plan" ? "build" : "plan"
+      const text = `${modeKey} ${modeLabel}`
+      result.push({
+        id: "mode-hint",
+        text,
+        width: stringWidth(text),
+        color: "shortcut",
+        shortcutKey: modeKey,
+        shortcutLabel: modeLabel,
+      })
+    }
+  }
+  const paletteKey = shortcuts.list("command.palette.show")[0]
+  if (paletteKey) {
+    const text = `${paletteKey} commands`
+    result.push({
+      id: "commands-hint",
+      text,
+      width: stringWidth(text),
+      color: "shortcut",
+      shortcutKey: paletteKey,
+      shortcutLabel: "commands",
+    })
+  }
+  return result
+}
+
 /** Reactive hook computing unified one-line status bar segments for both session and home views. */
-export function useHorizontalSessionStatus(sessionID: () => string | undefined, maxWidth: () => number, padding = 1) {
+export function useHorizontalSessionStatus(
+  sessionID: () => string | undefined,
+  maxWidth: () => number,
+  options?: { padding?: number; includeHints?: boolean },
+) {
+  const padding = options?.padding ?? 1
+  const includeHints = options?.includeHints ?? true
   const data = useData()
   const client = useClient()
   const local = useLocal()
@@ -211,34 +253,8 @@ export function useHorizontalSessionStatus(sessionID: () => string | undefined, 
     }
 
     // 8. Shortcut hints (mode toggle when no session metrics yet, plus command palette)
-    if (showHints) {
-      if (!hasSessionMetrics) {
-        const modeKey = shortcuts.list("mode.cycle")[0]
-        if (modeKey) {
-          const modeLabel = local.agent.current()?.id === "plan" ? "build" : "plan"
-          const text = `${modeKey} ${modeLabel}`
-          result.push({
-            id: "mode-hint",
-            text,
-            width: stringWidth(text),
-            color: "shortcut",
-            shortcutKey: modeKey,
-            shortcutLabel: modeLabel,
-          })
-        }
-      }
-      const paletteKey = shortcuts.list("command.palette.show")[0]
-      if (paletteKey) {
-        const text = `${paletteKey} commands`
-        result.push({
-          id: "commands-hint",
-          text,
-          width: stringWidth(text),
-          color: "shortcut",
-          shortcutKey: paletteKey,
-          shortcutLabel: "commands",
-        })
-      }
+    if (includeHints && showHints) {
+      result.push(...buildPromptHintSegments(shortcuts, local.agent.current()?.id, !hasSessionMetrics))
     }
 
     // 9. App version on the Home screen when wide enough
@@ -345,7 +361,7 @@ export function HorizontalSessionStatus(props: {
   )
 }
 
-/** Unified one-line status bar placed at the bottom (default) or top edge of the terminal. */
+/** Unified one-line status bar placed at the top edge of the terminal when `sidebar.inspector` is `"top"`. */
 export function SessionStatusBar(props: { sessionID?: string; width: number }) {
   const data = useData()
   const location = useLocation()
@@ -357,20 +373,22 @@ export function SessionStatusBar(props: { sessionID?: string; width: number }) {
   const locationActions = useWorkingDirectoryActions({
     directory: () => currentLocation()?.directory,
   })
+  const pad = () => Math.min(props.width < 44 ? 1 : 8, style.spacing.transcript_padding)
+  const innerWidth = () => Math.max(0, props.width - pad() * 2)
   const status = useHorizontalSessionStatus(
     () => props.sessionID,
-    () => (showLocation() && props.width >= 36 ? props.width - 14 : props.width),
+    () => (showLocation() && innerWidth() >= 36 ? innerWidth() - 14 : innerWidth()),
+    { padding: 0, includeHints: false },
   )
   const workspace = createMemo(() => {
     if (!showLocation()) return
     const loc = currentLocation()
     if (!loc?.directory) return
-    const leftBudget = props.width - status().width - 2
+    const leftBudget = innerWidth() - status().width - (status().items.length > 0 ? 2 : 0)
     if (leftBudget < 6) return
     const branch = data.location.vcs.info(loc)?.branch?.current
     return formatWorkspaceFooter(loc.directory, branch, leftBudget)
   })
-  const background = () => (style.layout.surfaces === "flat" ? theme.background.base : theme.background.raised.base)
 
   return (
     <Show when={workspace() || status().items.length > 0}>
@@ -378,13 +396,17 @@ export function SessionStatusBar(props: { sessionID?: string; width: number }) {
         id="session.status.bar"
         height={1}
         width={props.width}
+        marginBottom={1}
+        paddingLeft={pad()}
+        paddingRight={pad()}
+        gap={2}
         flexShrink={0}
         flexDirection="row"
         alignItems="center"
         justifyContent="space-between"
-        backgroundColor={background()}
+        backgroundColor={theme.background.base}
       >
-        <box flexDirection="row" flexShrink={1} minWidth={0} paddingLeft={1}>
+        <box flexDirection="row" flexShrink={1} minWidth={0}>
           <Show when={workspace()}>
             {(ws) => (
               <text
@@ -404,7 +426,77 @@ export function SessionStatusBar(props: { sessionID?: string; width: number }) {
             )}
           </Show>
         </box>
-        <HorizontalSessionStatus items={status().items} width={status().width} backgroundColor={background()} />
+        <HorizontalSessionStatus
+          items={status().items}
+          width={status().width}
+          padding={0}
+          backgroundColor={theme.background.base}
+        />
+      </box>
+    </Show>
+  )
+}
+
+/**
+ * Under-prompt bar shown when `sidebar.inspector` is `"top"`: keeps the working spinner on the left
+ * and mode/command hints (`shift+tab plan · ctrl+p commands`, or shell exit hint) on the right.
+ */
+export function PromptHintsBar(props: {
+  sessionID?: string
+  running?: boolean
+  shell?: boolean
+  left?: JSX.Element
+  right?: JSX.Element
+}) {
+  const local = useLocal()
+  const shortcuts = Keymap.useShortcuts()
+  const theme = useTheme()
+  const style = useStyle().style
+  const dimensions = useTerminalDimensions()
+  const [measured, setMeasured] = createSignal<number>()
+  const width = createMemo(() => {
+    const w = measured()
+    if (w && w > 0) return w
+    const inner = Math.max(0, dimensions().width - (dimensions().width < 44 ? 2 : 4))
+    return !props.sessionID && style.splash.show && style.splash.align === "center" ? Math.min(75, inner) : inner
+  })
+  const hints = createMemo(() => {
+    if (props.shell || !style.prompt.status.includes("hints")) return { items: [] as StatusSegment[], width: 0 }
+    const budget = props.running ? Math.max(0, width() - 26) : width()
+    const segments = buildPromptHintSegments(shortcuts, local.agent.current()?.id, true)
+    return fitStatusSegments(segments, budget, 0)
+  })
+
+  return (
+    <Show when={props.running || props.shell || hints().items.length > 0}>
+      <box
+        width="100%"
+        height={1}
+        flexShrink={0}
+        flexDirection="row"
+        alignItems="center"
+        justifyContent="space-between"
+        gap={2}
+        onSizeChange={function (this: BoxRenderable) {
+          if (this.width > 0) setMeasured(this.width)
+        }}
+      >
+        <box flexDirection="row" flexGrow={1} flexShrink={1} minWidth={0}>
+          <Show when={props.running}>{props.left}</Show>
+        </box>
+        <Show
+          when={props.shell}
+          fallback={
+            <HorizontalSessionStatus
+              items={hints().items}
+              width={hints().width}
+              padding={0}
+              backgroundColor={theme.background.base}
+            />
+          }
+        >
+          {props.right}
+        </Show>
       </box>
     </Show>
   )
@@ -446,7 +538,7 @@ export function PromptStatusBar(props: {
       if (props.running) return Math.max(0, total - 26)
       return showLocation() && total >= 36 ? total - 14 : total
     },
-    0,
+    { padding: 0, includeHints: true },
   )
   const workspace = createMemo(() => {
     if (!showLocation()) return

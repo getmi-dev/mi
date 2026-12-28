@@ -22,6 +22,7 @@ import { useSessionLinks } from "../../ui/session-link"
 import { useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
 import { Spinner, SPINNER_FRAMES } from "../../component/spinner"
 import { PatchDiff } from "../../component/patch-diff"
+import { useStatusBarEdge } from "../../component/horizontal-session-status"
 import { useTheme, useThemes } from "../../context/theme"
 import { BoxRenderable, ScrollBoxRenderable, addDefaultParsers, TextAttributes, RGBA } from "@opentui/core"
 import { Prompt, type PromptRef } from "../../component/prompt"
@@ -1664,6 +1665,7 @@ export function Session(props: {
                   {(row, index) => (
                     <SessionRowView
                       row={row}
+                      first={index() === 0}
                       message={(messageID) => data.session.message.get(route.sessionID, messageID)}
                       boundaryID={boundaries()[index() + hidden()]}
                     />
@@ -1788,19 +1790,26 @@ export function Session(props: {
 
 type SessionRowViewProps = {
   row: SessionRow
+  first?: boolean
   message: (messageID: string) => SessionMessageInfo | undefined
   boundaryID?: string
 }
 
 function SessionRowView(props: SessionRowViewProps) {
   const style = useStyle().style
+  const statusBarEdge = useStatusBarEdge()
   const [target, setTarget] = createSignal<BoxRenderable>()
   useEntryAnchor({
     entry: () => (props.row.type === "group" ? undefined : props.row),
     node: target,
   })
   return (
-    <box ref={setTarget} id={sessionRowID(props.row, props.boundaryID)} marginTop={style.messages.spacing} flexShrink={0}>
+    <box
+      ref={setTarget}
+      id={sessionRowID(props.row, props.boundaryID)}
+      marginTop={props.first && statusBarEdge() === "top" ? 0 : style.messages.spacing}
+      flexShrink={0}
+    >
       <Switch>
         <Match when={props.row.type === "group" ? props.row : undefined}>
           {(row) => (
