@@ -311,4 +311,13 @@ describe("toml edits", () => {
   test("syntax errors carry a line", () => {
     expect(parseToml(`[colors]\ntheme = "x\n`)).toMatchObject({ line: 2 })
   })
+
+  test("silently ignores removed v0.1.0 sidebar keys in style.toml and custom presets", () => {
+    const legacy = `[layout]\nsidebar = "hide"\n[borders]\nsidebar = "none"\n[spacing]\nsidebar_width = 28\n`
+    const parsed = parseToml(legacy)
+    expect("value" in parsed).toBe(true)
+    if (!("value" in parsed)) return
+    expect(validate(parsed.value).issues).toEqual([])
+    expect(validatePreset(parsed.value).issues).toEqual([])
+  })
 })
