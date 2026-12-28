@@ -122,7 +122,7 @@ describe("Copilot driver", () => {
     }
   })
 
-  test("a prompt sent mid-turn goes back to Mi's queue; Copilot can't steer", async () => {
+  test("a prompt sent mid-turn goes back to Mi's queue when Copilot does not advertise steering", async () => {
     const { session, events, copilot } = start()
     await session.prompt({ id: "msg_1", text: "go", files: [] })
     await settle()
@@ -130,6 +130,35 @@ describe("Copilot driver", () => {
     await settle()
     expect(events).toContainEqual({ type: "prompt.dropped", promptId: "msg_2" })
     expect(copilot().methods().filter((method) => method === "session/prompt")).toHaveLength(1)
+  })
+
+  test("a prompt sent mid-turn steers via _session/steering when Copilot advertises steering support", async () => {
+    const { runtime, lastAgent } = makeAcpRuntime(
+      () =>
+        new ScriptedAcpAgent({
+          name: "Copilot",
+          version: "1.0.129",
+          sessionId: "c2",
+          capabilities: { loadSession: true, sessionCapabilities: { list: {}, close: {} } },
+          initMeta: { steering: { supported: true } },
+          sessionState,
+        }),
+      "/bin/copilot",
+    )
+    const driver = new CopilotDriver(runtime)
+    const { host, events } = createTestHost()
+    const session = driver.start({ directory: "/p", model: "gpt-5", agent: "build", access: "project" }, host)
+    await session.prompt({ id: "msg_1", text: "go", files: [] })
+    await settle()
+    await session.prompt({ id: "msg_2", text: "steer now", files: [] })
+    await settle()
+    expect(lastAgent().requests.find((r) => r.method === "_session/steering")?.params).toEqual({
+      sessionId: "c2",
+      prompt: [{ type: "text", text: "steer now" }],
+    })
+    expect(events).toContainEqual({ type: "prompt.delivered", promptId: "msg_2" })
+    lastAgent().finish()
+    await settle()
   })
 
   test("a stored session reopens with session/load, and the replayed history isn't this turn's output", async () => {

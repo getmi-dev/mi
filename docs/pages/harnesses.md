@@ -16,8 +16,8 @@ A harness is a vendor's own coding agent. Mi drives each harness's official loca
 | **Claude Code** | `claude` | `claude`, then `/login` | Yes | Yes | Native / native | Local + HTTP |
 | **Codex** | `codex` | `codex login` | Yes | Yes | Native / native | Local + HTTP |
 | **Antigravity** | `agy` | `agy` (Google sign-in) | No | Yes | Handoff / native (full) | Local + HTTP |
-| **Copilot** | `copilot` | `copilot login` | No | Queued | Handoff / handoff | HTTP only |
-| **OpenCode** | `opencode` | `opencode auth login` (or free/local) | No | Yes | Native / native | Local + HTTP |
+| **Copilot** | `copilot` | `copilot login` | No | Yes (`_session/steering`) | Handoff / handoff | HTTP only |
+| **OpenCode** | `opencode` | `opencode auth login` (or free/local) | No | Yes (`_session/steering`) | Handoff / native (full) | Local + HTTP |
 | **Custom ACP** | Any ACP CLI | That CLI's own sign-in | No | Optional (`steers`) | Handoff / handoff | Local + HTTP (or HTTP only) |
 
 - **Undo / fork:** "Native" rewinds or forks the vendor session directly. "Handoff" starts a fresh vendor session with the kept transcript handed over cleanly (file restoration via `/undo` works identically on every harness).
@@ -62,12 +62,12 @@ Only user-facing differences and caveats are listed below. For protocol and driv
 
 - Keeps your Copilot instructions, custom agents, skills, and MCP servers, and mirrors its native task subagents (including background ones).
 - **HTTP-only MCP:** Copilot accepts only remote HTTP MCP servers from Mi, so local (`stdio`) servers under `mcp` in `config.json` are skipped (a notice lists which).
-- Prompts sent while Copilot works queue for the next turn. An account without Copilot CLI access (plan or org policy) is reported in `/harnesses`.
+- Steers running turns via `_session/steering` when advertised (older Copilot builds queue prompts for the next turn). An account without Copilot CLI access (plan or org policy) is reported in `/harnesses`.
 
 ### OpenCode
 
-- Uses your connected OpenCode providers, models (`<provider>/<model>`), reasoning variants, slash commands, skills, and usage limits without modifying your OpenCode config.
-- Supports mid-turn steering, native subagents, `/compact`, native undo, partial forks, and importing existing OpenCode sessions.
+- Runs over `opencode acp` using your connected OpenCode providers, models (`<provider>/<model>`), reasoning efforts, slash commands, and skills without modifying your OpenCode config.
+- Supports mid-turn steering (`_session/steering`), native subagents (`opencode/session/child_update`), `/compact`, native whole-session fork, and importing existing OpenCode sessions. Undo or partial forks start a fresh session with a transcript handoff.
 
 ## Custom ACP harnesses
 

@@ -14,7 +14,7 @@
 import os from "node:os"
 import type { RequestPermissionRequest, RequestPermissionResponse, SessionNotification } from "@agentclientprotocol/sdk"
 import type { DriverEvent, DriverHost, DriverSession, StartInput, ToolCall } from "../driver"
-import { AcpDriver, AcpSession, PROBE_TIMEOUT_MS, withTimeout, type AcpRuntime, type AcpSubagent, type AgentConnection, type ElicitationRequest, type ToolUpdate } from "./acp"
+import { AcpDriver, AcpSession, withTimeout, type AcpRuntime, type AcpSubagent, type AgentConnection, type ElicitationRequest, type ToolUpdate } from "./acp"
 import {
   defaultBrainDir,
   isSubagentsRestartNotice,
@@ -115,16 +115,7 @@ export class AntigravityDriver extends AcpDriver<AntigravityRuntime> {
   }
 
   async fork(input: { directory: string; id: string }) {
-    await this.ensureReady()
-    return this.withAgent(input.directory, true, async (agent) => {
-      await withTimeout(this.authenticate(agent), PROBE_TIMEOUT_MS, "agy authenticate timed out")
-      const forked = await withTimeout(
-        agent.request<{ sessionId: string }>("session/fork", { sessionId: input.id, cwd: input.directory, mcpServers: [] }),
-        PROBE_TIMEOUT_MS,
-        "agy session/fork timed out",
-      )
-      return forked.sessionId
-    })
+    return this.forkSession(input)
   }
 
   protected override async canList() {

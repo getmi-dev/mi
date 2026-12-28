@@ -52,7 +52,7 @@ import type {
 } from "../driver"
 import { elicitationForm, elicitationResult } from "../elicitation"
 import type { McpServer } from "../mcp"
-import { acpToolResult, mergeTool, sessionRefOf, type AcpToolResult, type AcpToolState } from "./acp-tools"
+import { acpToolResult, mergeTool, record, sessionRefOf, type AcpToolResult, type AcpToolState } from "./acp-tools"
 import { BaseDriver, DEFAULT_PROBE_TIMEOUT_MS, errorMessage, withTimeout } from "./driver-base"
 import { discoverSkillOrigins, standardSkillSources, type SkillDirSource } from "./skill-origin"
 
@@ -164,7 +164,14 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
             return { installed: true, signedIn: false, ...(version ? { version } : {}), models: [], problem: this.signIn, checkedAt: Date.now() } satisfies HarnessStatus
           }
           this.signedInNow()
-          if (init.agentCapabilities?.sessionCapabilities?.close) {
+          const sessionCaps = record(init.agentCapabilities?.sessionCapabilities)
+          if (sessionCaps.delete !== undefined) {
+            await withTimeout(
+              (agent.request as (method: string, params: unknown) => Promise<unknown>)("session/delete", { sessionId: session.sessionId }),
+              5_000,
+              `${this.name} delete timed out`,
+            ).catch(() => {})
+          } else if (sessionCaps.close !== undefined) {
             await withTimeout(agent.request("session/close", { sessionId: session.sessionId }), 5_000, `${this.name} close timed out`).catch(() => {})
           }
           const { models, current } = modelsOf(session)
@@ -275,6 +282,24 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
       (notification) => transcript.add(notification),
     )
     return transcript.messages(this)
+  }
+
+  /** Whole-session native fork via ACP `session/fork`, for drivers whose agent advertises `sessionCapabilities.fork`. */
+  protected async forkSession(input: { directory: string; id: string }): Promise<string> {
+    await this.ensureReady()
+    return this.withAgent(input.directory, true, async (agent, init) => {
+      await withTimeout(this.authenticate(agent, init), PROBE_TIMEOUT_MS, `${this.name} authenticate timed out`)
+      const forked = await withTimeout(
+        (agent.request as (method: string, params: unknown) => Promise<{ sessionId: string }>)("session/fork", {
+          sessionId: input.id,
+          cwd: input.directory,
+          mcpServers: [],
+        }),
+        PROBE_TIMEOUT_MS,
+        `${this.name} session/fork timed out`,
+      )
+      return forked.sessionId
+    })
   }
 
   /** A short-lived harness for one exchange. */
@@ -520,11 +545,21 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
   /** The agent sent its first `subagent_update`. */
   protected acpSubagentsSeen() {}
 
+  /** Whether the connected ACP agent advertises the `_session/steering` extension. */
+  private hasMetaSteering(): boolean {
+    return record(record(this.init?._meta).steering).supported === true
+  }
+
+  /** Whether a prompt sent while a turn runs can steer it (concurrent `session/prompt` or `_session/steering`). */
+  protected canSteer(): boolean {
+    return this.steers || this.hasMetaSteering()
+  }
+
   // ── DriverSession ──
 
   async prompt(prompt: Prompt) {
     if (this.closed) throw new Error("Session is closed")
-    if (this.running && !this.steers) {
+    if (this.running && !this.canSteer()) {
       // The harness can't take a prompt mid-turn; Mi queues it for the next one.
       this.host.emit({ type: "prompt.dropped", promptId: prompt.id })
       return
@@ -534,13 +569,17 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
     const blocks = await this.blocks(prompt)
     if (this.closed) throw new Error("Session is closed")
     if (this.running) {
-      if (!this.steers) {
+      if (!this.canSteer()) {
         this.host.emit({ type: "prompt.dropped", promptId: prompt.id })
         return
       }
       if (!this.link || !this.nativeId) {
         this.host.emit({ type: "prompt.dropped", promptId: prompt.id })
         throw new Error(`${this.name} is not connected`)
+      }
+      if (this.hasMetaSteering()) {
+        void this.steerTurn(blocks, prompt.id)
+        return
       }
       const hadSteered = this.steered.size > 0
       this.steered.add(prompt.id)
@@ -741,6 +780,42 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
     this.stopReason = undefined
     this.failure = undefined
     this.host.emit({ type: "turn.started", ...(promptId ? { promptId } : {}) })
+  }
+
+  /** Injects a mid-turn steering message via the ACP `_session/steering` extension. */
+  private async steerTurn(blocks: ContentBlock[], promptId: string) {
+    const link = this.link
+    if (!link || !this.nativeId) {
+      this.host.emit({ type: "prompt.dropped", promptId })
+      return
+    }
+    try {
+      const response = await (link.connection.agent.request as (method: string, params: unknown) => Promise<{ outcome?: string }>)(
+        "_session/steering",
+        { sessionId: this.nativeId, prompt: blocks },
+      )
+      if (this.link !== link || this.closed) return
+      if (response?.outcome === "injected") {
+        this.host.emit({ type: "prompt.delivered", promptId })
+        return
+      }
+      if (response?.outcome === "promptRequired" && !this.running) {
+        await this.flushSettings()
+        if (this.closed || this.link !== link) return
+        if (this.running) {
+          this.host.emit({ type: "prompt.dropped", promptId })
+          return
+        }
+        this.beginTurn(promptId)
+        void this.send(blocks)
+        return
+      }
+      this.host.emit({ type: "prompt.dropped", promptId })
+    } catch (error) {
+      if (this.link !== link || this.closed) return
+      this.host.log(`${this.name} steering failed`, { error: message(error) })
+      this.host.emit({ type: "prompt.dropped", promptId })
+    }
   }
 
   /** Sends a prompt; its answer comes when the harness finishes the turn it started or steered. */

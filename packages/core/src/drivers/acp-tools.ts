@@ -7,6 +7,7 @@ import { asRecord, makeFilePatch, pickString, toolCall } from "./driver-base"
 /** What Mi keeps of a tool call: ACP's fields, merged across its updates. */
 export interface AcpToolState {
   readonly toolCallId: string
+  name?: string
   title?: string
   kind?: string | null
   status?: string | null
@@ -149,9 +150,17 @@ export function namedTool(state: AcpToolState, name: string, mcpServers?: Readon
 /** A finished call's output, its error when it failed, and an edit's diff. */
 export function acpToolResult(state: AcpToolState): AcpToolResult {
   const output = record(state.rawOutput)
+  const rawMeta = record(output.metadata)
   const combined = pick(output, ["combinedOutput", "combined_output", "output"])
   const text = contentText(state.content) || combined || pick(output, ["content", "detailedContent"]) || (typeof state.rawOutput === "string" ? state.rawOutput : "")
-  const exit = typeof output.exitCode === "number" ? output.exitCode : typeof output.exit_code === "number" ? output.exit_code : undefined
+  const exit =
+    typeof output.exitCode === "number"
+      ? output.exitCode
+      : typeof output.exit_code === "number"
+        ? output.exit_code
+        : typeof rawMeta.exit === "number"
+          ? rawMeta.exit
+          : undefined
   const files = diffs(state.content)
   const metadata = {
     ...(files.length ? { files } : {}),

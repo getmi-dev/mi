@@ -1,9 +1,7 @@
 // Cross-layer integration tests: Core -> LiveSession -> real harness drivers
-// across all three transport families (ACP over real stdio pipes, Codex JSON-RPC over real stdio pipes,
-// and OpenCode over a real loopback HTTP/SSE server).
+// across ACP over real stdio pipes (CustomAcpDriver + OpenCodeDriver) and Codex JSON-RPC over real stdio pipes.
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
-import { createOpenCodeClient } from "../src/drivers/opencode-client"
 import { Core } from "../src/core"
 import type { CoreEvent } from "../src/diff"
 import type { Driver } from "../src/driver"
@@ -237,139 +235,84 @@ describe("Core -> real harness drivers", () => {
     })
   })
 
-  test("OpenCode driver over real loopback HTTP + SSE: prompt -> permission reply -> streamed text", async () => {
-    const enc = new TextEncoder()
-    const sse = new Set<ReadableStreamDefaultController<Uint8Array>>()
-    const emit = (type: string, data: Record<string, unknown>) => {
-      const frame = enc.encode(`data: ${JSON.stringify({ id: crypto.randomUUID(), created: Date.now(), type, data })}\n\n`)
-      for (const ctrl of sse) ctrl.enqueue(frame)
-    }
-
-    const server: ReturnType<typeof Bun.serve> = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: async (req): Promise<Response> => {
-        const url = new URL(req.url)
-        if (req.method === "GET" && url.pathname === "/api/info") {
-          return Response.json({ version: "2.5.1", pid: process.pid, urls: [`http://127.0.0.1:${server.port}`], paths: { tmp: "/tmp" } })
-        }
-        if (req.method === "GET" && url.pathname === "/api/event") {
-          let ctrl!: ReadableStreamDefaultController<Uint8Array>
-          const stream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              ctrl = controller
-              sse.add(controller)
-              controller.enqueue(enc.encode(`data: ${JSON.stringify({ id: "c", created: Date.now(), type: "server.connected", data: {} })}\n\n`))
-            },
-            cancel() {
-              sse.delete(ctrl)
-            },
-          })
-          return new Response(stream, { headers: { "content-type": "text/event-stream" } })
-        }
-        if (req.method === "POST" && url.pathname === "/api/session") {
-          return Response.json({
-            data: {
-              id: "oc-ses-1",
-              projectID: "p1",
-              agent: "build",
-              model: { providerID: "anthropic", id: "claude-sonnet-4-6" },
-              cost: 0,
-              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-              time: { created: Date.now(), updated: Date.now() },
-              location: { directory: "/p" },
-            },
-          })
-        }
-        if (req.method === "POST" && url.pathname === "/api/session/oc-ses-1/prompt") {
-          const payload = (await req.json()) as { id?: string; text?: string }
-          queueMicrotask(() => {
-            emit("session.execution.started", { sessionID: "oc-ses-1" })
-            emit("permission.asked", {
+  test("OpenCode ACP driver over real stdio pipes: permission gate -> reply -> assistant response", async () => {
+    const openCodeChild = `
+      let buf = "";
+      let promptId = null;
+      const send = (obj) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...obj }) + "\\n");
+      process.stdin.setEncoding("utf8");
+      process.stdin.on("data", (chunk) => {
+        buf += chunk;
+        let idx;
+        while ((idx = buf.indexOf("\\n")) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line) continue;
+          const msg = JSON.parse(line);
+          if (msg.method === "initialize") {
+            send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {}, fork: {} } }, _meta: { steering: { supported: true } }, agentInfo: { name: "OpenCode", version: "2.6.7" } } });
+          } else if (msg.method === "session/new") {
+            send({ id: msg.id, result: { sessionId: "oc-ses-1", configOptions: [] } });
+          } else if (msg.method === "session/prompt") {
+            promptId = msg.id;
+            send({
+              method: "session/update",
+              params: { sessionId: "oc-ses-1", update: { sessionUpdate: "tool_call", toolCallId: "oc-t1", name: "shell", title: "ls", kind: "execute", status: "in_progress", rawInput: { command: "ls" } } },
+            });
+            send({
               id: "oc-perm-1",
-              sessionID: "oc-ses-1",
-              action: "bash",
-              resources: ["ls"],
-              always: ["ls"],
-              metadata: { command: "ls" },
-            })
-          })
-          return Response.json({
-            data: { id: payload.id ?? "inb_1", type: "user", time: { created: Date.now() }, delivery: "steer", payload: { text: payload.text ?? "" } },
-          })
-        }
-        if (req.method === "POST" && url.pathname === "/api/session/oc-ses-1/permission/oc-perm-1/reply") {
-          const body = (await req.json()) as { decision?: string }
-          queueMicrotask(() => {
-            emit("session.text.started", { sessionID: "oc-ses-1", assistantMessageID: "a1", ordinal: 0 })
-            emit("session.text.delta", { sessionID: "oc-ses-1", assistantMessageID: "a1", ordinal: 0, delta: `oc:${body.decision}` })
-            emit("session.text.ended", { sessionID: "oc-ses-1", assistantMessageID: "a1", ordinal: 0, text: `oc:${body.decision}` })
-            emit("session.execution.succeeded", { sessionID: "oc-ses-1" })
-          })
-          return new Response(null, { status: 204 })
-        }
-        if (req.method === "POST" && /^\/api\/session\/[^/]+\/(agent|model)$/.test(url.pathname)) return new Response(null, { status: 204 })
-        if (req.method === "PATCH" && /^\/api\/session\/[^/]+$/.test(url.pathname)) return new Response(null, { status: 204 })
-        if (req.method === "GET" && url.pathname === "/api/command") return Response.json({ data: [] })
-        if (req.method === "GET" && url.pathname === "/api/skill") return Response.json({ data: [] })
-        return Response.json({ data: [] })
-      },
-    })
-
-    try {
-      const baseUrl = `http://127.0.0.1:${server.port}`
-      const driver = new OpenCodeDriver({
-        executable: () => "/usr/bin/opencode",
-        catalogPollMs: 5,
-        catalogTimeoutMs: 200,
-        sseReadyMs: 500,
-        connect: async () => {
-          let running = true
-          let resolveExit!: (v: { code: number | null; stderr: string }) => void
-          const exited = new Promise<{ code: number | null; stderr: string }>((r) => (resolveExit = r))
-          return {
-            url: baseUrl,
-            password: "test",
-            client: createOpenCodeClient({ baseUrl }),
-            get running() {
-              return running
-            },
-            exited,
-            close: async () => {
-              if (!running) return
-              running = false
-              resolveExit({ code: 0, stderr: "" })
-            },
+              method: "session/request_permission",
+              params: {
+                sessionId: "oc-ses-1",
+                toolCall: { toolCallId: "oc-t1", name: "shell", title: "ls", kind: "execute", status: "pending", rawInput: { command: "ls" } },
+                options: [
+                  { optionId: "once", name: "Allow once", kind: "allow_once" },
+                  { optionId: "reject", name: "Reject", kind: "reject_once" },
+                ],
+              },
+            });
+          } else if (msg.id === "oc-perm-1" && promptId !== null) {
+            const picked = msg.result?.outcome?.optionId ?? "unknown";
+            send({
+              method: "session/update",
+              params: { sessionId: "oc-ses-1", update: { sessionUpdate: "tool_call_update", toolCallId: "oc-t1", status: "completed", rawOutput: { metadata: { exit: 0 } } } },
+            });
+            send({
+              method: "session/update",
+              params: { sessionId: "oc-ses-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "oc:" + picked } } },
+            });
+            send({ id: promptId, result: { stopReason: "end_turn" } });
+            promptId = null;
           }
-        },
-      })
+        }
+      });
+    `
 
-      await withStack([driver], async ({ project, core, events }) => {
-        const created = core.create({ directory: project, harness: "opencode", model: "anthropic/claude-sonnet-4-6", mode: "ask" })
-        const sid = created.id
-
-        await core.prompt(sid, { id: "msg_1", text: "check", files: [], delivery: "steer" })
-        await waitUntil(() => events.some((e) => e.type === "permission.asked"))
-        const perms = core.permissions(sid)
-        expect(perms).toHaveLength(1)
-
-        expect(core.session(sid).reply(perms[0]!.id, { decision: "once" })).toBe(true)
-        await waitUntil(() => events.some((e) => e.type === "session.execution.succeeded"))
-
-        const messages = core.messages(sid)
-        expect(messages[1]).toMatchObject({
-          type: "assistant",
-          finish: "stop",
-          content: [{ type: "text", text: "oc:once" }],
-        })
-      })
-    } finally {
-      for (const ctrl of sse) {
-        try {
-          ctrl.close()
-        } catch {}
+    class TestOpenCodeDriver extends OpenCodeDriver {
+      override args() {
+        return ["-e", openCodeChild]
       }
-      await server.stop()
     }
+    const driver = new TestOpenCodeDriver({ executable: () => process.execPath, killTimeoutMs: 50 })
+
+    await withStack([driver], async ({ project, core, events }) => {
+      const created = core.create({ directory: project, harness: "opencode", model: "anthropic/claude-sonnet-4-6", mode: "ask" })
+      const sid = created.id
+
+      await core.prompt(sid, { id: "msg_1", text: "check", files: [], delivery: "steer" })
+      await waitUntil(() => events.some((e) => e.type === "permission.asked"))
+      const perms = core.permissions(sid)
+      expect(perms).toHaveLength(1)
+
+      expect(core.session(sid).reply(perms[0]!.id, { decision: "once" })).toBe(true)
+      await waitUntil(() => events.some((e) => e.type === "session.execution.succeeded"))
+
+      const messages = core.messages(sid)
+      expect(messages[1]).toMatchObject({
+        type: "assistant",
+        finish: "stop",
+        content: expect.arrayContaining([{ type: "text", text: "oc:once" }]),
+      })
+    })
   })
 })

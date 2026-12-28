@@ -120,7 +120,7 @@ When an agent needs root privileges in an unsandboxed session (`sandbox` resolve
 
 ## What each effect does
 
-- **deny** declines the call with the matching rule (e.g. `Blocked by Mi permission rule shell "rm *"`). Claude Code and OpenCode receive that reason text directly; Codex and ACP harnesses see a decline while Mi shows the rule on the tool call.
+- **deny** declines the call with the matching rule (e.g. `Blocked by Mi permission rule shell "rm *"`). Claude Code receives that reason text directly; Codex and ACP harnesses see a decline while Mi shows the rule on the tool call.
 - **allow** approves once.
 - **ask** shows Mi's permission prompt with four approval scopes:
   - **Allow once** — approves this single call.
