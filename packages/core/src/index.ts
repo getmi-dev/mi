@@ -44,17 +44,11 @@ export {
   type UnlinkInstructionsOptions,
 } from "./instructions"
 export {
-  MCP_FALLBACK_SKILL_NAME,
   MI_MCP_URL_ENV,
   callMcpTool,
-  detectBlockedMcpMessage,
   formatMcpToolResult,
-  installMcpFallbackSkill,
   listMcpTools,
-  renderMcpFallbackSkill,
   resolveMcpServers,
-  type InstallMcpSkillOptions,
-  type InstallMcpSkillResult,
   type McpContentBlock,
   type McpToolCallResult,
   type McpToolInfo,

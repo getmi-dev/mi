@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { MI_MCP_URL_ENV, MCP_FALLBACK_SKILL_NAME } from "@mi-code/core"
+import { MI_MCP_URL_ENV } from "@mi-code/core"
 import { serveMcp, type Delegation } from "../../core/src/delegation"
 import { runMcp } from "../src/mcp"
 
@@ -14,10 +14,8 @@ function makeEnv() {
   temps.push(root)
   const home = path.join(root, "home")
   const configDir = path.join(home, ".config", "mi")
-  const dataDir = path.join(home, ".local", "share", "mi")
   mkdirSync(configDir, { recursive: true })
-  mkdirSync(dataDir, { recursive: true })
-  return { root, home, configDir, dataDir, configFile: path.join(configDir, "config.json") }
+  return { root, home, configDir, configFile: path.join(configDir, "config.json") }
 }
 
 function startMiServer(delegation: Delegation): string {
@@ -38,7 +36,7 @@ afterEach(() => {
 })
 
 describe("mi mcp CLI", () => {
-  test("lists servers, lists tools, describes tools, calls tools, and installs skill", async () => {
+  test("lists servers, lists tools, describes tools, and calls tools", async () => {
     const envDir = makeEnv()
     const seenCalls: Array<Record<string, unknown>> = []
     const miUrl = startMiServer({
@@ -117,11 +115,9 @@ describe("mi mcp CLI", () => {
       const err: string[] = []
       const code = await runMcp(argv, {
         configDir: envDir.configDir,
-        dataDir: envDir.dataDir,
         configFile: envDir.configFile,
         home: envDir.home,
         env: { HOME: envDir.home, ...extraEnv },
-        which: (bin) => (bin === "claude" ? "/usr/bin/claude" : null),
         ...(stdin !== undefined ? { stdinText: async () => stdin } : {}),
         stdout: (line) => out.push(line),
         stderr: (line) => err.push(line),
@@ -167,20 +163,9 @@ describe("mi mcp CLI", () => {
     expect(noSession.code).toBe(1)
     expect(noSession.stderr).toContain("MI_MCP_URL is not set")
 
-    // Skill print & install
-    const printed = await run(["skill", "print"])
-    expect(printed.code).toBe(0)
-    expect(printed.stdout).toContain("name: mi-mcp")
-    expect(printed.stdout).toContain("`docs`")
-
-    const installed = await run(["skill", "install"])
-    expect(installed.code).toBe(0)
-    const skillPath = path.join(envDir.home, ".agents", "skills", MCP_FALLBACK_SKILL_NAME, "SKILL.md")
-    expect(existsSync(skillPath)).toBe(true)
-    expect(readFileSync(skillPath, "utf8")).toContain("mi mcp call")
-
     // Bad usage returns exit code 2
     expect((await run(["bogus"])).code).toBe(2)
+    expect((await run(["skill", "install"])).code).toBe(2)
     expect((await run(["call", "docs", "search", "not-json"])).code).toBe(2)
     expect((await run(["call", "docs", "search", "[]"])).code).toBe(2)
     expect((await run(["--help"])).code).toBe(0)

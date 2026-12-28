@@ -680,10 +680,6 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
       unlink: (input) => host.call("skills.unlink", input ?? {}),
     },
 
-    mcp: {
-      installSkill: (input) => host.call("mcp.installSkill", input ?? {}),
-    },
-
     shell: {
       async list(input) {
         return { location: { directory: requestedDirectory(input?.location) }, data: [] }

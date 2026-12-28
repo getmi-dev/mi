@@ -51,7 +51,6 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | `/themes` | `/theme` | Pick a theme (writes `style.toml`) |
 | `/settings` | `/config` | Sectioned settings form (draft mode, saves to `config.json` and `style.toml`) |
 | `/instructions` | | Inspect and sync global `AGENTS.md` (and sidecars) across installed harnesses (like [`mi instructions`](cli.md#mi-instructions)) |
-| `/mcp-skill` | | Generate and sync the `mi-mcp` CLI fallback skill (`mi mcp`) into shared skills (like [`mi mcp skill install`](cli.md#mi-mcp)) |
 | `/help` | | Quick reference of shortcuts, prompt prefixes, and docs |
 | `/reload` | | Restart this window on the same session |
 | `/restart` | | Restart the shared host when no session is working |
