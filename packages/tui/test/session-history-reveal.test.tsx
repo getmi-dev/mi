@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createTestRenderer, TestRecorder } from "@opentui/core/testing"
 import { Effect, FileSystem } from "effect"
-import { Global } from "@opencode/util/global"
+import { Global } from "../src/util/global"
 import type { SessionMessageInfo } from "../src/client"
 import { createApi, createEventStream, createFetch, directory, json } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"

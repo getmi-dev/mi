@@ -16,7 +16,6 @@
   "dependencies": {
     "@mi-code/core": "workspace:*",
     "@mi-code/tui": "workspace:*",
-    "@opencode/util": "2.5.1",
     "effect": "4.1.0"
   },
   "devDependencies": {

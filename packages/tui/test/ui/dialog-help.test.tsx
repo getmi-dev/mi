@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-import * as Open from "@opencode/util/open"
+import * as Open from "../../src/util/open"
 import { testRender } from "@opentui/solid"
 import { expect, spyOn, test } from "bun:test"
 import { onMount } from "solid-js"

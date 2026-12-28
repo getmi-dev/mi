@@ -542,7 +542,7 @@ describe("StyleProvider", () => {
     const { run } = await import("../../src/app")
     const { createTestRenderer } = await import("@opentui/core/testing")
     const { Effect, FileSystem } = await import("effect")
-    const { Global } = await import("@opencode/util/global")
+    const { Global } = await import("../../src/util/global")
     const { createEventStream, createFetch } = await import("../fixture/tui-client")
     const rendererSetup = await createTestRenderer({ width: 80, height: 30, kittyKeyboard: true, targetFps: 60 })
     await rendererSetup.renderer.setupTerminal()

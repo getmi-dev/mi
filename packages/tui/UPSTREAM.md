@@ -8,7 +8,7 @@
 
 The TUI talks directly to Mi's `HostConnection` through its own typed `MiClient` and SolidJS reactive data store
 (`src/client/`), using Mi's domain types from `@mi-code/core`. `@opencode/client`, `@opencode/schema`, and the
-in-process HTTP/SSE `packages/bridge` facade have been removed. Only `@opencode/{theme,util}@2.5.1` remain.
+in-process HTTP/SSE `packages/bridge` facade have been removed. Only `@opencode/theme@2.5.1` remains.
 
 ## Removed
 
@@ -63,7 +63,7 @@ the `opencode` theme names; `OPENCODE_*` environment variables.
 
 ## Changed
 
-- `package.json`: renamed to `@mi-code/tui`, depends on `@mi-code/core` (`workspace:*`) and `@opencode/{theme,util}@2.5.1`; dropped `@opencode/client`, `@opencode/schema`, `@opencode/core`, `@opencode/ui`, `@opencode/simulation`, `@opencode/latex`, `@opencode/merman`; added `dev:fixture`.
+- `package.json`: renamed to `@mi-code/tui`, depends on `@mi-code/core` (`workspace:*`) and `@opencode/theme@2.5.1`; dropped `@opencode/client`, `@opencode/schema`, `@opencode/util`, `@opencode/core`, `@opencode/ui`, `@opencode/simulation`, `@opencode/latex`, `@opencode/merman`; added `dev:fixture`.
 - `app.tsx`: `TuiInput.client` injects `MiClient` directly (no HTTP `fetch`, no SSE stream, no `packages/bridge`).
 - Branding: `logo.ts` (the Mi icon from `style/icon.ts`), terminal titles, crash screen and its issue link, epilogue
   (`mi -s`), sidebar onboarding copy, permission prompt, docs link, `.opencode` project directories are

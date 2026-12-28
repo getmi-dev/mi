@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameS
 import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
-import { Global } from "@opencode/util/global"
+import { Global } from "@mi-code/tui/global"
 import { MODES, modeOf, type Mode, type miDirs } from "@mi-code/core"
 import type { Config } from "@mi-code/tui/config"
 import { extractEmbedded } from "./embedded"

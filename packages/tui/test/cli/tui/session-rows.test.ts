@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { SessionMessageAssistant, SessionMessageInfo } from "../../../src/client"
 import { createMemo, createRoot } from "solid-js"
 import { createStore } from "solid-js/store"
-import { SessionTurn } from "@opencode/util/session-turn"
+import { SessionTurn } from "../../../src/util/session-turn"
 import {
   cacheReuseDrop,
   messageBoundaryIDs,

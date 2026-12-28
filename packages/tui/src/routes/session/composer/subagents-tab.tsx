@@ -11,7 +11,7 @@ import { useStorage } from "../../../context/storage"
 import { Locale } from "../../../util/locale"
 import { Keymap } from "../../../context/keymap"
 import { useComposerTab } from "./context"
-import { withTimestampedFallback } from "@opencode/util/session-title-fallback"
+import { withTimestampedFallback } from "../../../util/session-title-fallback"
 import { sessionCustomAgent, sessionFamily } from "../../../util/session"
 
 interface SubagentEntry {
