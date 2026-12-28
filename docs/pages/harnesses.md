@@ -16,9 +16,9 @@ A harness is a vendor's own coding agent. Mi drives each harness's official loca
 | **Claude Code** | `claude` | `claude`, then `/login` | Yes | Yes | Native / native | Local + HTTP |
 | **Codex** | `codex` | `codex login` | Yes | Yes | Native / native | Local + HTTP |
 | **Antigravity** | `agy` | `agy` (Google sign-in) | No | Yes | Handoff / native (full) | Local + HTTP |
-| **Copilot** | `copilot` | `copilot login` | No | Yes (`_session/steering`) | Handoff / handoff | HTTP only |
+| **Copilot** | `copilot` | `copilot login` | Yes | Yes (`_session/steering`) | Handoff / handoff | Local + HTTP |
 | **OpenCode** | `opencode` | `opencode auth login` (or free/local) | No | Yes (`_session/steering`) | Handoff / native (full) | Local + HTTP |
-| **Custom ACP** | Any ACP CLI | That CLI's own sign-in | No | Optional (`steers`) | Handoff / handoff | Local + HTTP (or HTTP only) |
+| **Custom ACP** | Any ACP CLI | That CLI's own sign-in | No | Auto (`_session/steering`) / `steers` | Handoff / native (when advertised) | Local + HTTP (or HTTP only) |
 
 - **Undo / fork:** "Native" rewinds or forks the vendor session directly. "Handoff" starts a fresh vendor session with the kept transcript handed over cleanly (file restoration via `/undo` works identically on every harness).
 - **Mid-turn steering:** When a harness doesn't steer mid-turn ("Queued"), prompts sent while it works wait in Mi's queue for the next turn.
@@ -61,7 +61,7 @@ Only user-facing differences and caveats are listed below. For protocol and driv
 ### Copilot
 
 - Keeps your Copilot instructions, custom agents, skills, and MCP servers, and mirrors its native task subagents (including background ones).
-- **HTTP-only MCP:** Copilot accepts only remote HTTP MCP servers from Mi, so local (`stdio`) servers under `mcp` in `config.json` are skipped (a notice lists which).
+- Supports Mi's [`sandbox`](permissions.md#sandbox) setting via `copilot --sandbox` (and passes extra `writable` paths via `--add-dir`), plus local + HTTP shared MCP servers (local `stdio` servers are injected via `--additional-mcp-config`, remote HTTP servers via ACP).
 - Steers running turns via `_session/steering` when advertised (older Copilot builds queue prompts for the next turn). An account without Copilot CLI access (plan or org policy) is reported in `/harnesses`.
 
 ### OpenCode

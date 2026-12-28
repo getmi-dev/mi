@@ -3,7 +3,7 @@
 import { describe, expect, test } from "bun:test"
 import { RequestError } from "@agentclientprotocol/sdk"
 import type { StartAgent } from "../src/agents"
-import { CopilotDriver, copilotTool } from "../src/drivers/copilot"
+import { CopilotDriver, copilotLocalMcpConfig, copilotTool } from "../src/drivers/copilot"
 import type { McpServer } from "../src/mcp"
 import { subjectFor } from "../src/subject"
 import {
@@ -91,20 +91,55 @@ describe("Copilot driver", () => {
     expect(events.at(-1)).toEqual({ type: "turn.completed", outcome: "succeeded" })
   })
 
-  test("plan maps to Copilot's #plan mode; only HTTP MCP servers go to Copilot, with a notice for the rest", async () => {
-    const { session, events, copilot } = start({
-      agent: "plan",
-      mcpServers: [
-        { type: "local", name: "fs", command: "npx", args: [], env: {} },
-        { type: "remote", name: "mi", url: "http://127.0.0.1:1/mcp/x", headers: {} },
-      ],
-    })
+  test("plan maps to Copilot's #plan mode; HTTP MCP goes through ACP and local MCP goes through --additional-mcp-config without warning", async () => {
+    const mcpServers: McpServer[] = [
+      { type: "local", name: "fs", command: "npx", args: ["-y", "fs-server"], env: { ROOT: "/p" } },
+      { type: "remote", name: "mi", url: "http://127.0.0.1:1/mcp/x", headers: {} },
+    ]
+    const { session, events, connects, copilot } = start({ agent: "plan", mcpServers })
     await session.prompt({ id: "msg_1", text: "plan it", files: [] })
     await settle()
     const scripted = copilot()
+    expect(scripted.requests[0]!.params.clientCapabilities._meta["github.com/copilot"].interactive).toBe(true)
     expect(scripted.requests.find((request) => request.method === "session/set_mode")!.params).toMatchObject({ modeId: MODE("plan") })
-    expect(scripted.requests.find((request) => request.method === "session/new")!.params.mcpServers).toEqual([{ type: "http", name: "mi", url: "http://127.0.0.1:1/mcp/x", headers: [] }])
-    expect(events.find((event) => event.type === "notice")).toMatchObject({ level: "warning", text: expect.stringContaining("fs") })
+    expect(scripted.requests.find((request) => request.method === "session/new")!.params.mcpServers).toEqual([
+      { type: "http", name: "mi", url: "http://127.0.0.1:1/mcp/x", headers: [] },
+    ])
+    expect(connects[0]?.mcpServers).toEqual(mcpServers)
+    expect(events.some((event) => event.type === "notice")).toBe(false)
+
+    // args() injects local MCP servers via --additional-mcp-config and enables --sandbox + --add-dir when sandboxed.
+    const args = new CopilotDriver().args({
+      mcpServers,
+      sandbox: { mode: "workspace-write", network: false, writable: ["/tmp/extra"] },
+    })
+    expect(args).toContain("--sandbox")
+    expect(args.slice(args.indexOf("--add-dir"), args.indexOf("--add-dir") + 2)).toEqual(["--add-dir", "/tmp/extra"])
+    const cfgIdx = args.indexOf("--additional-mcp-config")
+    expect(cfgIdx).toBeGreaterThan(-1)
+    expect(JSON.parse(args[cfgIdx + 1]!)).toEqual({
+      mcpServers: {
+        fs: { type: "local", command: "npx", args: ["-y", "fs-server"], env: { ROOT: "/p" }, tools: ["*"] },
+      },
+    })
+    expect(copilotLocalMcpConfig([{ type: "remote", name: "mi", url: "http://127.0.0.1:1/mcp/x", headers: {} }])).toBeUndefined()
+  })
+
+  test("toggling sandbox restarts Copilot so --sandbox takes effect on the next prompt", async () => {
+    const { session, connects, copilot } = start()
+    await session.prompt({ id: "msg_1", text: "first", files: [] })
+    await settle()
+    copilot().finish()
+    await settle()
+    expect(connects).toHaveLength(1)
+
+    await session.configure({ sandbox: { mode: "workspace-write", network: false, writable: [] } })
+    await session.prompt({ id: "msg_2", text: "second", files: [] })
+    await settle()
+    expect(connects).toHaveLength(2)
+    expect(connects[1]?.sandbox).toMatchObject({ mode: "workspace-write" })
+    copilot().finish()
+    await settle()
   })
 
   test("subagent preset instructions are prepended to the first prompt for both user and project scopes", async () => {

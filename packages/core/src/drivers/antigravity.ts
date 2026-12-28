@@ -12,9 +12,10 @@
 // subagents run in the background: their tool calls come on the parent stream with prefixed IDs, and their replies
 // and results only in agy's brain transcripts, which Mi tails.
 import os from "node:os"
-import type { RequestPermissionRequest, RequestPermissionResponse, SessionNotification } from "@agentclientprotocol/sdk"
+import type { NewSessionResponse, RequestPermissionRequest, RequestPermissionResponse, SessionNotification } from "@agentclientprotocol/sdk"
 import type { DriverEvent, DriverHost, DriverSession, StartInput, ToolCall } from "../driver"
 import { AcpDriver, AcpSession, withTimeout, type AcpRuntime, type AcpSubagent, type AgentConnection, type ElicitationRequest, type ToolUpdate } from "./acp"
+import { pick, record } from "./acp-tools"
 import {
   defaultBrainDir,
   isSubagentsRestartNotice,
@@ -108,6 +109,10 @@ export class AntigravityDriver extends AcpDriver<AntigravityRuntime> {
 
   override clientCapabilities(input: { session: boolean }) {
     return { subagents: {}, ...(input.session ? { elicitation: { form: {}, url: {} } } : {}) }
+  }
+
+  protected override sessionPlan(session: NewSessionResponse): string | undefined {
+    return pick(record(record(session._meta).antigravity).tier, ["name"])
   }
 
   start(input: StartInput, host: DriverHost): DriverSession {

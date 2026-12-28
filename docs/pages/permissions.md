@@ -84,7 +84,7 @@ The mode decides what happens to actions no rule matches. Rules always win. Set 
 
 ## Sandbox
 
-For harnesses with an OS-level sandbox (**Claude Code**, **Codex**), `sandbox` in `config.json` controls the second fence independently of your permission mode:
+For harnesses with an OS-level sandbox (**Claude Code**, **Codex**, **Copilot**), `sandbox` in `config.json` controls the second fence independently of your permission mode:
 
 ```json
 {
@@ -103,7 +103,7 @@ Or use a shorthand string: `"sandbox": "auto" | "workspace-write" | "read-only" 
 |---|---|
 | `auto` *(default)* | `workspace-write` (no network) in `ask` and `accept-edits`; `off` in `full-access` (the default mode) |
 | `workspace-write` | Keep the OS sandbox on even in `full-access` mode — ideal for auto-approving in-workspace commands safely; also hides and blocks `sudo` |
-| `read-only` | Read-only sandbox: enables read-only OS sandboxes on Codex and Claude Code (`denyWrite`), enforces Mi's `edit`/mutation deny floor (even in `full-access`), and hides and blocks `sudo` |
+| `read-only` | Read-only sandbox: enables OS sandboxes on Codex, Claude Code (`denyWrite`), and Copilot (`--sandbox`), enforces Mi's `edit`/mutation deny floor (even in `full-access`), and hides and blocks `sudo` |
 | `off` | Disable the harness sandbox |
 
 - `network` (`boolean`): allow network access inside the sandbox (defaults to `false` when sandboxed).

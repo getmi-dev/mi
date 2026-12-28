@@ -1078,4 +1078,23 @@ describe("Antigravity driver", () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  test("status surfaces Antigravity plan tier from session/new _meta.antigravity.tier.name", async () => {
+    const { runtime } = makeAcpRuntime(
+      () =>
+        new ScriptedAcpAgent({
+          name: "Antigravity ACP Server",
+          version: "1.6.4",
+          sessionId: "s1",
+          capabilities: { loadSession: true, sessionCapabilities: { resume: {}, fork: {} } },
+          sessionState: () => ({
+            ...sessionResponse(),
+            _meta: { antigravity: { tier: { name: "Google AI Ultra", id: "ultra" } } },
+          }),
+        }),
+      "/bin/agy",
+    )
+    const status = await new AntigravityDriver(runtime).status({ refresh: true })
+    expect(status).toMatchObject({ installed: true, signedIn: true, version: "1.6.4", plan: "Google AI Ultra" })
+  })
 })

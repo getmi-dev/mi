@@ -52,6 +52,7 @@ import type {
 } from "../driver"
 import { elicitationForm, elicitationResult } from "../elicitation"
 import type { McpServer } from "../mcp"
+import type { ResolvedSandbox } from "../permissions"
 import { acpToolResult, mergeTool, record, sessionRefOf, type AcpToolResult, type AcpToolState } from "./acp-tools"
 import { BaseDriver, DEFAULT_PROBE_TIMEOUT_MS, errorMessage, withTimeout } from "./driver-base"
 import { discoverSkillOrigins, standardSkillSources, type SkillDirSource } from "./skill-origin"
@@ -87,11 +88,17 @@ export interface AcpRuntime {
   readonly skillDirs?: (directory: string) => ReadonlyArray<string | SkillDirSource>
 }
 
+/** Options passed to `AcpDriver.args()` when launching a process. */
+export interface ArgsInput {
+  readonly agent?: string
+  readonly mcpServers?: ReadonlyArray<McpServer>
+  readonly sandbox?: ResolvedSandbox
+}
+
 /** `agent`: the user's custom agent the process starts as (`--agent`). */
-export interface ConnectInput {
+export interface ConnectInput extends ArgsInput {
   readonly directory: string
   readonly display: boolean
-  readonly agent?: string
   readonly env?: Readonly<Record<string, string>>
 }
 
@@ -110,16 +117,27 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
   protected readonly homeSkillDirs: ReadonlyArray<string> = []
   /** Commands observed during status probes, used if a fresh session hasn't announced them yet. */
   knownCommands: string[] = []
+  /** True once the agent has advertised `sessionCapabilities.fork` in `initialize`. */
+  protected supportsFork = false
+
+  /** Records that the connected ACP agent advertises `sessionCapabilities.fork`. */
+  markForkSupported() {
+    this.supportsFork = true
+  }
 
   constructor(runtime: R) {
     super(runtime)
   }
 
   /** The harness's command line after its executable. */
-  abstract args(input?: { readonly agent?: string }): string[]
+  abstract args(input?: ArgsInput): string[]
   /** Environment overrides for the harness process. */
   protected env(): Record<string, string> {
     return {}
+  }
+  /** Optional subscription plan/tier reported in `session/new`, surfaced in `/harnesses`. */
+  protected sessionPlan(_session: NewSessionResponse): string | undefined {
+    return undefined
   }
   /** The harness's tool calls as Mi's. */
   abstract mapTool(state: AcpToolState, mcpServers?: ReadonlyArray<string>): ToolCall
@@ -165,6 +183,7 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
           }
           this.signedInNow()
           const sessionCaps = record(init.agentCapabilities?.sessionCapabilities)
+          if (sessionCaps.fork !== undefined) this.supportsFork = true
           if (sessionCaps.delete !== undefined) {
             await withTimeout(
               (agent.request as (method: string, params: unknown) => Promise<unknown>)("session/delete", { sessionId: session.sessionId }),
@@ -175,10 +194,12 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
             await withTimeout(agent.request("session/close", { sessionId: session.sessionId }), 5_000, `${this.name} close timed out`).catch(() => {})
           }
           const { models, current } = modelsOf(session)
+          const plan = this.sessionPlan(session)
           return {
             installed: true,
             signedIn: true,
             ...(version ? { version } : {}),
+            ...(plan ? { plan } : {}),
             models,
             ...(current ? { defaultModel: current } : {}),
             checkedAt: Date.now(),
@@ -335,7 +356,12 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
       for (const key of ["DISPLAY", "WAYLAND_DISPLAY", "BROWSER"]) delete env[key]
       env.NO_OPEN_BROWSER = "1"
     }
-    return spawnLink(app, [this.runtime.executable() ?? this.binary, ...this.args(input.agent ? { agent: input.agent } : {})], {
+    const argsInput: ArgsInput = {
+      ...(input.agent ? { agent: input.agent } : {}),
+      ...(input.mcpServers?.length ? { mcpServers: input.mcpServers } : {}),
+      ...(input.sandbox ? { sandbox: input.sandbox } : {}),
+    }
+    return spawnLink(app, [this.runtime.executable() ?? this.binary, ...this.args(argsInput)], {
       cwd: input.directory,
       env,
       ...(this.runtime.killTimeoutMs === undefined ? {} : { killTimeoutMs: this.runtime.killTimeoutMs }),
@@ -408,7 +434,9 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
   protected model: string
   protected variant: string | undefined
   protected agent: Agent
+  protected sandbox: ResolvedSandbox | undefined
   private dirtySettings = false
+  private restartAfterSandbox = false
   private settingsFlight: Promise<void> | undefined
   private costSoFar = 0
   protected closed = false
@@ -447,6 +475,7 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
     this.model = input.model
     this.variant = input.variant
     this.agent = input.agent
+    this.sandbox = input.sandbox
     this.mcpServerNames = input.mcpServers?.map((server) => server.name)
     this.sentAgentInstructions = Boolean(input.resume)
   }
@@ -641,10 +670,26 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
     await this.link.connection.agent.notify("session/cancel", { sessionId: id })
   }
 
-  async configure(input: { model?: string; variant?: string; agent?: Agent }) {
+  /** Returns true when a sandbox change requires restarting the ACP subprocess (CLI flag change). */
+  protected sandboxChanged(_prev: ResolvedSandbox | undefined, _next: ResolvedSandbox | undefined): boolean {
+    return false
+  }
+
+  async configure(input: { model?: string; variant?: string; agent?: Agent; sandbox?: ResolvedSandbox }) {
     if (input.model !== undefined) this.model = input.model
     if (input.variant !== undefined) this.variant = input.variant || undefined
     if (input.agent !== undefined) this.agent = input.agent
+    if (input.sandbox !== undefined) {
+      const changed = this.sandboxChanged(this.sandbox, input.sandbox)
+      this.sandbox = input.sandbox
+      if (changed && this.link) {
+        if (this.running) this.restartAfterSandbox = true
+        else {
+          await this.stop()
+          return
+        }
+      }
+    }
     this.dirtySettings = true
     if (this.link && this.nativeId && !this.running) await this.flushSettings()
   }
@@ -883,6 +928,11 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
     const outcome = stopReason === "cancelled" ? "interrupted" : this.failure || stopReason === "refusal" || stopReason === "max_tokens" ? "failed" : "succeeded"
     const error = this.failure ?? (stopReason === "refusal" ? `${this.name} refused to continue` : stopReason === "max_tokens" ? `${this.name} hit its output limit` : undefined)
     this.host.emit({ type: "turn.completed", outcome, ...(outcome === "failed" ? { error: { type: stopReason ?? "harness", message: error ?? `${this.name} failed` } } : {}) })
+    if (this.restartAfterSandbox) {
+      this.restartAfterSandbox = false
+      void this.stop()
+      return
+    }
     if (this.dirtySettings) void this.flushSettings()
   }
 
@@ -941,6 +991,8 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
       directory: this.input.directory,
       display: true,
       ...(this.input.env ? { env: this.input.env } : {}),
+      ...(this.input.mcpServers?.length ? { mcpServers: this.input.mcpServers } : {}),
+      ...(this.sandbox ? { sandbox: this.sandbox } : {}),
     })
     if (this.closed) {
       await link.close()
@@ -966,6 +1018,9 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
       }
     })
     this.init = await withTimeout(initialize(link, this.driver.clientCapabilities({ session: true })), PROBE_TIMEOUT_MS, `${this.name} initialize timed out`)
+    if (record(this.init.agentCapabilities?.sessionCapabilities).fork !== undefined) {
+      this.driver.markForkSupported()
+    }
     if (this.closed || this.link !== link) return
     const agent = link.connection.agent
     await withTimeout(this.driver.authenticate(agent, this.init), PROBE_TIMEOUT_MS, `${this.name} authenticate timed out`)
