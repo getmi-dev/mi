@@ -85,6 +85,9 @@ test("searches settings globally and opens the matching setting", async () => {
     app.mockInput.pressEnter()
     await app.waitForFrame((frame) => frame.includes("Search settings") && frame.includes("Image previews"))
     app.mockInput.pressArrow("left")
+    // Draft mode holds changes until explicitly saved with Ctrl+S.
+    expect(current.prompt?.imagePreview).toBeUndefined()
+    app.mockInput.pressKey("s", { ctrl: true })
     await app.waitFor(() => current.prompt?.imagePreview === false)
   } finally {
     app.renderer.destroy()

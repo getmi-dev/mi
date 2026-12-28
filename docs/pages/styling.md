@@ -13,7 +13,7 @@ Mi ships six built-in harness presets — defaulting to OpenCode's layout (`open
 - Saved edits apply immediately.
 - An invalid value keeps the previous one and shows a toast with `style.toml:<line>`.
 - Unknown keys are warned about once.
-- Edit theme and mode from Mi with `/themes`; most of `config.json` with `/settings`.
+- Edit theme with `/themes`, or configure presets, layout, spacing, cursor, messages, icons, borders, splash, prompt chrome, and `config.json` options in `/settings`.
 
 ## Presets
 

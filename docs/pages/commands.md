@@ -49,7 +49,7 @@ Type `/` in the prompt to list commands, or open the command palette with <kbd>c
 | Command | Aliases | Does |
 |---|---|---|
 | `/themes` | `/theme` | Pick a theme (writes `style.toml`) |
-| `/settings` | `/config` | Interactive settings dialog (writes `config.json`) |
+| `/settings` | `/config` | Sectioned settings form (draft mode, saves to `config.json` and `style.toml`) |
 | `/instructions` | | Inspect and sync global `AGENTS.md` (and sidecars) across installed harnesses (like [`mi instructions`](cli.md#mi-instructions)) |
 | `/help` | | Quick reference of shortcuts, prompt prefixes, and docs |
 | `/reload` | | Restart this window on the same session |

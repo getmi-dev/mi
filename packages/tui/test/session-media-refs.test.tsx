@@ -493,12 +493,12 @@ test("with rich media, each tile opens the viewer at its file in the session's m
 
   await palette(app, "Transcript images")
   app.mockInput.pressEnter()
-  await app.waitForFrame((frame) => /Transcript images +‹ off ›/.test(frame))
+  await app.waitForFrame((frame) => /Transcript images +‹ ○ off ›/.test(frame))
   app.mockInput.pressArrow("right")
+  app.mockInput.pressKey("s", { ctrl: true })
   const gallery = collectSessionMedia(media.slice(1).toReversed(), { directory }, { exists: () => true }, false)
   // At 100 columns, the 6 tool images fit inline beside each other (each tile is 16 cells wide, so 5 fit + "+1 more").
   await until(app, () => tiles(app).length >= 6)
-  app.mockInput.pressEscape()
   await app.waitForFrame((frame) => !frame.includes("Transcript images"))
   const visibleCount = tiles(app).length
   const toolShown = visibleCount - 3
