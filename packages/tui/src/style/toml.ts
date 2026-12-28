@@ -45,17 +45,25 @@ export function locate(text: string, section: string | undefined, key: string): 
   return undefined
 }
 
+export type TomlValue = string | number | boolean | readonly string[]
+
+export function formatTomlValue(value: TomlValue): string {
+  if (Array.isArray(value)) return `[${value.map((item) => JSON.stringify(item)).join(", ")}]`
+  if (typeof value === "string") return JSON.stringify(value)
+  return String(value)
+}
+
 /**
- * Sets `key = value` in `[section]`: replaces an active line, else uncomments-in-place by adding the line under a
- * commented example, else appends it to the section (creating the section at the end when missing).
+ * Sets `key = value` in `[section]` (or at the top level when `section` is `undefined`): replaces an active line,
+ * else adds the line under a commented example, else appends it to the section (or top-level preamble).
  */
-export function setValue(text: string, section: string, key: string, value: string): string {
+export function setValue(text: string, section: string | undefined, key: string, value: TomlValue): string {
   const lines = text.split("\n")
-  const entry = `${key} = ${JSON.stringify(value)}`
+  const entry = `${key} = ${formatTomlValue(value)}`
   const active = new RegExp(`^\\s*${escape(key)}\\s*=`)
   const commented = new RegExp(`^\\s*#\\s*${escape(key)}\\s*=`)
   let current: string | undefined
-  let start = -1
+  let start = section === undefined ? 0 : -1
   let end = lines.length
   let example = -1
   for (const [index, line] of lines.entries()) {
@@ -76,15 +84,39 @@ export function setValue(text: string, section: string, key: string, value: stri
     }
     if (example < 0 && commented.test(line)) example = index
   }
-  if (start < 0) return `${text.replace(/\n*$/, "\n")}\n[${section}]\n${entry}\n`
+  if (section !== undefined && start < 0) return `${text.replace(/\n*$/, "\n")}\n[${section}]\n${entry}\n`
   if (example >= 0) {
     lines.splice(example + 1, 0, entry)
     return lines.join("\n")
   }
   let at = end
-  while (at > start + 1 && lines[at - 1]!.trim() === "") at--
+  const floor = section === undefined ? 0 : start + 1
+  while (at > floor && lines[at - 1]!.trim() === "") at--
   lines.splice(at, 0, entry)
   return lines.join("\n")
+}
+
+/** Removes any active `key = ...` line in `[section]` (or at the top level when `section` is `undefined`). */
+export function unsetValue(text: string, section: string | undefined, key: string): string {
+  const lines = text.split("\n")
+  const active = new RegExp(`^\\s*${escape(key)}\\s*=`)
+  let current: string | undefined
+  const next: string[] = []
+  let removed = false
+  for (const line of lines) {
+    const header = HEADER.exec(line)
+    if (header) {
+      current = header[1]
+      next.push(line)
+      continue
+    }
+    if (current === section && active.test(line)) {
+      removed = true
+      continue
+    }
+    next.push(line)
+  }
+  return removed ? next.join("\n") : text
 }
 
 function escape(value: string) {

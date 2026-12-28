@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { iconSet } from "../../src/style/icons"
 import { defaults, PRESET_VALUES, SCHEMA, starter, validate, validatePreset, type StylePatch } from "../../src/style/schema"
-import { locate, parseToml, setValue } from "../../src/style/toml"
+import { locate, parseToml, setValue, unsetValue } from "../../src/style/toml"
 
 const parse = (text: string, customPresets: Readonly<Record<string, StylePatch>> = {}) => {
   const parsed = parseToml(text)
@@ -280,6 +280,32 @@ describe("toml edits", () => {
     expect(next).toContain('text = "hi" # keep')
     expect(parse(next).style.colors.mode).toBe("dark")
     expect(setValue(next, "splash", "align", "left")).toContain('[splash]\ntext = "hi" # keep\nalign = "left"')
+  })
+
+  test("setValue handles top-level keys, booleans, ints, arrays, and unsetValue removes active lines", () => {
+    const text = starter()
+    const withPreset = setValue(text, undefined, "preset", "claude")
+    expect(withPreset).toContain('# preset = "opencode"\npreset = "claude"')
+    const withTyped = setValue(
+      setValue(setValue(withPreset, "cursor", "blinking", false), "spacing", "transcript_padding", 4),
+      "prompt",
+      "footer",
+      ["agent", "model"],
+    )
+    const parsed = parse(withTyped)
+    expect(parsed.issues).toEqual([])
+    expect(parsed.style.preset).toBe("claude")
+    expect(parsed.style.cursor.blinking).toBe(false)
+    expect(parsed.style.spacing.transcript_padding).toBe(4)
+    expect(parsed.style.prompt.footer).toEqual(["agent", "model"])
+
+    const unset = unsetValue(unsetValue(withTyped, undefined, "preset"), "cursor", "blinking")
+    expect(unset).toContain('# preset = "opencode"')
+    expect(unset).not.toMatch(/^preset = /m)
+    expect(unset).not.toMatch(/^blinking = /m)
+    const reparsed = parse(unset)
+    expect(reparsed.style.preset).toBe("opencode")
+    expect(reparsed.style.cursor.blinking).toBe(true)
   })
 
   test("syntax errors carry a line", () => {

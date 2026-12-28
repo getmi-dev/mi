@@ -1,10 +1,10 @@
 // Mi: style.toml as a Solid context. Components read `useStyle().style`, which updates while Mi runs.
 import path from "node:path"
 import { batch, createContext, createEffect, createMemo, createSignal, on, onCleanup, useContext, type Accessor, type ParentProps } from "solid-js"
-import { createStore, reconcile, unwrap } from "solid-js/store"
+import { createStore, reconcile } from "solid-js/store"
 import { useToast } from "../ui/toast"
-import { defaults, type Style } from "./schema"
-import { StyleLoader, stylePaths, type StyleSnapshot } from "./load"
+import { defaults, validate, type Style } from "./schema"
+import { StyleLoader, stylePaths, type StyleChange, type StyleSnapshot } from "./load"
 
 export type ThemeSettings = {
   /** The theme to show: style.toml's [colors] theme, falling back to "mi" when empty or when "omarchy" has no theme. */
@@ -26,6 +26,9 @@ export type StyleContextValue = {
   snapshot: Accessor<StyleSnapshot>
   theme: ThemeSettings
   setSidebar(mode: "auto" | "hide"): void
+  apply(changes: readonly StyleChange[]): void
+  hasOverride(section: string | undefined, key: string): boolean
+  file?: string
   loader?: StyleLoader
 }
 
@@ -47,6 +50,8 @@ const fallback: StyleContextValue = (() => {
     snapshot: () => snapshot,
     theme: { name: () => "mi", mode: () => "system", setName() {}, setMode() {} },
     setSidebar() {},
+    apply() {},
+    hasOverride: () => false,
   }
 })()
 
@@ -117,35 +122,38 @@ export function StyleProvider(
     setMode: (mode) => loader.set("colors", "mode", mode === "system" ? "auto" : mode),
   }
   const setSidebar = (mode: "auto" | "hide") => loader.set("layout", "sidebar", mode)
-  return <StyleContext.Provider value={{ style, snapshot, theme, setSidebar, loader }}>{props.children}</StyleContext.Provider>
+  const apply = (changes: readonly StyleChange[]) => loader.apply(changes)
+  const hasOverride = (section: string | undefined, key: string) => {
+    snapshot()
+    return loader.has(section, key)
+  }
+  return (
+    <StyleContext.Provider value={{ style, snapshot, theme, setSidebar, apply, hasOverride, file: loader.paths.file, loader }}>
+      {props.children}
+    </StyleContext.Provider>
+  )
 }
 
 /** In-memory reactive StyleProvider for tests that don't read or write style.toml on disk. */
 export function MemoryStyleProvider(props: ParentProps<{ initial?: MemoryStyleOptions }>) {
-  const initial = structuredClone(defaults())
-  const base: Style = {
-    ...initial,
-    layout: { ...initial.layout, ...(props.initial?.sidebar ? { sidebar: props.initial.sidebar } : {}) },
-    colors: {
-      ...initial.colors,
+  const raw: Record<string, unknown> = {}
+  if (props.initial?.sidebar) raw.layout = { sidebar: props.initial.sidebar }
+  if (props.initial?.theme !== undefined || props.initial?.mode) {
+    raw.colors = {
       ...(props.initial?.theme !== undefined ? { theme: props.initial.theme } : {}),
       ...(props.initial?.mode ? { mode: props.initial.mode } : {}),
-    },
-    cursor: {
-      ...initial.cursor,
-      ...(props.initial?.cursor ?? {}),
-    },
+    }
   }
-  const [style, setStyle] = createStore<Style>(base)
+  if (props.initial?.cursor) raw.cursor = { ...props.initial.cursor }
+  const recompute = () => validate(raw).style
+  const [style, setStyle] = createStore<Style>(recompute())
   createEffect(
     on(
       () => props.initial?.cursor,
       (cursor) => {
-        const next: Style = {
-          ...structuredClone(unwrap(style)),
-          cursor: { ...defaults().cursor, ...(cursor ?? {}) },
-        }
-        setStyle(reconcile(next))
+        if (cursor) raw.cursor = { ...cursor }
+        else delete raw.cursor
+        setStyle(reconcile(recompute()))
       },
       { defer: true },
     ),
@@ -160,31 +168,43 @@ export function MemoryStyleProvider(props: ParentProps<{ initial?: MemoryStyleOp
     revision: 0,
     presetRevision: 0,
   }
-  const patch = (update: Partial<{ theme: string; mode: Style["colors"]["mode"]; sidebar: Style["layout"]["sidebar"] }>) => {
-    const current = unwrap(style)
-    const next: Style = {
-      ...structuredClone(current),
-      ...(update.sidebar !== undefined ? { layout: { ...current.layout, sidebar: update.sidebar } } : {}),
-      ...(update.theme !== undefined || update.mode !== undefined
-        ? {
-            colors: {
-              ...current.colors,
-              ...(update.theme !== undefined ? { theme: update.theme } : {}),
-              ...(update.mode !== undefined ? { mode: update.mode } : {}),
-            },
-          }
-        : {}),
+  const apply = (changes: readonly StyleChange[]) => {
+    if (changes.length === 0) return
+    for (const change of changes) {
+      if (change.section === undefined) {
+        if (change.value === undefined) delete raw[change.key]
+        else raw[change.key] = change.value
+        continue
+      }
+      const table = (raw[change.section] as Record<string, unknown> | undefined) ?? {}
+      if (change.value === undefined) {
+        delete table[change.key]
+        if (Object.keys(table).length === 0) delete raw[change.section]
+        else raw[change.section] = table
+      } else {
+        table[change.key] = Array.isArray(change.value) ? [...change.value] : change.value
+        raw[change.section] = table
+      }
     }
-    setStyle(reconcile(next))
+    setStyle(reconcile(recompute()))
+  }
+  const hasOverride = (section: string | undefined, key: string) => {
+    if (section === undefined) return raw[key] !== undefined
+    const table = raw[section] as Record<string, unknown> | undefined
+    return table?.[key] !== undefined
   }
   const theme: ThemeSettings = {
     name: () => style.colors.theme || "mi",
     mode: () => (style.colors.mode === "auto" ? "system" : style.colors.mode),
-    setName: (name) => patch({ theme: name }),
-    setMode: (mode) => patch({ mode: mode === "system" ? "auto" : mode }),
+    setName: (name) => apply([{ section: "colors", key: "theme", value: name }]),
+    setMode: (mode) => apply([{ section: "colors", key: "mode", value: mode === "system" ? "auto" : mode }]),
   }
-  const setSidebar = (mode: "auto" | "hide") => patch({ sidebar: mode })
-  return <StyleContext.Provider value={{ style, snapshot: () => snapshot, theme, setSidebar }}>{props.children}</StyleContext.Provider>
+  const setSidebar = (mode: "auto" | "hide") => apply([{ section: "layout", key: "sidebar", value: mode }])
+  return (
+    <StyleContext.Provider value={{ style, snapshot: () => snapshot, theme, setSidebar, apply, hasOverride }}>
+      {props.children}
+    </StyleContext.Provider>
+  )
 }
 
 /** One toast per style.toml read with problems: errors every time, unknown keys once. Theme file errors once. */

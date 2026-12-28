@@ -5,7 +5,13 @@ import path from "node:path"
 import { safeWatch } from "../util/watch"
 import { defaults, starter, validate, validatePreset, type Issue, type Style, type StylePatch } from "./schema"
 import { paletteColor, paletteTheme, resolvePalette, type Palette } from "./palette"
-import { locate, parseToml, setValue } from "./toml"
+import { locate, parseToml, setValue, unsetValue, type TomlValue } from "./toml"
+
+export type StyleChange = {
+  readonly section: string | undefined
+  readonly key: string
+  readonly value: TomlValue | undefined
+}
 import type { ThemeDocument } from "@opencode/theme/tui"
 
 export type StylePaths = {
@@ -132,17 +138,34 @@ export class StyleLoader {
     return true
   }
 
-  /** Sets `[section] key = value` in style.toml, keeping everything else, and reloads. */
-  set(section: string, key: string, value: string) {
+  /** Sets `[section] key = value` (or top-level `key = value` when `section` is `undefined`) in style.toml and reloads. */
+  set(section: string | undefined, key: string, value: TomlValue) {
+    this.apply([{ section, key, value }])
+  }
+
+  /** Removes `[section] key` (or top-level `key`) from style.toml so it falls back to preset/defaults, and reloads. */
+  unset(section: string | undefined, key: string) {
+    this.apply([{ section, key, value: undefined }])
+  }
+
+  /** Applies a batch of style.toml edits in a single write, keeping comments and layout, and reloads once. */
+  apply(changes: readonly StyleChange[]) {
+    if (changes.length === 0) return
     mkdirSync(path.dirname(this.paths.file), { recursive: true })
-    const text = existsSync(this.paths.file) ? readFileSync(this.paths.file, "utf8") : starter()
-    writeFileSync(this.paths.file, setValue(text, section, key, value))
+    let text = existsSync(this.paths.file) ? readFileSync(this.paths.file, "utf8") : starter()
+    for (const change of changes) {
+      text =
+        change.value === undefined
+          ? unsetValue(text, change.section, change.key)
+          : setValue(text, change.section, change.key, change.value)
+    }
+    writeFileSync(this.paths.file, text)
     this.readStyle()
     this.emit()
   }
 
-  /** Whether style.toml sets `[section] key` itself. */
-  has(section: string, key: string) {
+  /** Whether style.toml sets `[section] key` (or top-level `key`) itself. */
+  has(section: string | undefined, key: string) {
     return locate(this.source, section, key) !== undefined
   }
 

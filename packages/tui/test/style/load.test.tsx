@@ -360,29 +360,35 @@ describe("StyleProvider", () => {
       await app.waitForFrame((frame) => frame.includes("Color mode") && frame.includes("light"))
       const initial = app.captureCharFrame()
       expect(initial).toContain("gruvbox")
-      expect(initial).toMatch(/Animations\s+‹?\s*on/)
-      expect(initial).toMatch(/Session status bar\s+‹?\s*auto/)
+      expect(initial).toMatch(/Animations\s+●\s*on/)
 
-      // Pressing right on Color mode cycles light -> auto (internal "system") and writes mode = "auto" to style.toml.
+      // Pressing right on Color mode cycles light -> auto (internal "system") in draft mode without writing yet.
       app.mockInput.pressArrow("right")
-      await until(() => /^mode = "auto"$/m.test(readFileSync(paths.file, "utf8")))
-      await app.waitForFrame((frame) => /Color mode\s+‹?\s*auto/.test(frame))
+      await app.waitForFrame((frame) => /Color mode\s+‹\s*auto\s*›/.test(frame))
+      expect(readFileSync(paths.file, "utf8")).toContain('mode = "light"')
 
-      // Moving down to Animations shows its default ("on") and pressing right toggles it to false ("off").
+      // Moving down to Animations toggles it to false ("off") in draft mode.
       app.mockInput.pressArrow("down")
       app.mockInput.pressArrow("right")
-      await until(() => settings.animations === false)
-      await app.waitForFrame((frame) => /Animations\s+‹?\s*off/.test(frame))
+      await app.waitForFrame((frame) => /Animations\s+‹\s*○\s*off\s*›/.test(frame))
+      expect(settings.animations).toBeUndefined()
 
-      // Moving down to Session status bar cycles auto -> off in config.json.
-      app.mockInput.pressArrow("down")
+      // Switch to Session tab to inspect Session status bar (default "auto") and cycle auto -> off.
+      app.mockInput.pressTab()
+      await app.waitForFrame((frame) => /Session status bar\s+‹\s*auto\s*›/.test(frame))
       app.mockInput.pressArrow("right")
-      await until(() => settings.sidebar?.inspector === "off")
-      await app.waitForFrame((frame) => /Session status bar\s+‹?\s*off/.test(frame))
+      await app.waitForFrame((frame) => /Session status bar\s+‹\s*off\s*›/.test(frame))
 
-      // Filter to Thinking and verify its default in config.json is "hide".
+      // Search for Thinking and verify its default in config.json is "hide".
+      app.mockInput.pressKey("/")
       await app.mockInput.typeText("Thinking")
-      await app.waitForFrame((frame) => /Thinking\s+‹?\s*hide/.test(frame))
+      await app.waitForFrame((frame) => /Thinking\s+hide/.test(frame))
+
+      // Saving with Ctrl+S persists both style.toml and config.json changes atomically.
+      app.mockInput.pressKey("s", { ctrl: true })
+      await until(() => /^mode = "auto"$/m.test(readFileSync(paths.file, "utf8")))
+      await until(() => settings.animations === false)
+      await until(() => settings.sidebar?.inspector === "off")
     } finally {
       app.renderer.destroy()
       loader.close()
