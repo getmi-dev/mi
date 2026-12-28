@@ -99,7 +99,9 @@ export interface StartInput {
   readonly resumeAt?: string
   /** Mi's own MCP servers, added to the harness's own. */
   readonly mcpServers?: ReadonlyArray<McpServer>
-  /** Extra environment variables for the harness process. */
+  /** Launching window's shell environment; replaces the shared host's `process.env` as the subprocess base. */
+  readonly baseEnv?: Readonly<Record<string, string>>
+  /** Extra environment variable overrides layered on top of `baseEnv` (e.g. `MI_MCP_URL`). */
   readonly env?: Readonly<Record<string, string>>
   /**
    * Optional subagent instructions (used when Mi spawns a subagent from a preset in `agents.ts`).

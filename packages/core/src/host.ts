@@ -34,8 +34,8 @@ export async function teardownHost(deps: {
   deps.stopServer()
 }
 
-function formatRpcDebugParams(method: string, params: unknown): string {
-  if (method === "session.shell" && params && typeof params === "object") {
+function formatRpcDebugParams(_method: string, params: unknown): string {
+  if (params && typeof params === "object" && "env" in params) {
     const { env: _, ...rest } = params as Record<string, unknown>
     return JSON.stringify(rest).slice(0, 300)
   }
@@ -43,8 +43,10 @@ function formatRpcDebugParams(method: string, params: unknown): string {
 }
 
 export async function runHost(options: { build: string }) {
-  // Never leak a parent session's MCP URL into the shared host or child sessions.
+  // Never leak a parent session's MCP URL or a launcher's stale PWD/OLDPWD into the shared host.
   delete process.env[MI_MCP_URL_ENV]
+  delete process.env.OLDPWD
+  process.env.PWD = process.cwd()
   const dirs = miDirs()
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
   const logFile = path.join(dirs.state, "host.log")

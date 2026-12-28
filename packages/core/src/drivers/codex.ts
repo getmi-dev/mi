@@ -57,6 +57,7 @@ import {
   appendTail,
   asRecord,
   BaseDriver,
+  buildProcessEnv,
   DEFAULT_PROBE_TIMEOUT_MS,
   errorMessage as message,
   runCommand,
@@ -452,7 +453,7 @@ class CodexSession implements DriverSession {
         }
       },
       log: (text, extra) => this.host.log(text, extra),
-    }, this.input.env)
+    }, this.input.env, this.input.baseEnv)
     this.rpc = rpc
     await initialize(rpc)
     if (this.closed || this.rpc !== rpc) return
@@ -534,7 +535,7 @@ class CodexSession implements DriverSession {
     const writableRoots = resolved.writable.map((entry) => expandHome(entry.trim()))
     const normalizedWritable = writableRoots.map((entry) => path.resolve(entry))
     const allowsSlashTmp = normalizedWritable.some((entry) => entry === "/tmp")
-    const tmpdir = (this.input.env?.TMPDIR ?? process.env.TMPDIR)?.trim()
+    const tmpdir = (this.input.env?.TMPDIR ?? (this.input.baseEnv ? this.input.baseEnv.TMPDIR : process.env.TMPDIR))?.trim()
     const normalizedTmpdir = tmpdir ? path.resolve(tmpdir) : undefined
     const allowsTmpdir = normalizedTmpdir !== undefined && normalizedWritable.some((entry) => entry === normalizedTmpdir)
     const sandboxPolicy: SandboxPolicy =
@@ -1179,11 +1180,12 @@ function connect(
   directory: string,
   handlers: Pick<ConstructorParameters<typeof CodexRpc>[0], "onNotification" | "onRequest" | "onExit" | "log">,
   extraEnv?: Readonly<Record<string, string>>,
+  baseEnv?: Readonly<Record<string, string>>,
 ) {
   const options = {
     command: [runtime.executable() ?? "codex", "app-server", ...LAUNCH_CONFIG],
     cwd: directory,
-    env: { ...(process.env as Record<string, string>), DO_NOT_TRACK: "1", ...(extraEnv ?? {}) },
+    env: { ...buildProcessEnv(directory, baseEnv), DO_NOT_TRACK: "1", ...(extraEnv ?? {}) },
     ...handlers,
   }
   return runtime.connect ? runtime.connect(options) : new CodexRpc(options)

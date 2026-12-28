@@ -51,6 +51,7 @@ function start(options: {
   model?: string
   agent?: "build" | "plan"
   access?: "full" | "project"
+  baseEnv?: Readonly<Record<string, string>>
   env?: Readonly<Record<string, string>>
   resume?: string
   resumeAt?: string
@@ -71,10 +72,12 @@ function start(options: {
     "skills/list": () => ({ data: [{ cwd: "/p", skills: [{ name: "review", description: "Review", path: "/s/review", enabled: true }], errors: [] }] }),
     ...options.replies,
   }
+  const connectOptions: Array<{ cwd: string; env?: Record<string, string> }> = []
   const driver = new CodexDriver({
     executable: () => "/bin/codex",
     ...(options.interruptSettleMs !== undefined ? { interruptSettleMs: options.interruptSettleMs } : {}),
     connect: (handlers) => {
+      connectOptions.push({ cwd: handlers.cwd, ...(handlers.env ? { env: handlers.env } : {}) })
       const server = new CodexServer(handlers as RpcHooks, replies)
       servers.push(server)
       return server
@@ -92,6 +95,7 @@ function start(options: {
       model: options.model ?? "gpt-x",
       agent: options.agent ?? "build",
       access: options.access ?? "project",
+      ...(options.baseEnv ? { baseEnv: options.baseEnv } : {}),
       ...(options.env ? { env: options.env } : {}),
       ...(options.resume ? { resume: options.resume } : {}),
       ...(options.resumeAt ? { resumeAt: options.resumeAt } : {}),
@@ -103,7 +107,7 @@ function start(options: {
     host,
   )
   const kinds = () => events.map((event) => event.type).filter((type) => type !== "commands")
-  return { driver, session, events, kinds, permissions, permissionCalls, logs, server: () => servers.at(-1)!, servers }
+  return { driver, session, events, kinds, permissions, permissionCalls, logs, server: () => servers.at(-1)!, servers, connectOptions }
 }
 
 const commandItem = (status: string, extra: Record<string, unknown> = {}) => ({
@@ -194,6 +198,54 @@ describe("Codex driver", () => {
       excludeSlashTmp: false,
     })
     await withTmp.session.close()
+  })
+
+  test("uses window baseEnv with PWD aligned to session directory instead of host process.env", async () => {
+    const prevHostOnly = process.env.MI_TEST_HOST_ONLY
+    const prevHostTmpdir = process.env.TMPDIR
+    process.env.MI_TEST_HOST_ONLY = "from-window-1"
+    process.env.TMPDIR = "/host-window1-tmp"
+    try {
+      const started = start({
+        sandbox: { mode: "workspace-write", network: false, writable: ["/window-tmp"] },
+        baseEnv: { PATH: "/repo/bin", PWD: "/home/user", OLDPWD: "/tmp", TMPDIR: "/window-tmp", REPO_KEY: "xyz" },
+        env: { MI_MCP_URL: "http://127.0.0.1:2/mcp/s2" },
+      })
+      await started.session.prompt({ id: "msg_1", text: "hi", files: [] })
+      const env = started.connectOptions[0]?.env ?? {}
+      const turnReq = started.server().requests.find((r) => r.method === "turn/start")!
+      expect({
+        PWD: env.PWD,
+        OLDPWD: env.OLDPWD,
+        REPO_KEY: env.REPO_KEY,
+        MI_TEST_HOST_ONLY: env.MI_TEST_HOST_ONLY,
+        MI_MCP_URL: env.MI_MCP_URL,
+        excludeTmpdirEnvVar: (turnReq.params.sandboxPolicy as { excludeTmpdirEnvVar?: boolean }).excludeTmpdirEnvVar,
+      }).toEqual({
+        PWD: "/p",
+        OLDPWD: undefined,
+        REPO_KEY: "xyz",
+        MI_TEST_HOST_ONLY: undefined,
+        MI_MCP_URL: "http://127.0.0.1:2/mcp/s2",
+        excludeTmpdirEnvVar: false,
+      })
+      await started.session.close()
+
+      // When window baseEnv omits TMPDIR, host process.env.TMPDIR must not leak into sandbox policy.
+      const noTmpdir = start({
+        sandbox: { mode: "workspace-write", network: false, writable: ["/host-window1-tmp"] },
+        baseEnv: { PATH: "/repo/bin" },
+      })
+      await noTmpdir.session.prompt({ id: "msg_2", text: "hi", files: [] })
+      const noTmpTurn = noTmpdir.server().requests.find((r) => r.method === "turn/start")!
+      expect((noTmpTurn.params.sandboxPolicy as { excludeTmpdirEnvVar?: boolean }).excludeTmpdirEnvVar).toBe(true)
+      await noTmpdir.session.close()
+    } finally {
+      if (prevHostOnly === undefined) delete process.env.MI_TEST_HOST_ONLY
+      else process.env.MI_TEST_HOST_ONLY = prevHostOnly
+      if (prevHostTmpdir === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = prevHostTmpdir
+    }
   })
 
   test("unsandboxed escalation retries are denied and logged in full-access mode when OS sandbox is active", async () => {

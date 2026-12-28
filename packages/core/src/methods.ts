@@ -43,7 +43,8 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
   "session.context": (input: { session: string; text: string }) => core.session(input.session).addContext(input.text),
   "session.shell": (input: { session: string; command: string; id?: string; env?: Record<string, string> }) =>
     core.session(input.session).shell(input.command, input.id, input.env),
-  "session.compact": (input: { session: string; id: string }) => core.session(input.session).compact(input.id),
+  "session.compact": (input: { session: string; id: string; env?: Record<string, string> }) =>
+    core.session(input.session).compact(input.id, input.env),
   "session.dequeue": (input: { session: string; id: string; action: "cancel" | "steer" }) =>
     core.session(input.session).dequeue(input.id, input.action),
   "session.interrupt": (input: { session: string }) => core.session(input.session).interrupt(),

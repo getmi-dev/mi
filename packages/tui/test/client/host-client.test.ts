@@ -157,6 +157,18 @@ describe("catalog & sessions", () => {
     })
     expect(imported.location.directory).toBe(project)
   })
+
+  test("forwards window env on session.prompt to harness baseEnv", async () => {
+    const windowEnv = { PATH: "/repo/bin:/usr/bin", PWD: project, REPO_MARKER: "from-window-2" }
+    const envClient = createHostClient({ host: connect(core), directory: project, env: windowEnv, dataDir: root, mode: "ask" })
+    try {
+      const created = await envClient.session.create({ id: "ses_env", model: { providerID: "fake", id: "m1" } })
+      await envClient.session.prompt({ sessionID: created.id, id: "msg_env", text: "hi" })
+      expect(fake.last.input.baseEnv).toEqual(windowEnv)
+    } finally {
+      envClient.close?.()
+    }
+  })
 })
 
 describe("files, vcs, attachments & shared cache", () => {

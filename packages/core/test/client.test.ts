@@ -96,6 +96,7 @@ test("launches the host in the user's home directory rather than the caller's cw
   const callerDir = path.join(root, "repo")
   mkdirSync(callerDir, { recursive: true })
   const cwdFile = path.join(root, "host.cwd")
+  const envFile = path.join(root, "host.env")
   const dirs: Dirs = { data: path.join(root, "data"), config: path.join(root, "config"), state: path.join(root, "state"), cache: path.join(root, "cache") }
   const hostEntry = path.join(import.meta.dir, "../src/host.ts")
   const created = new HostClient({
@@ -105,23 +106,36 @@ test("launches the host in the user's home directory rather than the caller's cw
       command: process.execPath,
       args: [
         "-e",
-        `import { writeFileSync } from "node:fs"; writeFileSync(process.env.MI_TEST_CWD_FILE!, process.cwd()); const { runHost } = await import(${JSON.stringify(hostEntry)}); await runHost({ build: process.env.MI_BUILD ?? "dev" })`,
+        `import { writeFileSync } from "node:fs"; const { runHost } = await import(${JSON.stringify(hostEntry)}); await runHost({ build: process.env.MI_BUILD ?? "dev" }); writeFileSync(process.env.MI_TEST_CWD_FILE!, process.cwd()); writeFileSync(process.env.MI_TEST_ENV_FILE!, JSON.stringify({ PWD: process.env.PWD ?? null, OLDPWD: process.env.OLDPWD ?? null }))`,
       ],
-      env: isolatedSubprocessEnv(root, { MI_TEST_CWD_FILE: cwdFile }),
+      env: isolatedSubprocessEnv(root, { MI_TEST_CWD_FILE: cwdFile, MI_TEST_ENV_FILE: envFile }),
     },
   })
   clients.push(created)
 
   const previousCwd = process.cwd()
+  const previousPwd = process.env.PWD
+  const previousOldPwd = process.env.OLDPWD
   process.chdir(callerDir)
+  process.env.PWD = callerDir
+  process.env.OLDPWD = "/stale/dir"
   try {
     const info = await created.call("host.info")
     expect(info.pid).toBeGreaterThan(0)
   } finally {
     process.chdir(previousCwd)
+    if (previousPwd === undefined) delete process.env.PWD
+    else process.env.PWD = previousPwd
+    if (previousOldPwd === undefined) delete process.env.OLDPWD
+    else process.env.OLDPWD = previousOldPwd
   }
   expect(realpathSync(readFileSync(cwdFile, "utf8"))).toBe(realpathSync(os.homedir()))
   expect(realpathSync(readFileSync(cwdFile, "utf8"))).not.toBe(realpathSync(callerDir))
+  const hostEnv = JSON.parse(readFileSync(envFile, "utf8")) as { PWD: string | null; OLDPWD: string | null }
+  expect({ cwd: realpathSync(hostEnv.PWD!), OLDPWD: hostEnv.OLDPWD }).toEqual({
+    cwd: realpathSync(os.homedir()),
+    OLDPWD: null,
+  })
 }, 30_000)
 
 test("Store waits on busy_timeout before enabling WAL instead of throwing SQLITE_BUSY", async () => {

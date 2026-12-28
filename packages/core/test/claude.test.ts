@@ -89,7 +89,7 @@ function start(
   mcpServers?: McpServer[],
   interruptSettleMs?: number,
   customAgent?: StartAgent,
-  extraInput?: Partial<Pick<Parameters<ClaudeDriver["start"]>[0], "resume" | "resumeCost" | "resumeAt" | "sandbox">>,
+  extraInput?: Partial<Pick<Parameters<ClaudeDriver["start"]>[0], "resume" | "resumeCost" | "resumeAt" | "sandbox" | "baseEnv" | "env">>,
 ) {
   const queries: ScriptedQuery[] = []
   const driver = new ClaudeDriver({
@@ -395,6 +395,35 @@ describe("Claude Code driver", () => {
     }
     for (const tool of ["MultiEdit", "LS", "NotebookRead", "Task", "Agent", "Skill"]) {
       expect(CLAUDE_ASK_TOOLS).toContain(tool)
+    }
+  })
+
+  test("uses window baseEnv with PWD aligned to session directory instead of host process.env", async () => {
+    const prevHostOnly = process.env.MI_TEST_HOST_ONLY
+    process.env.MI_TEST_HOST_ONLY = "from-window-1"
+    try {
+      const { session } = start(undefined, undefined, undefined, undefined, {
+        baseEnv: { PATH: "/repo/bin", PWD: "/home/user", OLDPWD: "/tmp", REPO_KEY: "abc" },
+        env: { MI_MCP_URL: "http://127.0.0.1:1/mcp/s1" },
+      })
+      await session.prompt({ id: "msg_1", text: "hi", files: [] })
+      const env = lastOptions.env as Record<string, string | undefined>
+      expect({
+        PWD: env.PWD,
+        OLDPWD: env.OLDPWD,
+        REPO_KEY: env.REPO_KEY,
+        MI_TEST_HOST_ONLY: env.MI_TEST_HOST_ONLY,
+        MI_MCP_URL: env.MI_MCP_URL,
+      }).toEqual({
+        PWD: "/p",
+        OLDPWD: undefined,
+        REPO_KEY: "abc",
+        MI_TEST_HOST_ONLY: undefined,
+        MI_MCP_URL: "http://127.0.0.1:1/mcp/s1",
+      })
+    } finally {
+      if (prevHostOnly === undefined) delete process.env.MI_TEST_HOST_ONLY
+      else process.env.MI_TEST_HOST_ONLY = prevHostOnly
     }
   })
 

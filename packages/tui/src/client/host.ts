@@ -407,7 +407,15 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
           ).location.directory
         : directory
     const { files, shown } = await savePromptFiles({ files: input.files ?? [], directory: dir, attachmentsDir })
-    await host.call("session.prompt", { session: input.sessionID, id, text: input.text, files, shown, delivery })
+    await host.call("session.prompt", {
+      session: input.sessionID,
+      id,
+      text: input.text,
+      files,
+      shown,
+      delivery,
+      ...(env ? { env: { ...env } } : {}),
+    })
     const payload = {
       text: input.text,
       ...(shown.length > 0 ? { files: shown as SessionInboxUser["payload"]["files"] } : {}),
@@ -860,7 +868,11 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
       async compact(input) {
         const id = input.id ?? `msg_${crypto.randomUUID()}`
         watchSession(input.sessionID)
-        await host.call("session.compact", { session: input.sessionID, id })
+        await host.call("session.compact", {
+          session: input.sessionID,
+          id,
+          ...(env ? { env: { ...env } } : {}),
+        })
         return {
           data: {
             id,
