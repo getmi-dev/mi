@@ -1,7 +1,10 @@
 import { existsSync, type FSWatcher } from "node:fs"
 import { readdir, readFile } from "node:fs/promises"
 import path from "node:path"
+import { readPaletteTheme } from "../style/load"
 import { safeWatch } from "../util/watch"
+
+const THEME_EXTENSIONS = new Set([".toml", ".json"])
 
 export async function discoverThemes(directories: string[]) {
   const result: Record<string, unknown> = {}
@@ -11,11 +14,23 @@ export async function discoverThemes(directories: string[]) {
       if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return []
       return Promise.reject(error)
     })
-    const files = entries
+    // Load TOML palettes before JSON in the same directory so an explicit JSON document wins on name collision.
+    const tomlFiles = entries
+      .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && path.extname(entry.name) === ".toml")
+      .map((entry) => path.join(themeDirectory, entry.name))
+      .sort()
+    for (const file of tomlFiles) {
+      try {
+        result[path.basename(file, ".toml")] = readPaletteTheme(file).source
+      } catch {
+        // Skip unreadable or transiently half-written files so one broken TOML file doesn't break other themes.
+      }
+    }
+    const jsonFiles = entries
       .filter((entry) => (entry.isFile() || entry.isSymbolicLink()) && path.extname(entry.name) === ".json")
       .map((entry) => path.join(themeDirectory, entry.name))
       .sort()
-    for (const file of files) {
+    for (const file of jsonFiles) {
       try {
         result[path.basename(file, ".json")] = JSON.parse(await readFile(file, "utf8")) as unknown
       } catch {
@@ -53,7 +68,7 @@ export function watchThemes(
     const themeDirectory = path.join(directory, "themes")
     if (existsSync(themeDirectory)) {
       const watcher = safeWatch(themeDirectory, (_event, name) => {
-        if (name === null || path.extname(name) === ".json") schedule()
+        if (name === null || THEME_EXTENSIONS.has(path.extname(name))) schedule()
       })
       if (watcher) themeWatchers.set(directory, watcher)
     }

@@ -15,7 +15,7 @@ Pick a theme inside Mi with `/themes` (writes `[colors] theme` in `~/.config/mi/
 
 ## Custom themes
 
-Drop a palette in `~/.config/mi/themes/<name>.toml` using Omarchy's `colors.toml` keys (plus an optional `[overrides]` table for any UI token from [Styling `[colors]`](styling.md#colors)):
+Drop a palette in `~/.config/mi/themes/<name>.toml` or `<project>/.mi/themes/<name>.toml` using Omarchy's `colors.toml` keys (plus an optional `[overrides]` table for any UI token from [Styling `[colors]`](styling.md#colors)):
 
 ```toml
 background = "#1a1b26"

@@ -131,3 +131,17 @@ test("theme directories include global config before project directories", async
     project: { source: "project" },
   })
 })
+
+test("discoverThemes loads TOML palette themes from project .mi/themes directories", async () => {
+  await using tmp = await tmpdir()
+  const global = path.join(tmp.path, "global")
+  const project = path.join(tmp.path, "repo")
+  await mkdir(path.join(project, ".mi", "themes"), { recursive: true })
+  await writeFile(
+    path.join(project, ".mi", "themes", "proj-toml.toml"),
+    'background = "#10141c"\nforeground = "#d8dee9"\naccent = "#88c0d0"\n',
+  )
+
+  const themes = await discoverThemes(configDirectories(global, project))
+  expect(themes["proj-toml"]).toMatchObject({ base: expect.any(Object) })
+})
