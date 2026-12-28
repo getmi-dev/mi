@@ -215,7 +215,6 @@ async function capturePreset(preset: BuiltinPreset, view: "splash" | "working"):
           return next
         },
       },
-      packages: { prepare: async () => ({ directory: "" }) },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       style: true,
       args: view === "working" ? { sessionID: main.id } : {},

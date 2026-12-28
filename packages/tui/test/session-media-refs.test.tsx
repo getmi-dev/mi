@@ -7,7 +7,6 @@ import { createAppFixture } from "./fixture/app"
 import { directory, json } from "./fixture/tui-client"
 import { takeDraft } from "../src/component/prompt/draft-stash"
 import type { PromptInfo } from "../src/prompt/history"
-import { copyPlugin } from "./fixture/fixture"
 import { waitForHighlightedFrame } from "./fixture/frame"
 import { descendants, imageFixture, showsHeader } from "./fixture/media"
 
@@ -89,7 +88,6 @@ const unavailable: Respond = () => new Response("unavailable", { status: 503 })
 async function openSession(server: {
   inbox?: unknown[]
   messages?: unknown[]
-  plugins?: string[]
   respond?: Record<string, Respond>
   config?: Config.Info
   height?: number
@@ -116,7 +114,6 @@ async function openSession(server: {
       animations: false,
       sidebar: { inspector: "off" },
       session: { imagePreview: false },
-      plugins: server.plugins ? Object.fromEntries(server.plugins.map((entry) => [entry, true])) : undefined,
       ...server.config,
     },
     args: { sessionID: session.id },
@@ -378,17 +375,6 @@ test("forking from a prompt whose image is gone does not fork", async () => {
   await settled(app, () => app.calls.includes(`${MEDIA} 404`))
 
   expect(app.calls).toEqual([`${MEDIA} 404`])
-}, 20000)
-
-test("plugins read messages with inline bytes while the transcript reads media refs", async () => {
-  await using plugin = await copyPlugin("client-reads")
-  await using app = await openSession({ plugins: [plugin.directory] })
-  await app.waitForFrame(() => app.capabilities.size === 2)
-
-  expect(Object.fromEntries(app.capabilities)).toEqual({
-    [`/api/session/${session.id}/message`]: "experimental-media-uri",
-    "/api/session/ses_plugin_probe/message": null,
-  })
 }, 20000)
 
 async function leaveAndReturn(app: App) {

@@ -9,14 +9,13 @@
 export type CommandOverride = string | false | { readonly name?: string; readonly aliases?: ReadonlyArray<string> }
 export type CommandOverrides = Readonly<Record<string, CommandOverride>>
 
-export type SlashSource = "mi" | "plugin" | "harness" | "skill" | "mcp"
+export type SlashSource = "mi" | "harness" | "skill" | "mcp"
 export type SkillOrigin = "shared" | "project" | "harness"
 
 export interface MiSlashCommand {
   readonly id?: string
   readonly title?: string
   readonly description?: string
-  readonly plugin?: string
   readonly slash?: { readonly name: string; readonly aliases?: ReadonlyArray<string>; readonly arguments?: true }
 }
 
@@ -30,7 +29,7 @@ export interface HarnessSlashCommand {
 export type SlashEntry<Command extends MiSlashCommand = MiSlashCommand> =
   | {
       readonly kind: "mi"
-      readonly source: "mi" | "plugin"
+      readonly source: "mi"
       readonly name: string
       readonly aliases: ReadonlyArray<string>
       readonly description?: string
@@ -141,12 +140,12 @@ export function slashCatalog<Command extends MiSlashCommand>(input: SlashInput<C
     if (FALLBACKS.has(id) && [slash.name, ...(COVERS[id] ?? [])].some((name) => reported.has(name))) continue
     const named = override(slash.name, slash.aliases ?? [], overrides[slash.name])
     if (!named) continue
-    const aliases = claim(named.name, named.aliases, command.plugin ? `plugin:${command.plugin}` : "Mi")
+    const aliases = claim(named.name, named.aliases, "Mi")
     if (!aliases) continue
     if (!FALLBACKS.has(id)) visibleIds.push(id)
     entries.push({
       kind: "mi",
-      source: command.plugin ? "plugin" : "mi",
+      source: "mi",
       name: named.name,
       aliases,
       description: command.description ?? command.title,

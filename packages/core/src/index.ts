@@ -8,14 +8,6 @@ export { parsePatch } from "./patch"
 export { MODES, modeOf, type Mode } from "./permissions"
 export type { SessionView } from "./view"
 export type { Method, Params, Result } from "./methods"
-export {
-  TrustStore,
-  canonicalProject,
-  fingerprintProjectCode,
-  type ProjectTrustStatus,
-  type TrustChange,
-  type TrustEntry,
-} from "./trust"
 export type { SudoExecInput } from "./sudo"
 export {
   BUILTIN_INSTRUCTION_HARNESSES,
@@ -85,20 +77,3 @@ export {
   type SyncSkillsOptions,
   type UnlinkSkillsOptions,
 } from "./skills"
-export {
-  PluginManager,
-  type MiHookHandler,
-  type MiHookName,
-  type MiHookPayloads,
-  type MiHostPlugin,
-  type MiPluginApi,
-  type MiPluginManifest,
-  type MiRpcHandler,
-  type MiToolAnnotations,
-  type MiToolContext,
-  type MiToolDefinition,
-  type PluginInventory,
-  type PluginScope,
-  type PluginSummary,
-  type PluginUiRequest,
-} from "./plugins"

@@ -83,12 +83,9 @@ test("/usage stands for a harness's own usage/cost commands", () => {
   expect(catalog.conflicts).toEqual([])
 })
 
-test("tags command sources across Mi, external plugins, harness commands, skills, and MCP prompts", () => {
+test("tags command sources across Mi, harness commands, skills, and MCP prompts", () => {
   const catalog = slashCatalog({
-    commands: [
-      ...mi,
-      { id: "acme.deploy", title: "Deploy app", plugin: "acme", slash: { name: "deploy" } },
-    ],
+    commands: mi,
     harness: [
       { name: "review", description: "Review PR" },
       { name: "github:issue (MCP)", description: "Create issue", source: "mcp" },
@@ -102,7 +99,6 @@ test("tags command sources across Mi, external plugins, harness commands, skills
   })
   expect(catalog.harnessID).toBe("claude")
   expect(findSlash(catalog.entries, "models")).toMatchObject({ kind: "mi", source: "mi" })
-  expect(findSlash(catalog.entries, "deploy")).toMatchObject({ kind: "mi", source: "plugin" })
   expect(findSlash(catalog.entries, "review")).toMatchObject({ kind: "harness", source: "harness", harnessName: "review" })
   expect(findSlash(catalog.entries, "github:issue (MCP)")).toMatchObject({ kind: "harness", source: "mcp" })
   expect(findSlash(catalog.entries, "ship")).toMatchObject({

@@ -1,4 +1,3 @@
-import type { KeymapActive, KeymapCommand, KeymapLayer, KeymapPending } from "@opencode/plugin/tui/context"
 import { InputRenderable, TextareaRenderable, type KeyEvent, type Renderable } from "@opentui/core"
 import { stringifyKeyStroke, type Binding, type CommandContext } from "@opentui/keymap"
 import {
@@ -32,13 +31,68 @@ import { resolveInteractivity, useInteractivity } from "./interactivity"
 declare module "@opentui/keymap" {
   interface Command {
     opencode?: KeymapCommand
-    plugin?: string
     slash?: {
       name: string
       aliases?: string[]
       arguments?: true
     }
   }
+}
+
+export interface KeymapCommand {
+  /** Stable command and config keybind identifier. Omit for an inline command. */
+  readonly id?: string
+  /** Optional label used by command discovery and keyboard-help UI. */
+  readonly title?: string
+  /** Optional longer description. */
+  readonly description?: string
+  /** Groups the command in discovery and keyboard-help UI. */
+  readonly group?: string
+  /** Enables or disables the command. */
+  readonly enabled?: boolean | (() => boolean)
+  /** Configures automatic binding, or disables it for a named command. */
+  readonly bind?: false | string
+  /** Adds a named command to the command palette. */
+  readonly palette?: true
+  /** Adds a named command to prompt slash completion. */
+  readonly slash?: {
+    readonly name: string
+    readonly aliases?: string[]
+    /** Keeps the slash command in the prompt and passes its raw input to run. */
+    readonly arguments?: true
+  }
+  /** Promotes the command in discovery UI. */
+  readonly suggested?: boolean | (() => boolean)
+  /** Executes the command. Keyboard dispatch includes its event; programmatic dispatch does not. Return false to continue. */
+  readonly run: (input?: string, event?: KeyEvent) => void | false | Promise<void>
+}
+
+export interface KeymapLayer {
+  /** Limits the layer to one input mode. Use global to opt out; defaults to base. */
+  readonly mode?: string
+  /** Enables or disables the complete layer. */
+  readonly enabled?: boolean | (() => boolean)
+  /** Limits the layer to a focused renderable. */
+  readonly target?: () => Renderable | null | undefined
+  /** Resolves conflicts with other active layers. */
+  readonly priority?: number
+  /** Commands owned by this layer. */
+  readonly commands?: readonly KeymapCommand[]
+  /** IDs of commands whose configured bindings should be active in this layer. */
+  readonly bindings?: readonly string[]
+}
+
+export interface KeymapPending {
+  readonly key: string
+  readonly token?: string
+}
+
+export interface KeymapActive {
+  readonly key: string
+  readonly title?: string
+  readonly description?: string
+  readonly group?: string
+  readonly continues: boolean
 }
 
 const MODE = { key: "opencode.mode", base: "base" } as const
@@ -183,8 +237,7 @@ function TextareaBindings() {
   return null
 }
 
-export type { KeymapCommand, KeymapLayer } from "@opencode/plugin/tui/context"
-export type RegisteredKeymapCommand = KeymapCommand & { readonly plugin?: string }
+export type RegisteredKeymapCommand = KeymapCommand
 
 export interface Keymap {
   /** Dispatches a reachable command by ID. */
@@ -223,7 +276,7 @@ function use(): Keymap {
   }
 }
 
-function createLayer(input: () => KeymapLayer, meta?: { readonly plugin?: string }) {
+function createLayer(input: () => KeymapLayer) {
   const value = useValue()
   const enabled = useInteractivity()
   // The keymap rebuilds a re-registered layer when a command's `opencode` object is new,
@@ -247,7 +300,6 @@ function createLayer(input: () => KeymapLayer, meta?: { readonly plugin?: string
         ...definition,
         name: id,
         opencode: kept,
-        ...(meta?.plugin ? { plugin: meta.plugin } : {}),
         run: (context: CommandContext<Renderable, KeyEvent>) => run(value.input(id), context.event),
         ...(description === undefined ? {} : { desc: description }),
         ...(group === undefined ? {} : { category: group }),
@@ -440,7 +492,6 @@ function useCommands(): Accessor<readonly RegisteredKeymapCommand[]> {
         }
         return {
           ...command,
-          ...(entry.command.plugin ? { plugin: entry.command.plugin } : {}),
           run: (input?: string) => {
             value.dispatch(entry.command.name, input)
           },

@@ -16,11 +16,6 @@ export interface Interface {
   readonly update: (update: (draft: any) => void) => Promise<Info>
 }
 
-export const Plugin = Schema.Union([
-  Schema.Boolean,
-  Schema.Record(Schema.String, Schema.Any),
-])
-
 export type InspectorPlacement = "off" | "top" | "bottom"
 export type InspectorSetting = "auto" | InspectorPlacement
 
@@ -45,10 +40,6 @@ export const Info = Schema.Struct({
   ).annotate({
     description:
       "Rename (\"model\"), hide (false) or alias ({ name, aliases }) slash commands, keyed by Mi's name or the harness command's; \"claude:review\" applies to one harness",
-  }),
-  plugins: Schema.optional(Schema.Record(Schema.String, Plugin)).annotate({
-    description:
-      "Plugin configuration keyed by plugin ID or package/path: false disables, true enables, object passes options to both host.ts (api.options) and tui.tsx (ctx.options)",
   }),
   instructions: Schema.optional(
     Schema.Record(Schema.String, Schema.Union([Schema.Boolean, Schema.String])),
@@ -279,7 +270,7 @@ export const Info = Schema.Struct({
     ]),
   ).annotate({
     description:
-      "Configure Mi's built-in MCP tools: false disables all built-in tools (omitting the `mi` MCP server when no custom plugin tools are active); or toggle individual tools (`subagent`, `switch_harness`, `session_read`, `sudo`); default true",
+      "Configure Mi's built-in MCP tools: false disables all built-in tools (omitting the `mi` MCP server); or toggle individual tools (`subagent`, `switch_harness`, `session_read`, `sudo`); default true",
   }),
 })
 export type Info = Schema.Schema.Type<typeof Info>

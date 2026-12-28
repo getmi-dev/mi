@@ -74,7 +74,6 @@ test.each([
         app: { name: "test", version: "test", channel: "test" },
         server: { endpoint: { url: server.url.toString() } },
         config: { get: async () => ({ animations: false, sidebar: { inspector: "off" } }), update: async () => ({}) },
-        packages: { prepare: async () => ({ directory: "" }) },
         args: { sessionID: session.id },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
         log: () => {},

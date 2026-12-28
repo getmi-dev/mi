@@ -19,7 +19,7 @@ test("validates inline diff presentation settings", () => {
   expect(() => decodeInfo({ diffs: { view: "invalid" } })).toThrow()
 })
 
-test("validates unified plugins map, subagents boolean/map, mcp env, instructions, and skills settings", () => {
+test("validates subagents boolean/map, mcp env, instructions, and skills settings while ignoring legacy plugins key", () => {
   expect(
     decodeInfo({
       plugins: { "mi.sidebar.footer": false, db: { defaultProfile: "local" }, "./local": true },
@@ -29,7 +29,6 @@ test("validates unified plugins map, subagents boolean/map, mcp env, instruction
       skills: { source: "~/.agents/skills", builtins: { "mi-pr": false }, harnesses: { copilot: false } },
     }),
   ).toEqual({
-    plugins: { "mi.sidebar.footer": false, db: { defaultProfile: "local" }, "./local": true },
     subagents: { worker: false },
     mcp: { fs: { type: "local", command: ["fs-mcp"], env: { ROOT: "/p" } } },
     instructions: { source: "~/.agents/AGENTS.md", claude: true },

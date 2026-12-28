@@ -49,16 +49,6 @@ export interface SudoTool {
   exec(input: SudoExecInput, signal: AbortSignal): Promise<string>
 }
 
-/** A user custom tool or plugin tool mounted on Mi's MCP server. */
-export interface CustomMcpTool {
-  readonly name: string
-  readonly title?: string
-  readonly description: string
-  readonly inputSchema: Record<string, unknown>
-  readonly annotations?: Record<string, unknown>
-  execute(args: Record<string, unknown>, signal: AbortSignal): Promise<string> | string
-}
-
 /** What the tools do, for one session. */
 export interface Delegation {
   /** The session's harness, and the harnesses it can delegate to. */
@@ -73,7 +63,6 @@ export interface Delegation {
   /** A page of this session's own transcript. Omit to hide `session_read`. */
   readonly readSession?: (input: ReadInput) => string
   readonly sudo?: SudoTool
-  readonly customTools?: ReadonlyArray<CustomMcpTool>
 }
 
 /** A harness Mi can start: installed, signed in as far as Mi knows, and with nothing in the way. */
@@ -192,8 +181,6 @@ async function answer(message: RpcMessage, delegation: Delegation, signal: Abort
 function call(delegation: Delegation, name: unknown, args: Record<string, unknown>, signal: AbortSignal): Promise<string> | string {
   if (typeof name === "string") {
     if (delegation.sudo && name === "sudo") return callSudo(delegation.sudo, args, signal)
-    const custom = delegation.customTools?.find((tool) => tool.name === name)
-    if (custom) return custom.execute(args, signal)
   }
   if (name === "session_read") {
     if (!delegation.readSession) throw new Error(`Unknown tool ${String(name)}`)
@@ -379,15 +366,8 @@ function tools(delegation: Delegation) {
         ]
       : []),
   ]
-  const custom = (delegation.customTools ?? []).map((tool) => ({
-    name: tool.name,
-    ...(tool.title ? { title: tool.title } : {}),
-    description: tool.description,
-    inputSchema: tool.inputSchema,
-    ...(tool.annotations ? { annotations: tool.annotations } : {}),
-  }))
   const sudoExposed = Boolean(delegation.sudo && delegation.sudo.exposed !== false)
-  return [...coreTools, ...(sudoExposed ? sudoTools() : []), ...custom]
+  return [...coreTools, ...(sudoExposed ? sudoTools() : [])]
 }
 
 function callSudo(sudo: SudoTool, args: Record<string, unknown>, signal: AbortSignal) {

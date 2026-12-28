@@ -14,7 +14,7 @@ import { CodexDriver } from "./drivers/codex"
 import { CopilotDriver } from "./drivers/copilot"
 import { CustomAcpDriver, parseCustomHarnesses } from "./drivers/custom-acp"
 import { OpenCodeDriver } from "./drivers/opencode"
-import { MI_SERVER, MI_TOOL_TIMEOUT_S, parseBuiltinToolsConfig, serveMcp, usable, type CustomMcpTool, type Delegation, type MiTool, type SubagentInput } from "./delegation"
+import { MI_SERVER, MI_TOOL_TIMEOUT_S, parseBuiltinToolsConfig, serveMcp, usable, type Delegation, type MiTool, type SubagentInput } from "./delegation"
 import { formatSessionList, readTranscript, type ReadInput } from "./handoff"
 import * as gitOps from "./git"
 import { newId } from "./ids"
@@ -46,11 +46,9 @@ import {
 } from "./skills"
 import { parseMcp, type McpServer } from "./mcp"
 import { parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
-import { PluginManager, type MiToolContext, type PluginInventory, type PluginUiRequest } from "./plugins"
 import { execSudo, nativeSudoAvailability } from "./sudo"
 import { LiveSession, type PromptInput } from "./session"
 import { Store, type SessionRecord } from "./store"
-import { TrustStore, type ProjectTrustStatus } from "./trust"
 import { ZERO_TOKENS, type SessionView } from "./view"
 import { createWorktree, inspectWorktrees, parseWorktreeSettings, planCleanup, removeWorktree, repoRoot, type WorktreeStatus } from "./worktrees"
 
@@ -104,8 +102,6 @@ export type HostEvent = CoreEvent & { readonly project?: string }
 export class Core {
   readonly store: Store
   readonly checkpoints: Checkpoints
-  readonly trust: TrustStore
-  readonly plugins: PluginManager
   private readonly drivers = new Map<string, Driver>()
   private readonly builtinDriverIds: ReadonlySet<string>
   private readonly customDriversEnabled: boolean
@@ -120,19 +116,12 @@ export class Core {
   /** Each session's token for Mi's MCP server, and back. */
   private readonly mcpTokens = new Map<string, string>()
   private readonly mcpSessions = new Map<string, string>()
-  /** Pending plugin custom UI modal requests waiting on TUI plugin replies. */
-  private readonly pendingPluginUis = new Map<
-    string,
-    { readonly payload: PluginUiRequest; readonly resolve: (result: unknown) => void }
-  >()
   /** mtime/size-keyed JSON cache for `config.json` and `.mi/permissions*.json` to avoid re-reading on every tool call. */
   private readonly jsonFileCache = new Map<string, { mtimeMs: number; size: number; value: unknown }>()
 
   constructor(private readonly options: CoreOptions) {
     this.store = new Store(options.dbFile ?? (process.env.MI_DB || path.join(options.dataDir, "mi.db")))
     this.checkpoints = new Checkpoints({ dataDir: options.dataDir, log: options.log })
-    this.trust = new TrustStore(options.dataDir)
-    this.plugins = new PluginManager(path.dirname(options.configFile), this.trust, options.log)
     const builtIn =
       options.drivers ?? [
         new ClaudeDriver(),
@@ -303,20 +292,6 @@ export class Core {
       persistPermission: (scope, directory, entries) => this.persistPermission(scope, directory, entries),
       ...(this.options.flushMs === undefined ? {} : { flushMs: this.options.flushMs }),
       mcpServers: () => this.mcpServers(record),
-      isSelfAuthorizedTool: async (toolName, directory) => {
-        const config = await this.readConfig()
-        const tools = await this.plugins.tools(directory, config, { isSubagent: Boolean(record.parent) })
-        return tools.some((tool) => tool.mcpName === toolName && tool.permission === "self")
-      },
-      onTurnStarted: (input) => {
-        void this.readConfig().then((config) => this.plugins.emitHook("turn.started", input, record.project ?? record.directory, config))
-      },
-      onTurnCompleted: (input) => {
-        void this.readConfig().then((config) => this.plugins.emitHook("turn.completed", input, record.project ?? record.directory, config))
-      },
-      onToolCompleted: (input) => {
-        void this.readConfig().then((config) => this.plugins.emitHook("tool.completed", input, record.project ?? record.directory, config))
-      },
       customAgent: (name, harness) => this.startAgent(record, name, harness),
       limits: (harness, windows) => this.limits(harness, windows),
       commands: (harness, commands) => this.commands(harness, commands),
@@ -501,14 +476,6 @@ export class Core {
     const session = this.session(record.id)
     session.flush()
     this.emit([{ type: "session.created", data: { sessionID: record.id, ...sessionCreated(session.info()) }, location: { directory: record.directory }, project: record.project ?? record.directory }])
-    void this.readConfig().then((config) =>
-      this.plugins.emitHook(
-        "session.created",
-        { sessionId: record.id, directory: record.directory, harness: record.harness, model: record.model },
-        record.project ?? record.directory,
-        config,
-      ),
-    )
     return session.info()
   }
 
@@ -522,12 +489,6 @@ export class Core {
     const record = session?.record ?? this.store.session(id)
     if (!record) return
     for (const childId of this.store.childSessionIds(id)) await this.delete(childId)
-    for (const [reqId, pending] of [...this.pendingPluginUis]) {
-      if (pending.payload.sessionID === id) {
-        this.pendingPluginUis.delete(reqId)
-        pending.resolve(undefined)
-      }
-    }
     await session?.dispose()
     this.live.delete(id)
     const token = this.mcpTokens.get(id)
@@ -537,9 +498,6 @@ export class Core {
     }
     this.store.deleteSession(id)
     this.emit([{ type: "session.deleted", data: { sessionID: id }, location: { directory: record.directory }, project: record.project ?? record.directory }])
-    void this.readConfig().then((config) =>
-      this.plugins.emitHook("session.closed", { sessionId: id, directory: record.directory }, record.project ?? record.directory, config),
-    )
   }
 
   // ── Worktrees ────────────────────────────────────────────────────────────────────────────
@@ -832,7 +790,7 @@ export class Core {
     return enabled
   }
 
-  /** The user's MCP servers, and Mi's own (for enabled built-in tools, plugins, and custom tools). */
+  /** The user's MCP servers, and Mi's own (for enabled built-in tools). */
   private async mcpServers(record: SessionRecord): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp: boolean }> {
     const config = await this.readConfig()
     const { servers: parsedServers, invalid } = parseMcp(config?.mcp)
@@ -842,8 +800,7 @@ export class Core {
     const servers = reserved ? parsedServers.filter((server) => server.name !== MI_SERVER) : parsedServers
     if (!this.mcpEndpoint) return { servers, enabledMiTools: new Set(), miMcp: false }
     const enabledMiTools = await this.enabledBuiltinTools(record, config)
-    const customTools = await this.plugins.tools(record.project ?? record.directory, config, { isSubagent: Boolean(record.parent) })
-    const miMcp = enabledMiTools.size > 0 || customTools.length > 0
+    const miMcp = enabledMiTools.size > 0
     if (!miMcp) return { servers, enabledMiTools: new Set(), miMcp: false }
     const mi: McpServer = { type: "remote", name: MI_SERVER, builtInMi: true, url: `${this.mcpEndpoint}/${this.mcpToken(record.id)}`, headers: {}, toolTimeout: MI_TOOL_TIMEOUT_S }
     return { servers: [...servers, mi], enabledMiTools, miMcp: true }
@@ -889,19 +846,6 @@ export class Core {
     return token
   }
 
-  /** Resolves the root (top-level) session ID for a session or subagent so vault & modals stay unified. */
-  private rootSessionId(sessionId: string): string {
-    let current = sessionId
-    const seen = new Set<string>()
-    while (!seen.has(current)) {
-      seen.add(current)
-      const record = this.live.get(current)?.record ?? this.store.session(current)
-      if (!record?.parent) break
-      current = record.parent
-    }
-    return current
-  }
-
   /** A request to Mi's MCP server with a session's token; undefined for an unknown token. */
   serveMcp(request: Request, token: string): Promise<Response> | undefined {
     const id = this.mcpSessions.get(token)
@@ -912,33 +856,6 @@ export class Core {
       const config = await this.readConfig()
       const enabledTools = await this.enabledBuiltinTools(session.record, config)
       const { agents } = enabledTools.has("subagent") ? await this.agentList(projectDir) : { agents: [] }
-      const registeredTools = await this.plugins.tools(projectDir, config, { isSubagent: Boolean(session.record.parent) })
-      const customTools: CustomMcpTool[] = registeredTools.map((registered) => ({
-        name: registered.mcpName,
-        ...(registered.definition.title ? { title: registered.definition.title } : {}),
-        description: registered.definition.description,
-        inputSchema: registered.definition.inputSchema,
-        ...(registered.definition.annotations ? { annotations: registered.definition.annotations as Record<string, unknown> } : {}),
-        execute: async (args, signal) => {
-          const ctx: MiToolContext = {
-            sessionId: session.id,
-            directory: session.record.directory,
-            project: projectDir,
-            harness: session.record.harness,
-            model: session.record.model,
-            signal,
-            authorize: (action, resources) => session.authorize(action, resources, signal),
-            askForm: (form) => session.askForm(form, signal),
-            ui: {
-              request: <T = unknown>(kind: string, payload: Record<string, unknown>) =>
-                this.requestPluginUi<T>(session, registered.pluginId, kind, payload, signal),
-            },
-            log: (message, extra) => this.options.log(`[tool:${registered.mcpName}] ${message}`, extra),
-          }
-          const raw = await registered.definition.execute(args, ctx)
-          return typeof raw === "string" ? raw : JSON.stringify(raw)
-        },
-      }))
       const sandbox = await session.resolvedSandbox()
       const sandboxActive = Boolean(sandbox && sandbox.mode !== "off")
       const isPlan = session.record.agent === "plan"
@@ -972,93 +889,9 @@ export class Core {
               },
             }
           : {}),
-        customTools,
       }
       return serveMcp(request, delegation)
     })()
-  }
-
-  // ── Built-in Plugin UI Requests ──────────────────────────────────────────────────────────
-
-  private requestPluginUi<T>(
-    session: LiveSession,
-    pluginId: string,
-    kind: string,
-    payload: Record<string, unknown>,
-    signal: AbortSignal,
-  ): Promise<T | undefined> {
-    if (signal.aborted) return Promise.resolve(undefined)
-    const id = newId("pui")
-    const rootId = this.rootSessionId(session.id)
-    const request: PluginUiRequest = { id, sessionID: rootId, pluginId, kind, payload }
-    const project = session.record.project ?? session.record.directory
-    const location = { directory: session.record.directory }
-    return new Promise<T | undefined>((resolve) => {
-      let settled = false
-      const done = (value: unknown) => {
-        if (settled) return
-        settled = true
-        signal.removeEventListener("abort", onAbort)
-        this.pendingPluginUis.delete(id)
-        this.emit([{ type: "mi.plugin.ui.resolved", data: { id, sessionID: rootId, pluginId }, location, project }])
-        resolve(value as T | undefined)
-      }
-      const onAbort = () => done(undefined)
-      this.pendingPluginUis.set(id, { payload: request, resolve: done })
-      signal.addEventListener("abort", onAbort, { once: true })
-      this.emit([{ type: "mi.plugin.ui.requested", data: { ...request }, location, project }])
-    })
-  }
-
-  pendingPluginUiRequests(sessionId?: string): PluginUiRequest[] {
-    const target = sessionId ? this.rootSessionId(sessionId) : undefined
-    return [...this.pendingPluginUis.values()]
-      .map((item) => item.payload)
-      .filter((item) => !target || item.sessionID === target)
-  }
-
-  replyPluginUi(id: string, result: unknown): boolean {
-    const pending = this.pendingPluginUis.get(id)
-    if (!pending) return false
-    pending.resolve(result)
-    return true
-  }
-
-  // ── Plugins & Project Trust ──────────────────────────────────────────────────────────────
-
-  async pluginInventory(project?: string): Promise<PluginInventory> {
-    return this.plugins.inventory(project, await this.readConfig())
-  }
-
-  pluginTrustStatus(project: string): ProjectTrustStatus {
-    return this.trust.status(project)
-  }
-
-  async pluginTrustApprove(project: string): Promise<PluginInventory> {
-    this.trust.approve(project)
-    await this.plugins.invalidate(project)
-    const inventory = await this.pluginInventory(project)
-    this.emit([{ type: "plugin.updated", data: { project: inventory.project }, location: { directory: project }, project }])
-    return inventory
-  }
-
-  async pluginTrustRevoke(project: string): Promise<PluginInventory> {
-    this.trust.revoke(project)
-    await this.plugins.invalidate(project)
-    const inventory = await this.pluginInventory(project)
-    this.emit([{ type: "plugin.updated", data: { project: inventory.project }, location: { directory: project }, project }])
-    return inventory
-  }
-
-  async pluginReload(project?: string): Promise<PluginInventory> {
-    await this.plugins.invalidate(project)
-    const inventory = await this.pluginInventory(project)
-    if (project) this.emit([{ type: "plugin.updated", data: { project: inventory.project }, location: { directory: project }, project }])
-    return inventory
-  }
-
-  async pluginRpc(pluginId: string, method: string, input: Record<string, unknown>, directory: string, sessionId?: string): Promise<unknown> {
-    return this.plugins.invokeRpc(pluginId, method, input, { directory, ...(sessionId ? { sessionId } : {}) }, await this.readConfig())
   }
 
   // ── Global AGENTS.md Instructions Sync ───────────────────────────────────────────────────
@@ -1345,10 +1178,7 @@ export class Core {
   }
 
   async close() {
-    for (const pending of this.pendingPluginUis.values()) pending.resolve(undefined)
-    this.pendingPluginUis.clear()
     try {
-      await this.plugins.close().catch((error: unknown) => this.options.log("plugin close failed", { error: String(error) }))
       await Promise.all(
         [...this.live.values()].map((session) =>
           session.close().catch((error: unknown) => this.options.log("session close failed", { session: session.id, error: String(error) })),

@@ -1,17 +1,18 @@
-import { Plugin } from "@opencode/plugin/tui"
 import { createMemo, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
-import { Slot } from "../../plugin/render"
+import { useTuiApp } from "../context/runtime"
+import { useTheme } from "../context/theme"
 
-// Mi: the MCP and plugin manager entries are gone; MCP servers and plugins belong to each harness.
 export function homeFooterVisibility(width: number) {
   return {
     version: width >= 64,
   }
 }
 
-function View(props: { context: Plugin.Context }) {
+export function HomeFooter() {
   const dimensions = useTerminalDimensions()
+  const theme = useTheme()
+  const app = useTuiApp()
   const visibility = createMemo(() => homeFooterVisibility(dimensions().width))
 
   return (
@@ -26,25 +27,13 @@ function View(props: { context: Plugin.Context }) {
         flexShrink={0}
         gap={2}
       >
-        <Slot path="home.footer.status" />
         <box flexGrow={1} />
         <Show when={visibility().version}>
           <box flexShrink={0}>
-            <text fg={props.context.theme.text.muted}>{props.context.app.version}</text>
+            <text fg={theme.text.muted}>{app.version}</text>
           </box>
         </Show>
       </box>
     </Show>
   )
 }
-
-export default Plugin.define({
-  id: "mi.home.footer",
-  setup(context) {
-    // Root takeover: an external plugin replacing home.footer wins (last-
-    // enabled) and this builtin shows as suppressed, not silently gone.
-    // Append keeps the path open to additive plugin claims; an external
-    // replace still takes the boundary over.
-    context.ui.slot({ append: "home.footer", render: () => <View context={context} /> })
-  },
-})

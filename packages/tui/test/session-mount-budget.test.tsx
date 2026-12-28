@@ -81,7 +81,6 @@ test("an expanded group spends the mounting budget that older rows used", async 
         }),
         update: async () => ({}),
       },
-      packages: { prepare: async () => ({ directory: "" }) },
       args: { sessionID: session.id },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       log: () => {},

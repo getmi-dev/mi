@@ -1,6 +1,5 @@
 import path from "path"
-import type { FileDiffInfo } from "@opencode/client"
-import type { Plugin } from "@opencode/plugin/tui"
+import type { FileDiffInfo, OpenCodeClient } from "@opencode/client"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { Locale } from "./locale"
 import { stringWidth } from "./string-width"
@@ -46,8 +45,14 @@ const EMPTY_DIFF: SessionDiffSummary = { files: [], additions: 0, deletions: 0 }
  * fresh as turns complete without flickering between updates.
  */
 export function useSessionDiffSummary(
-  client: Pick<Plugin.Context["client"], "session"> | undefined,
-  data: Pick<Plugin.Context["data"], "session">,
+  client: Pick<OpenCodeClient, "session"> | undefined,
+  data: {
+    readonly session: {
+      get(sessionID: string): { readonly revert?: { readonly messageID?: string } } | undefined
+      status(sessionID: string): string
+      readonly message: { list(sessionID: string): ReadonlyArray<unknown> }
+    }
+  },
   sessionID: () => string | undefined,
 ): () => SessionDiffSummary {
   const [summary, setSummary] = createSignal<SessionDiffSummary>(EMPTY_DIFF)

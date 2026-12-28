@@ -19,7 +19,7 @@ To help us investigate quickly, please include:
 - A description of the vulnerability and its potential impact.
 - Affected Mi version (`mi --version`) or commit SHA, plus OS and architecture.
 - Clear reproduction steps or a minimal proof of concept.
-- Any relevant harness, configuration, or plugin details.
+- Any relevant harness or configuration details.
 
 We aim to acknowledge reports within 72 hours and coordinate a fix and disclosure timeline with you.
 
@@ -30,7 +30,6 @@ In-scope security boundaries in Mi include:
 - Permission rule enforcement (user `deny` floor, `ask`/`allow` evaluation, and single-use `once`/`reject` gating).
 - Loopback host IPC (`127.0.0.1` auth token) and shared UI daemon Unix socket permissions.
 - Native-OS `sudo` tool permission-rule enforcement.
-- SHA-256 hash-pinned project trust (`mi trust`) for repository plugins and tools.
 
 Vulnerabilities inside third-party vendor harness CLIs or SDKs should be reported directly to the respective vendor.
 

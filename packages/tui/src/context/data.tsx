@@ -1,6 +1,5 @@
 import { createData } from "@opencode/client/solid"
 import { withMediaRefs, type LocationRef } from "@opencode/client"
-import type { Plugin } from "@opencode/plugin/tui"
 import { createEffect, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createSimpleContext } from "./helper"
@@ -17,7 +16,7 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
     const config = useConfig()
     const transcriptMedia = () => config.data.session?.imagePreview !== false
     const data = createData({
-      // Only the transcript store reads stored media as `media:<hash>` refs; plugins and other callers keep inline bytes.
+      // Only the transcript store reads stored media as `media:<hash>` refs; other callers keep inline bytes.
       api: () => withMediaRefs(client.api),
       event: client.event,
       connection: client.connection,
@@ -47,7 +46,6 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
         data.session.pending.invalidate(event.data.sessionID)
       }),
     )
-    data satisfies Plugin.Context["data"]
     const [generatingTitles, setGeneratingTitles] = createStore<Record<string, boolean | undefined>>({})
     return {
       ...data,

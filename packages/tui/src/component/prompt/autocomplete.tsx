@@ -58,7 +58,7 @@ export type AutocompleteOption = {
   isDirectory?: boolean
   onSelect?: () => void
   path?: string
-  kind?: "skill" | "agent" | "reference" | "mi" | "plugin" | "harness" | "mcp"
+  kind?: "skill" | "agent" | "reference" | "mi" | "harness" | "mcp"
   kindLabel?: string
   skillOrigin?: SkillOrigin
   queueable?: boolean
@@ -694,7 +694,6 @@ export function Autocomplete(props: {
     agent: "agent",
     reference: "reference",
     mi: "mi",
-    plugin: "plugin",
     harness: "harness",
     mcp: "mcp",
   }
@@ -716,8 +715,6 @@ export function Autocomplete(props: {
         }
       case "harness":
         return categorical(2)
-      case "plugin":
-        return categorical(3)
       case "mcp":
         return theme.syntax.operator
       case "reference":

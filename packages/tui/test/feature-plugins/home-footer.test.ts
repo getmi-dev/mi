@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { homeFooterVisibility } from "../../src/feature-plugins/home/footer"
+import { homeFooterVisibility } from "../../src/component/home-footer"
 
 describe("home footer visibility", () => {
   test("shows the version once there is room", () => {

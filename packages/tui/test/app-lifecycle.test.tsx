@@ -57,7 +57,6 @@ test("SIGHUP clears title and disposes scoped resources once", async () => {
         app: { name: "test", version: "test", channel: "test" },
         server: { endpoint: { url: server.url.toString() } },
         config: { get: async () => ({}), update: async () => ({}) },
-        packages: { prepare: async () => ({ directory: "" }) },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: () => {} }),
         args: {},
         log: () => {},
@@ -136,7 +135,6 @@ test("session lifecycle updates the terminal title and prints the epilogue after
         app: { name: "test", version: "test", channel: "test" },
         server: { endpoint: { url: server.url.toString() } },
         config: { get: async () => ({}), update: async () => ({}) },
-        packages: { prepare: async () => ({ directory: "" }) },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: () => {} }),
         args: { sessionID: "dummy" },
         log: () => {},
@@ -212,7 +210,6 @@ test("session title generated while an untitled session is loading remains visib
         app: { name: "test", version: "test", channel: "test" },
         server: { endpoint: { url: server.url.toString() } },
         config: { get: async () => ({}), update: async () => ({}) },
-        packages: { prepare: async () => ({ directory: "" }) },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: () => {} }),
         args: { sessionID: "dummy" },
         log: () => {},
@@ -609,7 +606,6 @@ test("session startup prompt is submitted exactly once", async () => {
         app: { name: "test", version: "test", channel: "test" },
         server: { endpoint: { url: server.url.toString() } },
         config: { get: async () => ({}), update: async () => ({}) },
-        packages: { prepare: async () => ({ directory: "" }) },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: () => {} }),
         args: { sessionID: "dummy", prompt: "RESUME_READY" },
         log: () => {},
@@ -992,7 +988,6 @@ test.skipIf(process.platform === "win32").each(["manual", "select"] as const)(
             }),
             update: async () => ({}),
           },
-          packages: { prepare: async () => ({ directory: "" }) },
           args: { sessionID: session.id },
           terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
           log: () => {},
@@ -1071,35 +1066,6 @@ test.each([100])("execution failure keeps the empty session composer and draft u
   expect(setup.captureCharFrame()).not.toContain("Select directory")
   await setup.mockInput.typeText(" intact")
   await setup.waitForFrame((frame) => frame.includes("Keep this draft intact"))
-})
-
-test("server plugin failures share one notice and use source names before an ID is known", async () => {
-  await using state = await tmpdir()
-  await using setup = await createAppFixture({
-    state: state.path,
-    fetch: (url) =>
-      url.pathname === "/api/plugin"
-        ? json({
-            location: { directory, project: { id: "proj_test", directory, canonical: directory } },
-            data: [
-              {
-                source: { type: "package", target: "missing-package" },
-                features: {},
-                state: { status: "failed", error: "Package missing" },
-              },
-              {
-                source: { type: "local", path: "/fixture/broken.ts" },
-                features: {},
-                state: { status: "failed", error: "Invalid plugin" },
-              },
-            ],
-          })
-        : undefined,
-  })
-  await setup.ready
-  await setup.waitForFrame((frame) => frame.includes("2 plugins failed"))
-  expect(setup.captureCharFrame()).toContain("missing-package")
-  expect(setup.captureCharFrame()).toContain("/fixture/broken.ts")
 })
 
 test.each([100])(

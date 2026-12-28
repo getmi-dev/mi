@@ -40,7 +40,6 @@ async function runRestartScenario(mode: "success" | "failure") {
       app: { name: "test", version: "test", channel: "test" },
       server: { endpoint: { url: server.url.toString() } },
       config: { get: async () => ({ animations: false }), update: async () => ({}) },
-      packages: { prepare: async () => ({ directory: "" }) },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
       args: {},
       reload: () => {},

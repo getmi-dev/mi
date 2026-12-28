@@ -8,8 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./host": "./src/host.ts",
-    "./instructions": "./src/instructions.ts",
-    "./plugin": "./src/plugins.ts"
+    "./instructions": "./src/instructions.ts"
   },
   "scripts": {
     "typecheck": "tsc6 --noEmit -p .",

@@ -114,36 +114,6 @@ async function packGrammars(): Promise<{ archive: Archive; licenses: string }> {
 async function buildMi(grammars: Archive): Promise<string[]> {
   console.log("build: compiling mi")
   const { createSolidTransformPlugin } = await import(Bun.resolveSync("@opentui/solid/bun-plugin", tuiDir))
-  // TUI plugins load `effect` and `@opencode/plugin` modules found on disk at runtime; the binary has
-  // no node_modules, so generate static loaders for them, as OpenCode's own build does.
-  const pluginPackage = path.dirname(Bun.resolveSync("@opencode/plugin/package.json", tuiDir))
-  const runtimeModules = await import(path.join(pluginPackage, "dist/runtime-modules.js"))
-  const entries: Map<string, string> = runtimeModules.discoverPluginRuntimeSpecifiers()
-  const loaderFor = (specifier: string, resolved: string) => {
-    // Fold effect/* subpaths that simply re-export a member of their parent module (eliminates ~394 wrapper chunks).
-    if (specifier.startsWith("effect/")) {
-      const slash = specifier.lastIndexOf("/")
-      const parent = specifier.slice(0, slash)
-      const member = specifier.slice(slash + 1)
-      const parentResolved = entries.get(parent)
-      if (member !== "index" && parentResolved) {
-        try {
-          if (require(parentResolved)[member] === require(resolved)) {
-            return `() => require(${JSON.stringify(parentResolved)})[${JSON.stringify(member)}]`
-          }
-        } catch {}
-      }
-    }
-    return `() => require(${JSON.stringify(resolved)})`
-  }
-  const runtimeModulesSource = [
-    "export const resolveHostPackageRoots = () => []",
-    "const modules = {",
-    // By resolved path: some subpaths resolve on disk but not through the package's exports.
-    ...[...entries].map(([specifier, resolved]) => `  ${JSON.stringify(specifier)}: ${loaderFor(specifier, resolved)},`),
-    "}",
-    "export const loadRuntimeModules = () => modules",
-  ].join("\n")
   const embedded = [
     `import grammarsFile from ${JSON.stringify(grammars.file)} with { type: "file" }`,
     `export const grammars = { file: grammarsFile, hash: ${JSON.stringify(grammars.hash)} }`,
@@ -154,15 +124,6 @@ async function buildMi(grammars: Archive): Promise<string[]> {
     entrypoints: [path.join(cliDir, "src/main.ts")],
     plugins: [
       createSolidTransformPlugin(),
-      {
-        name: "mi-plugin-runtime",
-        setup(build) {
-          build.onLoad({ filter: /@opencode[/\\]plugin[/\\]dist[/\\]runtime-modules\.js$/ }, () => ({
-            contents: runtimeModulesSource,
-            loader: "js",
-          }))
-        },
-      },
       {
         // The runtime JSX transform is for running from source; the build already transformed everything.
         name: "mi-no-preload",

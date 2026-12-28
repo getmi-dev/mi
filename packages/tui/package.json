@@ -16,8 +16,6 @@
     "./preload": "./src/preload.ts",
     "./config": "./src/config/index.tsx",
     "./config/keybind": "./src/config/keybind.ts",
-    "./plugin": "./src/plugin/api.tsx",
-    "./plugin/discovery": "./src/plugin/discovery.ts",
     "./editor": "./src/editor.ts",
     "./model-preference": "./src/model-preference.ts",
     "./util/form": "./src/util/form.ts",
@@ -30,16 +28,10 @@
       "bun": "./src/util/string-width.bun.ts",
       "node": "./src/util/string-width.node.ts",
       "default": "./src/util/string-width.bun.ts"
-    },
-    "#runtime-plugin-support": {
-      "bun": "./src/plugin/runtime-plugin-support.bun.ts",
-      "node": "./src/plugin/runtime-plugin-support.node.ts",
-      "default": "./src/plugin/runtime-plugin-support.node.ts"
     }
   },
   "dependencies": {
     "@opencode/client": "2.5.1",
-    "@opencode/plugin": "2.5.1",
     "@opencode/schema": "2.5.1",
     "@opencode/theme": "2.5.1",
     "@opencode/util": "2.5.1",

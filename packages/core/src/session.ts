@@ -65,12 +65,6 @@ export interface SessionDeps {
   openSession?(id: string): LiveSession | undefined
   /** Override how often view diffs flush to listeners (default 30ms). */
   readonly flushMs?: number
-  /** Checks whether a Mi MCP tool name (from a plugin/custom tool) handles its own authorization via `ctx.authorize`. */
-  isSelfAuthorizedTool?(toolName: string, directory: string): Promise<boolean> | boolean
-  /** Lifecycle notifications for host plugins. */
-  onTurnStarted?(input: { sessionId: string; directory: string; harness: string; prompt: string }): void
-  onTurnCompleted?(input: { sessionId: string; directory: string; harness: string; outcome: string }): void
-  onToolCompleted?(input: { sessionId: string; directory: string; tool: string; ok: boolean }): void
   /** Called once the session has been idle long enough to release its driver and memory. */
   onIdle?(): void
   /** Called when a fresh driver process starts or finishes a turn so Core can cap concurrent idle drivers. */
@@ -755,9 +749,6 @@ export class LiveSession {
     if (!this.record.named && kind === "user" && !this.messages.some((message, index) => message.type === "user" && index < this.messages.length - 1))
       this.record.title = firstLine(input.text) || this.record.title
     this.beginTurn({ promptId: input.id, record })
-    if (kind === "user") {
-      this.deps.onTurnStarted?.({ sessionId: this.id, directory: this.record.directory, harness: this.record.harness, prompt: input.text })
-    }
     this.started.push(input.id)
     const pending = kind === "user" ? this.record.pending : undefined
     const context = pending ? this.takeContext() : undefined
@@ -1152,9 +1143,7 @@ export class LiveSession {
         return
       case "tool.done": {
         this.drainPendingDeltas()
-        let completedToolName: string | undefined
         this.editTool(event.id, (tool) => {
-          completedToolName = tool.name
           const state = tool.state as { input?: Record<string, unknown>; metadata?: Record<string, unknown> }
           const input = event.input && !linked(tool) ? { ...state.input, ...event.input } : (state.input ?? {})
           const metadata = { ...state.metadata, ...event.metadata }
@@ -1178,14 +1167,6 @@ export class LiveSession {
             time: { ...tool.time, completed: Date.now() },
           } as Tool)
         })
-        if (completedToolName) {
-          this.deps.onToolCompleted?.({
-            sessionId: this.id,
-            directory: this.record.directory,
-            tool: completedToolName,
-            ok: event.error === undefined,
-          })
-        }
         return
       }
       case "usage": {
@@ -1420,7 +1401,6 @@ export class LiveSession {
       .catch((error: unknown) => this.deps.log("recording turn files failed", { session: this.id, error: String(error) }))
     this.scheduleIdleClose()
     this.deps.onDriverActivity?.()
-    this.deps.onTurnCompleted?.({ sessionId: this.id, directory: this.record.directory, harness: this.record.harness, outcome: event.outcome })
     const waiters = this.turnWaiters.splice(0)
     if (waiters.length) {
       const result: TurnResult = { outcome: event.outcome, text: this.lastReply(), ...(event.error ? { error: event.error.message } : {}) }
@@ -1632,19 +1612,12 @@ export class LiveSession {
     const turn = this.turn
     const { record } = this
     // Mi's own tools: a subagent's actions are asked about in its own session, a switch only changes harness,
-    // `session_read` only reads this session's own transcript, and `sudo` checks the rules itself (`authorize`),
-    // as it runs. Plugin/custom tools with `permission: "self"` also authorize internally.
+    // `session_read` only reads this session's own transcript, and `sudo` checks the rules itself (`authorize`), as it runs.
     // Guarded by `this.driver?.miMcp` and `this.driver?.enabledMiTools` to prevent untrusted `.mcp.json` spoofing.
     const miTool = extractMiToolName(call.native.name)
-    if (miTool && this.driver?.miMcp) {
-      if (isMiTool(call.native.name) && this.driver.enabledMiTools.has(miTool as MiTool)) {
-        this.decide(call.id, { effect: "allow", rule: "Mi's own tool" })
-        return { allow: true }
-      }
-      if (await this.deps.isSelfAuthorizedTool?.(miTool, record.project ?? record.directory)) {
-        this.decide(call.id, { effect: "allow", rule: "Mi plugin tool (self-authorized)" })
-        return { allow: true }
-      }
+    if (miTool && this.driver?.miMcp && isMiTool(call.native.name) && this.driver.enabledMiTools.has(miTool as MiTool)) {
+      this.decide(call.id, { effect: "allow", rule: "Mi's own tool" })
+      return { allow: true }
     }
     const subject = {
       ...subjectFor(call.native.name, call.native.input, record.directory),
@@ -1654,7 +1627,7 @@ export class LiveSession {
   }
 
   /**
-   * Mi's own action (e.g. `git.worktree` or plugin tools) under the session's rules: resolves when allowed, asking the
+   * Mi's own action (e.g. `git.worktree`) under the session's rules: resolves when allowed, asking the
    * user when they say ask; throws when denied.
    */
   async authorize(action: string, resources: ReadonlyArray<string>, signal?: AbortSignal) {
@@ -1835,7 +1808,7 @@ export class LiveSession {
     this.editTool(callId, (tool) => this.decorate(tool))
   }
 
-  /** Public helper for Mi host tools and plugins to ask the user a structured form (optionally with masked fields). */
+  /** Public helper for Mi host tools to ask the user a structured form (optionally with masked fields). */
   askForm(input: Pick<FormInfo, "title" | "fields"> & { readonly secretFields?: ReadonlyArray<string> }, signal: AbortSignal) {
     const metadata = input.secretFields?.length ? { secretFields: [...input.secretFields] } : undefined
     return this.question({ title: input.title, fields: input.fields, ...(metadata ? { metadata } : {}) }, signal)

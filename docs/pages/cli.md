@@ -25,7 +25,7 @@ mi [directory] [options]
 
 Mode precedence: `--mode`, then `MI_MODE`, then `mode` in `config.json`, then `full-access`. See [Permissions](permissions.md#modes).
 
-To open a directory whose name matches a subcommand (like `trust`, `instructions`, or `skills`), pass a relative path such as `mi ./trust`.
+To open a directory whose name matches a subcommand (like `instructions` or `skills`), pass a relative path such as `mi ./skills`.
 
 ## Examples
 
@@ -37,21 +37,6 @@ mi -c --fork                          # fork the last session
 mi -s ses_01J... -p "now add tests"   # continue a session with a prompt
 mi -m ask -p "audit the auth flow"    # start in Ask mode
 ```
-
-## mi trust
-
-```sh
-mi trust [status|approve|revoke|list] [directory]
-```
-
-Manage SHA-256 hash-pinned repository trust for `.mi/plugins/` and `.mi/tools/` without launching the TUI. See [Plugins & custom tools](plugins.md#project-trust-hash-pinned).
-
-| Command | Effect |
-|---|---|
-| `status [dir]` | Show trust state, tracked files, and pending changes (default; `dir` defaults to `.`) |
-| `approve [dir]` | Pin and approve current file hashes |
-| `revoke [dir]` | Revoke trust for a project |
-| `list` | List all trusted projects |
 
 ## mi instructions
 

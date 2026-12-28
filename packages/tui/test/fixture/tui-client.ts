@@ -97,11 +97,6 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
       return json({ version: "test", pid: 0, urls: [], paths: { tmp: "/tmp" }, capabilities: { persistentPty: false } })
     if (url.pathname === "/api/location")
       return json({ directory, project: { id: "proj_test", directory: worktree, canonical: worktree } })
-    if (url.pathname === "/api/plugin")
-      return json({
-        location: { directory, project: { id: "proj_test", directory: worktree, canonical: worktree } },
-        data: [],
-      })
     if (url.pathname === "/api/vcs")
       return json({
         location: { directory, project: { id: "proj_test", directory: worktree, canonical: worktree } },
@@ -185,11 +180,6 @@ export function createFetch(override?: FetchHandler, events?: ReturnType<typeof 
     if (url.pathname === "/api/rpc/mi.worktree/list") return json({ output: [] })
     if (url.pathname === "/api/rpc/mi.worktree/cleanup")
       return json({ output: { remove: [], kept: [], removed: [], failed: [] } })
-    // Mi: plugin trust status read on startup (app.tsx, plugin/context.tsx).
-    if (url.pathname === "/api/rpc/mi.host/plugin.trust.status")
-      return json({ output: { project: directory, state: "none", files: [], changes: [] } })
-    if (url.pathname === "/api/rpc/mi.host/plugin.list")
-      return json({ output: { project: directory, trust: { project: directory, state: "none", files: [], changes: [] }, plugins: [] } })
     if (url.pathname === "/api/rpc/mi.host/instructions.status")
       return json({
         output: {

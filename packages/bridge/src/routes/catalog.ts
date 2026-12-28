@@ -61,22 +61,6 @@ export const catalog = (info: { readonly version: string }): Handler => {
         return located(Catalog.commands(await context.currentHarness()))
       case "/api/skill":
         return located(Catalog.skills(await context.currentHarness()))
-      case "/api/plugin": {
-        const dir = requestedDirectory(context, route.url)
-        const inventory = await context.host.call("plugin.list", { project: dir }).catch(() => undefined)
-        const mapped = (inventory?.plugins ?? []).map((plugin) => ({
-          id: plugin.id,
-          source: { type: "local" as const, path: plugin.path },
-          features: { server: plugin.features.host, tui: plugin.features.tui },
-          state:
-            plugin.status === "failed"
-              ? { status: "failed" as const, error: plugin.error ?? "Plugin failed to load" }
-              : plugin.status === "active"
-                ? { status: "active" as const }
-                : { status: "inactive" as const },
-        }))
-        return located(mapped)
-      }
       case "/api/experimental/usage/limits":
         return located(Catalog.usageLimits(await context.harnesses()))
     }

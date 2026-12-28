@@ -51,16 +51,13 @@ import {
   TuiStartupProvider,
   TuiTerminalEnvironmentProvider,
   useTuiPaths,
-  useTuiStartup,
   useTuiTerminalEnvironment,
   type TuiApp,
 } from "./context/runtime"
 import { DialogProvider, useDialog } from "./ui/dialog"
 import { ErrorComponent } from "./component/error-component"
-import { PluginRouteMissing } from "./component/plugin-route-missing"
 import { useEvent } from "./context/event"
 import { ClientProvider, useClient } from "./context/client"
-import { StartupLoading } from "./component/startup-loading"
 import { Reconnecting } from "./component/reconnecting"
 import { DataProvider, useData } from "./context/data"
 import { SessionStateProvider } from "./context/session-state"
@@ -74,7 +71,6 @@ import { harnessApi, harnessStatusText } from "./util/harness"
 import { contextUsage, formatContextUsage } from "./util/session"
 import { permissionModeLabel } from "./util/permission-mode"
 import { DialogInstructions } from "./component/dialog-instructions"
-import { DialogPlugins } from "./component/dialog-plugins"
 import { DialogConfig } from "./component/dialog-config"
 import { DialogDebug } from "./component/dialog-debug"
 import { DialogPermissionMode } from "./component/dialog-permission-mode"
@@ -98,9 +94,6 @@ import { ArgsProvider, useArgs, type Args } from "./context/args"
 import { PromptRefProvider, usePromptRef } from "./context/prompt"
 import { Config, ConfigProvider, useConfig } from "./config"
 import { newSessionLocation } from "./config/new-session-location"
-import { PluginProvider, usePlugin, type PackageSource } from "./plugin/context"
-import { localPluginDirectories } from "./plugin/discovery"
-import { PluginRoute, Slot } from "./plugin/render"
 import { CommandPaletteDialog } from "./component/command-palette"
 import { COMMAND_PALETTE_COMMAND, Keymap, type KeymapCommand } from "./context/keymap"
 
@@ -112,7 +105,6 @@ import { isRemoteTerminal } from "./util/terminal-context"
 import { registerExternalEditor, type ExternalEditorRunner } from "./editor"
 import { cliErrorMessage, errorFormat } from "./util/error"
 import { StorageProvider } from "./context/storage"
-import { PanelProvider, usePanel } from "./context/panel"
 import { MediaHost, MediaProvider, useMedia } from "./context/media"
 import { SessionFrame } from "./component/session-frame"
 import { createTuiClipboard } from "./clipboard"
@@ -184,7 +176,6 @@ export type TuiInput = {
   }
   args: Args
   config: Config.Interface
-  packages: PackageSource
   environment?: Readonly<Record<string, string>>
   terminalHandoff?: () => Promise<
     | {
@@ -231,7 +222,6 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
     Effect.catch(() => Effect.tryPromise(() => api.location.get())),
   )
   const directory = location.directory
-  const pluginDirectories = yield* Effect.promise(() => localPluginDirectories(cwd, global.config))
   const handoff = input.terminalHandoff ? yield* Effect.promise(input.terminalHandoff) : undefined
   const managed = input.server.service
   const service = managed
@@ -523,19 +513,12 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                                             <FrecencyProvider>
                                                               <PromptHistoryProvider>
                                                                 <PromptRefProvider>
-                                                                    <PanelProvider>
-                                                                      <MediaProvider>
-                                                                        <PluginProvider
-                                                                          packages={input.packages}
-                                                                          directories={pluginDirectories}
-                                                                        >
-                                                                          <App
-                                                                            suspend={terminalHost?.suspend}
-                                                                            canSuspend={canSuspend}
-                                                                          />
-                                                                        </PluginProvider>
-                                                                      </MediaProvider>
-                                                                    </PanelProvider>
+                                                                  <MediaProvider>
+                                                                    <App
+                                                                      suspend={terminalHost?.suspend}
+                                                                      canSuspend={canSuspend}
+                                                                    />
+                                                                  </MediaProvider>
                                                                 </PromptRefProvider>
                                                               </PromptHistoryProvider>
                                                             </FrecencyProvider>
@@ -608,7 +591,6 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
 })
 
 function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
-  const startup = useTuiStartup()
   const paths = useTuiPaths()
   const terminalEnvironment = useTuiTerminalEnvironment()
   const config = useConfig()
@@ -618,7 +600,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   const dialog = useDialog()
   const local = useLocal()
   const media = useMedia()
-  const panels = usePanel()
   const keymap = Keymap.use()
   const event = useEvent()
   const client = useClient()
@@ -631,7 +612,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   const epilogueState = useEpilogue()
   const { reload } = useReload()
   const promptRef = usePromptRef()
-  const plugins = usePlugin()
   const clipboard = useClipboard()
   let paletteTimer: ReturnType<typeof setTimeout> | undefined
   const afterFrame = () => {
@@ -718,13 +698,9 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   const terminalTitleEnabled = () => config.data.terminal?.title ?? true
   const pasteSummaryEnabled = () => config.data.prompt?.paste !== "full"
   const activeSessionID = () => (route.data.type === "session" ? route.data.sessionID : undefined)
-  const hasStatusBarContent = () => Boolean(activeSessionID()) && route.data.type !== "plugin"
-  const fullscreenPanel = () =>
-    route.data.type === "session" &&
-    panels.current()?.sessionID === route.data.sessionID &&
-    panels.presentation() === "fullscreen"
+  const hasStatusBarContent = () => Boolean(activeSessionID())
   const statusBarEdge = () => {
-    if (fullscreenPanel() || !hasStatusBarContent()) return undefined
+    if (!hasStatusBarContent()) return undefined
     const placement = effectivePlacement()
     return placement === "top" || placement === "bottom" ? placement : undefined
   }
@@ -733,15 +709,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     if (!hasStatusBarContent()) return
     setStatusBarOverride(!statusBarVisible())
   }
-
-  createEffect(() => {
-    panels.setWidth(dimensions().width)
-  })
-  createEffect(() => {
-    const current = panels.current()
-    if (!current || (route.data.type === "session" && route.data.sessionID === current.sessionID)) return
-    panels.close()
-  })
 
   createEffect(() => {
     renderer.useMouse = config.data.mouse
@@ -768,10 +735,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
 
       setTerminalTitle(renderer, `Mi | ${title.length > 40 ? title.slice(0, 37) + "…" : title}`)
       return
-    }
-
-    if (route.data.type === "plugin") {
-      setTerminalTitle(renderer, `Mi | ${route.data.name}`)
     }
   })
 
@@ -844,23 +807,8 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     })
   })
 
-  // Project trust notice and global instructions/skills drift check.
+  // Global instructions/skills drift check.
   onMount(() => {
-    void client.api.rpc
-      .call({ rpcID: "mi.host", method: "plugin.trust.status", input: {} as never })
-      .then((res) => {
-        const status = res.output as { state?: string; files?: string[] } | undefined
-        if (status?.state === "untrusted" || status?.state === "changed") {
-          const count = status.files?.length ?? 0
-          toast.show({
-            variant: "warning",
-            title: status.state === "changed" ? "Project plugins/tools changed" : "Untrusted project plugins/tools",
-            message: `${count} file${count === 1 ? "" : "s"} in .mi/ require approval. Run /plugins or \`mi trust approve\`.`,
-            duration: 6000,
-          })
-        }
-      })
-      .catch(() => undefined)
     void Promise.all([
       client.api.rpc
         .call({ rpcID: "mi.host", method: "instructions.status", input: {} as never })
@@ -1198,15 +1146,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         slash: { name: "settings", aliases: ["config"] },
         run: () => {
           dialog.replace(() => <DialogConfig />)
-        },
-        category: "System",
-      },
-      {
-        name: "mi.plugins",
-        title: "Plugins, custom tools & project trust",
-        slash: { name: "plugins", aliases: ["trust"] },
-        run: () => {
-          dialog.replace(() => <DialogPlugins />)
         },
         category: "System",
       },
@@ -1643,38 +1582,25 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       }}
     >
       <box flexGrow={1} minHeight={0} flexDirection="column">
-        <Show when={plugins.ready()}>
-          <box flexGrow={1} minHeight={0} flexDirection="column">
-            <Show when={statusBarEdge() === "top" ? activeSessionID() : undefined}>
-              {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
-            </Show>
-            <Switch>
-              <Match when={route.data.type === "home"}>
-                <Home />
-              </Match>
-              <Match when={route.data.type === "session"}>
-                <Show when={route.data.type === "session" ? route.data.sessionID : undefined} keyed>
-                  {(sessionID) => <SessionFrame sessionID={sessionID} />}
-                </Show>
-              </Match>
-              <Match when={route.data.type === "plugin"}>
-                <PluginRoute
-                  fallback={(id, name) => (
-                    <PluginRouteMissing id={id} name={name} onHome={() => route.navigate({ type: "home" })} />
-                  )}
-                />
-              </Match>
-            </Switch>
-            <Show when={statusBarEdge() === "bottom" ? activeSessionID() : undefined}>
-              {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
-            </Show>
-          </box>
-          <Slot path="app" />
-        </Show>
+        <box flexGrow={1} minHeight={0} flexDirection="column">
+          <Show when={statusBarEdge() === "top" ? activeSessionID() : undefined}>
+            {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
+          </Show>
+          <Switch>
+            <Match when={route.data.type === "home"}>
+              <Home />
+            </Match>
+            <Match when={route.data.type === "session"}>
+              <Show when={route.data.type === "session" ? route.data.sessionID : undefined} keyed>
+                {(sessionID) => <SessionFrame sessionID={sessionID} />}
+              </Show>
+            </Match>
+          </Switch>
+          <Show when={statusBarEdge() === "bottom" ? activeSessionID() : undefined}>
+            {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
+          </Show>
+        </box>
       </box>
-      <Show when={!startup.skipInitialLoading}>
-        <StartupLoading ready={plugins.ready} />
-      </Show>
       <Show when={showReconnecting()}>
         <Reconnecting managed={client.restart !== undefined} />
       </Show>
