@@ -3,7 +3,6 @@ import { testRender } from "@opentui/solid"
 import { expect, test } from "bun:test"
 import { RGBA } from "@opentui/core"
 import { createTuiResolvedConfig } from "../../fixture/tui-runtime"
-import { DEFAULT_THEMES } from "../../../src/theme"
 import { sampleThemeV2 } from "../../fixture/theme"
 import { ConfigProvider } from "../../../src/config"
 import { ThemeContextProvider, ThemeProvider, type ThemeError, useTheme, useThemes } from "../../../src/context/theme"
@@ -12,17 +11,10 @@ import { until } from "../../fixture/turn"
 const wait = until
 
 test("uses an available mode while retaining the pinned preference", async () => {
-  const baseV1 = DEFAULT_THEMES.mi!
-  const lightOnly = structuredClone(baseV1)
-  lightOnly.theme.background = "#eeeeee"
-  lightOnly.theme.text = "#111111"
-  const dual = structuredClone(baseV1)
-  dual.theme.background = { light: "#eeeeee", dark: "#111111" }
-  dual.theme.text = { light: "#111111", dark: "#eeeeee" }
-  const darkOnly = structuredClone(baseV1)
-  darkOnly.theme.background = "#111111"
-  darkOnly.theme.text = "#eeeeee"
   const sample = sampleThemeV2()
+  const lightOnly = { base: sample.base, light: sample.light } as const
+  const dual = { base: sample.base, light: sample.light, dark: sample.dark } as const
+  const darkOnly = { base: sample.base, dark: sample.dark } as const
   const native = {
     base: { ...sample.base, text: { ...sample.base.text, base: "#abcdef" } },
     dark: { hue: sample.dark.hue },

@@ -120,7 +120,11 @@ describe("catalog & sessions", () => {
   })
 
   test("permission request reply routes cleanly", async () => {
-    await client.session.create({ id: "ses_perm", model: { providerID: "fake", id: "m1" } })
+    await client.session.create({
+      id: "ses_perm",
+      model: { providerID: "fake", id: "m1" },
+      metadata: { permissionMode: "ask" },
+    })
     await client.session.prompt({ sessionID: "ses_perm", id: "msg_p", text: "run" })
     const ask = fake.last.host.permission(
       {
@@ -131,8 +135,11 @@ describe("catalog & sessions", () => {
       },
       new AbortController().signal,
     )
-    await settle()
-    const pending = (await client.session.permission.list({ sessionID: "ses_perm" })).data
+    let pending: Awaited<ReturnType<typeof client.session.permission.list>>["data"] = []
+    for (let i = 0; i < 40 && pending.length === 0; i++) {
+      pending = (await client.session.permission.list({ sessionID: "ses_perm" })).data
+      if (pending.length === 0) await Bun.sleep(10)
+    }
     expect(pending).toHaveLength(1)
     await client.session.permission.reply({ sessionID: "ses_perm", requestID: pending[0]!.id, decision: "once" })
     expect((await ask).allow).toBe(true)

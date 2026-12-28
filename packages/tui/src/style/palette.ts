@@ -1,8 +1,8 @@
-// Mi: Omarchy colors.toml palettes and the OpenCode (v1) themes generated from them.
+// Mi: Omarchy colors.toml palettes and the native v2 ThemeDocuments generated from them.
 //
 // The key cascade mirrors Omarchy's `omarchy-theme-color` (legacy names, ANSI fallbacks, derived shades), so a palette
 // resolves here as it does for Omarchy's own templates.
-import type { ThemeV1Json } from "../theme/v1"
+import type { ThemeDocument } from "@opencode/theme/tui"
 
 export type Palette = Readonly<Record<string, string>> & { readonly mode: "dark" | "light" }
 
@@ -98,8 +98,22 @@ export function paletteColor(palette: Record<string, string> | undefined, value:
   return resolved && HEX6.test(resolved) ? resolved : undefined
 }
 
-/** Maps a palette to OpenCode's v1 token set with readable contrast for text, muted text and borders. */
-export function paletteTheme(palette: Palette, overrides: Record<string, string> = {}): ThemeV1Json {
+export function hueScale(base: string, bg: string, fg: string) {
+  return {
+    "100": mix(base, fg, 0.72),
+    "200": mix(base, fg, 0.45),
+    "300": mix(base, fg, 0.28),
+    "400": base,
+    "500": mix(bg, base, 0.62),
+    "600": mix(bg, base, 0.34),
+    "700": mix(bg, base, 0.22),
+    "800": mix(bg, base, 0.14),
+    "900": mix(bg, base, 0.08),
+  }
+}
+
+/** Maps a palette to a native v2 ThemeDocument with readable contrast for text, muted text, and borders. */
+export function paletteTheme(palette: Palette, overrides: Record<string, string> = {}): ThemeDocument {
   const p = palette
   const bg = p.background!
   const fg = p.foreground!
@@ -109,7 +123,7 @@ export function paletteTheme(palette: Palette, overrides: Record<string, string>
   const textMuted = readable(bg, fg, 0.6, 4.5)
   const comment = contrast(p.muted!, bg) >= 2.6 ? p.muted! : readable(bg, fg, 0.42, 2.6)
   const tintAmount = dark ? 0.16 : 0.2
-  const theme: Record<string, string> = {
+  const tokens: Record<string, string> = {
     primary: p.accent!,
     secondary: p.magenta!,
     accent: p.accent!,
@@ -123,10 +137,8 @@ export function paletteTheme(palette: Palette, overrides: Record<string, string>
     background: bg,
     backgroundPanel: surface(dark ? 0.06 : 0.05),
     backgroundElement: surface(dark ? 0.11 : 0.09),
-    backgroundMenu: surface(dark ? 0.11 : 0.09),
     border: surface(dark ? 0.22 : 0.25),
     borderActive: surface(dark ? 0.32 : 0.35),
-    borderSubtle: surface(0.14),
     diffAdded: p.green!,
     diffRemoved: p.red!,
     diffContext: textMuted,
@@ -166,14 +178,177 @@ export function paletteTheme(palette: Palette, overrides: Record<string, string>
   for (const [key, value] of Object.entries(overrides)) {
     const token = camel(key)
     const color = paletteColor(p, value)
-    if (token in theme && color) theme[token] = color
+    if (token in tokens && color) tokens[token] = color
   }
-  return { $schema: "https://opencode.ai/theme.json", theme } as unknown as ThemeV1Json
-}
 
-export const THEME_TOKENS = Object.keys(
-  paletteTheme(resolvePalette({ background: "#000000", foreground: "#ffffff" })).theme,
-)
+  const baseBg = tokens.background!
+  const baseFg = tokens.text!
+  const panel = tokens.backgroundPanel!
+  const element = tokens.backgroundElement!
+  const raisedMax = mix(baseBg, baseFg, dark ? 0.18 : 0.16)
+  const primary = tokens.primary!
+  const secondary = tokens.secondary!
+  const accent = tokens.accent!
+
+  const neutral = {
+    "100": baseFg,
+    "200": tokens.textMuted!,
+    "300": comment,
+    "400": tokens.border!,
+    "500": raisedMax,
+    "600": element,
+    "700": panel,
+    "800": mix(baseBg, baseFg, dark ? 0.03 : 0.025),
+    "900": baseBg,
+  }
+
+  const modeBlock = {
+    hue: {
+      gray: neutral,
+      primary: hueScale(primary, baseBg, baseFg),
+      accent: hueScale(accent, baseBg, baseFg),
+      interactive: "$hue.primary",
+      neutral: "$hue.gray",
+      red: hueScale(tokens.error!, baseBg, baseFg),
+      orange: hueScale(tokens.syntaxNumber!, baseBg, baseFg),
+      yellow: hueScale(tokens.warning!, baseBg, baseFg),
+      green: hueScale(tokens.success!, baseBg, baseFg),
+      cyan: hueScale(tokens.info!, baseBg, baseFg),
+      blue: hueScale(tokens.syntaxFunction!, baseBg, baseFg),
+      purple: hueScale(secondary, baseBg, baseFg),
+    },
+  }
+
+  return {
+    base: {
+      categorical: ["primary", "purple", "green", "yellow", "blue", "cyan", "red"],
+      text: {
+        base: "$hue.neutral.100",
+        muted: "$hue.neutral.200",
+        faint: "$hue.neutral.300",
+        action: {
+          primary: {
+            base: "$text.base",
+            $disabled: "$text.faint",
+            $focused: "$text.base",
+            $selected: "$hue.interactive.400",
+          },
+          secondary: {
+            base: "$text.muted",
+            $hovered: "$text.base",
+            $focused: "$hue.interactive.200",
+          },
+          destructive: {
+            base: tokens.selectedListItemText!,
+            $disabled: "$text.faint",
+          },
+        },
+        formfield: {
+          base: "$text.base",
+          $hovered: "$hue.interactive.400",
+          $focused: "$hue.interactive.400",
+          $pressed: "$hue.interactive.400",
+          $disabled: "$text.faint",
+          $selected: "$hue.interactive.400",
+        },
+        feedback: {
+          error: { base: tokens.error! },
+          warning: { base: tokens.warning! },
+          success: { base: tokens.success! },
+          info: { base: tokens.info! },
+        },
+      },
+      background: {
+        base: "$hue.neutral.900",
+        raised: {
+          base: "$hue.neutral.700",
+          high: "$hue.neutral.600",
+          max: "$hue.neutral.500",
+        },
+        action: {
+          primary: {
+            base: "transparent",
+            $hovered: "$hue.neutral.700",
+            $focused: "$hue.interactive.600",
+            $selected: "transparent",
+          },
+          secondary: { base: "transparent" },
+          destructive: { base: tokens.error! },
+        },
+        formfield: { base: "$background.base" },
+        feedback: {
+          error: { base: "$background.base" },
+          warning: { base: "$background.base" },
+          success: { base: "$background.base" },
+          info: { base: "$background.base" },
+        },
+      },
+      border: { base: tokens.border! },
+      scrollbar: { base: tokens.borderActive! },
+      diff: {
+        text: {
+          added: tokens.diffAdded!,
+          removed: tokens.diffRemoved!,
+          context: tokens.diffContext!,
+          hunkHeader: tokens.diffHunkHeader!,
+        },
+        background: {
+          added: tokens.diffAddedBg!,
+          removed: tokens.diffRemovedBg!,
+          context: tokens.diffContextBg!,
+        },
+        highlight: {
+          added: tokens.diffHighlightAdded!,
+          removed: tokens.diffHighlightRemoved!,
+        },
+        lineNumber: {
+          text: tokens.diffLineNumber!,
+          background: {
+            added: tokens.diffAddedLineNumberBg!,
+            removed: tokens.diffRemovedLineNumberBg!,
+          },
+        },
+      },
+      syntax: {
+        comment: tokens.syntaxComment!,
+        keyword: tokens.syntaxKeyword!,
+        function: tokens.syntaxFunction!,
+        variable: tokens.syntaxVariable!,
+        string: tokens.syntaxString!,
+        number: tokens.syntaxNumber!,
+        type: tokens.syntaxType!,
+        operator: tokens.syntaxOperator!,
+        punctuation: tokens.syntaxPunctuation!,
+      },
+      markdown: {
+        text: tokens.markdownText!,
+        heading: tokens.markdownHeading!,
+        link: tokens.markdownLink!,
+        linkText: tokens.markdownLinkText!,
+        code: tokens.markdownCode!,
+        blockQuote: tokens.markdownBlockQuote!,
+        emphasis: tokens.markdownEmph!,
+        strong: tokens.markdownStrong!,
+        horizontalRule: tokens.markdownHorizontalRule!,
+        listItem: tokens.markdownListItem!,
+        listEnumeration: tokens.markdownListEnumeration!,
+        image: tokens.markdownImage!,
+        imageText: tokens.markdownImageText!,
+        codeBlock: tokens.markdownCodeBlock!,
+      },
+      "@dialog": {
+        background: {
+          base: "$background.raised.base",
+          action: {
+            primary: { $hovered: "$background.raised.max" },
+            secondary: { $hovered: "$background.raised.max" },
+          },
+        },
+      },
+    },
+    ...(dark ? { dark: modeBlock } : { light: modeBlock }),
+  } as unknown as ThemeDocument
+}
 
 export function camel(key: string) {
   return key.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
@@ -189,8 +364,8 @@ function normalize(value: string) {
   return /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : trimmed
 }
 
-function rgb(hex: string): [number, number, number] {
-  const value = Number.parseInt(hex.slice(1, 7), 16)
+function rgb(hexColor: string): [number, number, number] {
+  const value = Number.parseInt(hexColor.slice(1, 7), 16)
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255]
 }
 

@@ -232,28 +232,24 @@ test("hot-reloads custom .json themes on create and save in config and project .
     await app.waitFor(() => themes?.ready === true)
     expect(themes.has("live-json")).toBeFalse()
 
-    // Create a partial custom .json theme in ~/.config/mi/themes -> discovered automatically.
+    // Create a custom v2 .json theme in ~/.config/mi/themes -> discovered automatically.
+    const sample = sampleThemeV2()
+    const v2Theme = (bg: string) => ({
+      base: { ...sample.base, background: { ...sample.base.background, base: bg } },
+      dark: sample.dark,
+    })
     const configThemeFile = path.join(configDir, "themes", "live-json.json")
-    await writeFile(
-      configThemeFile,
-      JSON.stringify({ theme: { background: "#112233", text: "#f0f0f0", primary: "#ff5500" } }),
-    )
+    await writeFile(configThemeFile, JSON.stringify(v2Theme("#112233")))
     await app.waitFor(() => themes.has("live-json"))
     expect(themes.set("live-json")).toBeTrue()
     expect(theme.background.base.equals(RGBA.fromHex("#112233"))).toBeTrue()
 
     // Edit and save the .json theme -> live background updates immediately.
-    await writeFile(
-      configThemeFile,
-      JSON.stringify({ theme: { background: "#223344", text: "#f0f0f0", primary: "#ff5500" } }),
-    )
+    await writeFile(configThemeFile, JSON.stringify(v2Theme("#223344")))
     await app.waitFor(() => theme.background.base.equals(RGBA.fromHex("#223344")))
 
     // Create a project-scoped .mi/themes/*.json override -> hot-reloads and overrides global.
-    await writeFile(
-      path.join(projectDir, ".mi", "themes", "live-json.json"),
-      JSON.stringify({ theme: { background: "#334455", text: "#f0f0f0", primary: "#ff5500" } }),
-    )
+    await writeFile(path.join(projectDir, ".mi", "themes", "live-json.json"), JSON.stringify(v2Theme("#334455")))
     await app.waitFor(() => theme.background.base.equals(RGBA.fromHex("#334455")))
   } finally {
     app.renderer.destroy()

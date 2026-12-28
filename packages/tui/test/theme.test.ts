@@ -2,19 +2,18 @@ import { expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { TerminalColors } from "@opentui/core"
-import { resolveThemeDocument } from "@opencode/theme/tui"
-import { allThemes, DEFAULT_THEMES, hasTheme, parseTheme, resolveTheme } from "../src/theme"
+import { resolveThemeDocument, themeModes } from "@opencode/theme/tui"
+import { allThemes, DEFAULT_THEMES, hasTheme, parseTheme } from "../src/theme"
 import { discoverThemes } from "../src/theme/discovery"
 import { configDirectories } from "../src/util/config-directories"
-import { terminalMode } from "../src/theme/system"
+import { generateSystem, terminalMode } from "../src/theme/system"
 import { tmpdir } from "./fixture/fixture"
 import { sampleThemeV2 } from "./fixture/theme"
-
-const sampleV1 = DEFAULT_THEMES.tokyonight!
 
 test("rejects unrecognized theme structures", () => {
   expect(() => parseTheme({})).toThrow()
   expect(() => parseTheme({ version: 3 })).toThrow("Invalid theme")
+  expect(() => parseTheme({ theme: { primary: "#ffffff" } })).toThrow("Invalid theme")
 })
 
 test("registers mi as a built-in theme and excludes removed vendor themes", () => {
@@ -26,16 +25,17 @@ test("registers mi as a built-in theme and excludes removed vendor themes", () =
   expect(hasTheme("vercel")).toBe(false)
 })
 
-test("detects V1 themes from their theme field and caches migrations", () => {
-  const unversioned = structuredClone(sampleV1)
-  const explicit = { ...structuredClone(sampleV1), version: 1 }
-  const first = parseTheme(unversioned, "unversioned")
-  const second = parseTheme(explicit, "explicit")
-
-  expect(first.base).toBeDefined()
-  expect(second.base).toBeDefined()
-  expect(parseTheme(unversioned, "unversioned")).toBe(first)
-  expect(parseTheme(explicit, "explicit")).toBe(second)
+test("all bundled themes are valid native V2 ThemeDocuments", () => {
+  for (const [name, source] of Object.entries(DEFAULT_THEMES)) {
+    const doc = parseTheme(source, name)
+    const modes = themeModes(doc)
+    expect(modes.length).toBeGreaterThan(0)
+    for (const mode of modes) {
+      const resolved = resolveThemeDocument(doc, mode)
+      expect(resolved.background.base).toBeDefined()
+      expect(resolved.text.base).toBeDefined()
+    }
+  }
 })
 
 test("decodes native V2 themes lazily once", () => {
@@ -51,23 +51,12 @@ test("decodes native V2 themes lazily once", () => {
 })
 
 test("rejects invalid V2 themes when parsing", () => {
-  expect(() => parseTheme({ light: { categorical: [] } }, "invalid-v2")).toThrow(
-    "Invalid theme: invalid-v2",
-  )
-})
-
-test("rejects invalid V1 themes when parsing", () => {
-  const source = structuredClone(sampleV1)
-  source.defs = { ...source.defs, one: "two", two: "one" }
-  source.theme.primary = "one"
-
-  expect(() => parseTheme(source)).toThrow("Circular color reference")
+  expect(() => parseTheme({ light: { categorical: [] } }, "invalid-v2")).toThrow("Invalid theme: invalid-v2")
 })
 
 test("replacement sources receive independent parse caches", () => {
-  const first = structuredClone(sampleV1)
-  const second = structuredClone(sampleV1)
-  second.theme.primary = "#123456"
+  const first = structuredClone(DEFAULT_THEMES.tokyonight!)
+  const second = { ...first, base: { ...first.base, border: { base: "#123456" } } }
 
   const previous = parseTheme(first)
   const next = parseTheme(second)
@@ -78,47 +67,6 @@ test("replacement sources receive independent parse caches", () => {
 test("hasTheme checks theme presence", () => {
   expect(hasTheme("missing-theme")).toBe(false)
   expect(hasTheme("mi")).toBe(true)
-})
-
-test("resolveTheme rejects circular color refs", () => {
-  const item = structuredClone(sampleV1)
-  item.defs = { ...item.defs, one: "two", two: "one" }
-  item.theme.primary = "one"
-  expect(() => resolveTheme(item, "dark")).toThrow("Circular color reference")
-})
-
-test("resolveTheme preserves full theme numeric color and marker semantics", () => {
-  const item = structuredClone(sampleV1)
-  item.theme.primary = 6
-  delete item.theme.selectedListItemText
-
-  const theme = resolveTheme(item, "dark")
-  expect(theme.primary.intent).toBe("rgb")
-  expect(theme.selectedListItemText).toBe(theme.background)
-  expect(theme._hasSelectedListItemText).toBe(false)
-})
-
-test("partial V1 json themes default missing tokens instead of throwing TypeError", () => {
-  const partial = {
-    theme: {
-      primary: "#ff5500",
-      background: "#101014",
-      text: "#f0f0f5",
-    },
-  }
-  const doc = parseTheme(partial, "partial-dark", { newDesigns: true })
-  const resolved = resolveThemeDocument(doc, "dark")
-  expect(resolved.background.base.toInts().slice(0, 3)).toEqual([0x10, 0x10, 0x14])
-  expect(resolved.text.base.toInts().slice(0, 3)).toEqual([0xf0, 0xf0, 0xf5])
-
-  const partialVariant = {
-    theme: {
-      primary: { dark: "#112233" },
-      background: "#101014",
-      text: "#f0f0f5",
-    },
-  }
-  expect(() => resolveThemeDocument(parseTheme(partialVariant, "partial-variant", { newDesigns: true }), "dark")).not.toThrow()
 })
 
 function terminalColors(defaultBackground: string | null, palette: Array<string | null> = []): TerminalColors {
@@ -135,6 +83,18 @@ function terminalColors(defaultBackground: string | null, palette: Array<string 
     highlightForeground: null,
   }
 }
+
+test("generateSystem builds a valid native V2 ThemeDocument", () => {
+  const doc = generateSystem(
+    { ...terminalColors("#1a1b26"), defaultForeground: "#a9b1d6" },
+    "dark",
+  )
+  const parsed = parseTheme(doc, "system")
+  expect(themeModes(parsed)).toEqual(["dark"])
+  const resolved = resolveThemeDocument(parsed, "dark")
+  expect(resolved.background.base.a).toBe(0)
+  expect(resolved.text.base.toInts().slice(0, 3)).toEqual([0xa9, 0xb1, 0xd6])
+})
 
 test("terminalMode derives mode from refreshed background", () => {
   expect(terminalMode(terminalColors("#fbf1c7"))).toBe("light")
