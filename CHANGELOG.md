@@ -15,7 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
-- **One-line session status bar:** Replaced the vertical left sidebar with an optional one-line horizontal status bar (`sidebar.inspector`: `auto`, `top`, `bottom`, or `off`, auto-hidden inside Herdr, Rex, and cmux) with clickable subagents, modified files, and todos.
+- **Unified one-line status bar:** Replaced the vertical left sidebar, home footer, and duplicate prompt footer with one unified status bar (`sidebar.inspector`: `bottom` by default, or `top`) combining clickable workspace, context, subagents, modified files, todos, cost, plan limits, and shortcut hints.
 - **OpenCode via ACP & direct `MiClient`:** Migrated the OpenCode driver to `opencode acp`, removed the in-process HTTP/SSE `packages/bridge` facade and `@opencode/client`/`@opencode/util` dependencies, and upgraded all built-in themes and palettes to native v2.
 - **Hardened `sudo` & read-only sandbox:** Simplified `sudo` to native OS dialogs (`pkexec` / SecurityAgent) with mandatory one-shot TUI confirmation, and hid and blocked `sudo` whenever any OS sandbox (`workspace-write` or `read-only`) is active.
 - **Trimmed worktrees:** Scoped built-in worktrees to isolated subagent worktrees (`@worker`, `worktree: true`) plus `/worktrees` inspection and safe auto-cleanup.

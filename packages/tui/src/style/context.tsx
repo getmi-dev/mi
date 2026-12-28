@@ -15,7 +15,6 @@ export type ThemeSettings = {
 }
 
 export type MemoryStyleOptions = {
-  readonly sidebar?: "auto" | "hide"
   readonly theme?: string
   readonly mode?: "auto" | "dark" | "light"
   readonly cursor?: Partial<Style["cursor"]>
@@ -25,7 +24,6 @@ export type StyleContextValue = {
   style: Style
   snapshot: Accessor<StyleSnapshot>
   theme: ThemeSettings
-  setSidebar(mode: "auto" | "hide"): void
   apply(changes: readonly StyleChange[]): void
   hasOverride(section: string | undefined, key: string): boolean
   file?: string
@@ -49,7 +47,6 @@ const fallback: StyleContextValue = (() => {
     style,
     snapshot: () => snapshot,
     theme: { name: () => "mi", mode: () => "system", setName() {}, setMode() {} },
-    setSidebar() {},
     apply() {},
     hasOverride: () => false,
   }
@@ -121,14 +118,13 @@ export function StyleProvider(
     setName: (name) => loader.set("colors", "theme", name),
     setMode: (mode) => loader.set("colors", "mode", mode === "system" ? "auto" : mode),
   }
-  const setSidebar = (mode: "auto" | "hide") => loader.set("layout", "sidebar", mode)
   const apply = (changes: readonly StyleChange[]) => loader.apply(changes)
   const hasOverride = (section: string | undefined, key: string) => {
     snapshot()
     return loader.has(section, key)
   }
   return (
-    <StyleContext.Provider value={{ style, snapshot, theme, setSidebar, apply, hasOverride, file: loader.paths.file, loader }}>
+    <StyleContext.Provider value={{ style, snapshot, theme, apply, hasOverride, file: loader.paths.file, loader }}>
       {props.children}
     </StyleContext.Provider>
   )
@@ -137,7 +133,6 @@ export function StyleProvider(
 /** In-memory reactive StyleProvider for tests that don't read or write style.toml on disk. */
 export function MemoryStyleProvider(props: ParentProps<{ initial?: MemoryStyleOptions }>) {
   const raw: Record<string, unknown> = {}
-  if (props.initial?.sidebar) raw.layout = { sidebar: props.initial.sidebar }
   if (props.initial?.theme !== undefined || props.initial?.mode) {
     raw.colors = {
       ...(props.initial?.theme !== undefined ? { theme: props.initial.theme } : {}),
@@ -199,9 +194,8 @@ export function MemoryStyleProvider(props: ParentProps<{ initial?: MemoryStyleOp
     setName: (name) => apply([{ section: "colors", key: "theme", value: name }]),
     setMode: (mode) => apply([{ section: "colors", key: "mode", value: mode === "system" ? "auto" : mode }]),
   }
-  const setSidebar = (mode: "auto" | "hide") => apply([{ section: "layout", key: "sidebar", value: mode }])
   return (
-    <StyleContext.Provider value={{ style, snapshot: () => snapshot, theme, setSidebar, apply, hasOverride }}>
+    <StyleContext.Provider value={{ style, snapshot: () => snapshot, theme, apply, hasOverride }}>
       {props.children}
     </StyleContext.Provider>
   )

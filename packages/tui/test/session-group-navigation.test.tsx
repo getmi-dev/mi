@@ -98,7 +98,6 @@ test.each([
           get: async () => ({
             animations: false,
             session: { verbosity: "medium" },
-            sidebar: { inspector: "off" },
             keybinds: {
               "session.messages_last_user": "ctrl+shift+u",
               "session.message.next": "ctrl+shift+n",

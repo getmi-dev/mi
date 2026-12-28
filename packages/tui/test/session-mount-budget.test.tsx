@@ -76,7 +76,6 @@ test("an expanded group spends the mounting budget that older rows used", async 
         get: async () => ({
           animations: false,
           session: { verbosity: "medium" },
-          sidebar: { inspector: "off" },
           keybinds: { "session.messages_last_user": "ctrl+shift+u", "session.last": "ctrl+shift+l" },
         }),
         update: async () => ({}),

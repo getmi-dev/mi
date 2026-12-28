@@ -35,7 +35,7 @@ test("a newer root permission does not replace the shown subagent permission", a
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     args: { sessionID: root.id },
     fetch: (url) => {
       if (url.pathname === "/api/session")

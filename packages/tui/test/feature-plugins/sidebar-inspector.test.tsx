@@ -135,9 +135,41 @@ function statusBarFixture(
   return { session, fetch }
 }
 
-test("sidebar.inspector top, bottom, and legacy left/right place the one-line status bar at the chosen edge", async () => {
+test("sidebar.inspector defaults to bottom, supports top/bottom, and maps legacy left/right cleanly", async () => {
   await using state = await tmpdir()
   const { session, fetch } = statusBarFixture("ses_bars", "Inspect bars", "Bar placement test.")
+
+  // Default places the unified one-line status bar at the bottom with no duplicate top bar.
+  await using fallback = await createAppFixture({
+    width: 120,
+    height: 24,
+    state: state.path,
+    args: { sessionID: session.id },
+    config: { animations: false },
+    fetch,
+  })
+  await fallback.ready
+  const defaultFrame = await fallback.waitForFrame((value) => {
+    const last = value.trimEnd().split("\n").at(-1) ?? ""
+    return (
+      last.includes("18.4K 9%") &&
+      last.includes("◆1") &&
+      last.includes("+16 -4") &&
+      last.includes("☐2") &&
+      last.includes("ctrl+p commands")
+    )
+  })
+  const defaultLines = defaultFrame.trimEnd().split("\n")
+  expect(defaultLines.at(-1)).toContain("18.4K 9%")
+  expect(defaultLines.at(-1)).toContain("◆1")
+  expect(defaultLines.at(-1)).toContain("+16 -4")
+  expect(defaultLines.at(-1)).toContain("☐2")
+  expect(defaultLines.at(-1)).toContain("$0.14")
+  expect(defaultLines.at(-1)).toContain("ctrl+p commands")
+  expect(defaultLines[0]).not.toContain("18.4K 9%")
+  // No duplicate second status bar line directly above the bottom bar.
+  expect(defaultLines.at(-2)).not.toContain("18.4K")
+  expect(defaultLines.at(-2)).not.toContain("ctrl+p commands")
 
   await using top = await createAppFixture({
     width: 120,
@@ -158,41 +190,25 @@ test("sidebar.inspector top, bottom, and legacy left/right place the one-line st
   expect(topLines[0]).toContain("+16 -4")
   expect(topLines[0]).toContain("☐2")
   expect(topLines[0]).toContain("$0.14")
+  expect(topLines[0]).toContain("ctrl+p commands")
   expect(topLines.at(-1)).not.toContain("18.4K 9%")
+  expect(topLines.at(-1)).not.toContain("ctrl+p commands")
 
-  await using bottom = await createAppFixture({
+  // Legacy "left" maps cleanly to the top one-line status bar without crashing.
+  await using legacyLeft = await createAppFixture({
     width: 120,
     height: 24,
     state: state.path,
     args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "bottom" } },
+    config: { animations: false, sidebar: { inspector: "left" as any } },
     fetch,
   })
-  await bottom.ready
-  const bottomFrame = await bottom.waitForFrame((value) => {
-    const last = value.trimEnd().split("\n").at(-1) ?? ""
-    return last.includes("18.4K 9%") && last.includes("+16 -4")
+  await legacyLeft.ready
+  const legacyFrame = await legacyLeft.waitForFrame((value) => {
+    const first = value.split("\n")[0] ?? ""
+    return first.includes("18.4K 9%")
   })
-  const bottomLines = bottomFrame.trimEnd().split("\n")
-  expect(bottomLines.at(-1)).toContain("18.4K 9%")
-  expect(bottomLines.at(-1)).toContain("+16 -4")
-  expect(bottomLines[0]).not.toContain("18.4K 9%")
-
-  // Legacy "right" maps cleanly to the bottom one-line status bar without crashing.
-  await using legacyRight = await createAppFixture({
-    width: 120,
-    height: 24,
-    state: state.path,
-    args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "right" as any } },
-    fetch,
-  })
-  await legacyRight.ready
-  const legacyFrame = await legacyRight.waitForFrame((value) => {
-    const last = value.trimEnd().split("\n").at(-1) ?? ""
-    return last.includes("18.4K 9%")
-  })
-  expect(legacyFrame.trimEnd().split("\n").at(-1)).toContain("18.4K 9%")
+  expect(legacyFrame.split("\n")[0]).toContain("18.4K 9%")
 })
 
 test("clicking todos, modified files, and subagents in the status bar opens their modals/picker and esc closes cleanly", async () => {
@@ -245,42 +261,46 @@ test("clicking todos, modified files, and subagents in the status bar opens thei
   app.mockInput.pressEscape()
   await app.waitForFrame((value) => !value.includes("Subagents"))
 
-  // 4. sidebar.toggle hides and restores the status bar.
+  // 4. sidebar.toggle flips the status bar between top and bottom edges.
   app.mockInput.pressKey("F6")
-  await app.waitForFrame((value) => !(value.split("\n")[0] ?? "").includes("18.4K 9%"))
+  await app.waitForFrame((value) => {
+    const lines = value.trimEnd().split("\n")
+    return !(lines[0] ?? "").includes("18.4K 9%") && (lines.at(-1) ?? "").includes("18.4K 9%")
+  })
   app.mockInput.pressKey("F6")
   await app.waitForFrame((value) => (value.split("\n")[0] ?? "").includes("18.4K 9%"))
 })
 
-test("sidebar.inspector off hides the status bar and auto hides it inside Herdr", async () => {
+test("unified status bar shows mode/command hints and version on Home at the bottom by default", async () => {
   await using state = await tmpdir()
-  const { session, fetch } = statusBarFixture("ses_hidden", "Hidden bar", "Status bar hidden test.")
+  const location = { directory, project: { id: "proj_home_bar", directory, canonical: directory } }
+  const fetch = (url: URL) => {
+    if (url.pathname === "/api/location") return json(location)
+    if (url.pathname === "/api/provider") return json({ location, data: [{ id: "provider", name: "Provider" }] })
+    if (url.pathname === "/api/model")
+      return json({
+        location,
+        data: [{ id: "model", providerID: "provider", name: "Model", limit: { context: 200000 }, variants: [] }],
+      })
+    return undefined
+  }
 
-  await using off = await createAppFixture({
-    width: 120,
+  await using app = await createAppFixture({
+    width: 100,
     height: 24,
     state: state.path,
-    args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "off" } },
-    fetch,
-  })
-  await off.ready
-  const offFrame = await off.waitForFrame((value) => value.includes("Status bar hidden test."))
-  expect(offFrame.split("\n")[0]).not.toContain("18.4K 9%")
-
-  // Inside Herdr, default sidebar.inspector ("auto") hides automatically.
-  await using muxAuto = await createAppFixture({
-    width: 120,
-    height: 24,
-    state: state.path,
-    args: { sessionID: session.id },
-    environment: { HERDR_ENV: "1" },
     config: { animations: false },
     fetch,
   })
-  await muxAuto.ready
-  const muxAutoFrame = await muxAuto.waitForFrame((value) => value.includes("Status bar hidden test."))
-  expect(muxAutoFrame.split("\n")[0]).not.toContain("18.4K 9%")
+  await app.ready
+  const frame = await app.waitForFrame((value) => {
+    const last = value.trimEnd().split("\n").at(-1) ?? ""
+    return last.includes("shift+tab plan") && last.includes("ctrl+p commands")
+  })
+  const lines = frame.trimEnd().split("\n")
+  expect(lines.at(-1)).toContain("shift+tab plan")
+  expect(lines.at(-1)).toContain("ctrl+p commands")
+  expect(lines[0]).not.toContain("ctrl+p commands")
 })
 
 test("home screen shows a subtle harness onboarding hint when no harnesses are connected", async () => {

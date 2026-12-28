@@ -2,31 +2,32 @@
 title: Interface & status bar
 section: Use
 order: 3
-description: Optional one-line session status bar (top, bottom, or off) with clickable todos, modified files, and subagents, plus transcript navigation and prompt tools.
+description: Unified one-line status bar (bottom or top) with clickable workspace, todos, modified files, and subagents, plus transcript navigation and prompt tools.
 ---
 
 # Interface & status bar
 
-Mi wraps every harness in one workspace designed to live inside terminal multiplexers (Herdr, cmux, tmux, Rex, Zellij) or standalone terminals: an optional one-line session status bar, `/sessions` for switching, transcript search and copy tools, a power-user composer, and OSC 7501 status reporting.
+Mi wraps every harness in one workspace designed to live inside terminal multiplexers (Herdr, cmux, tmux, Rex, Zellij) or standalone terminals: a single unified status bar, `/sessions` for switching, transcript search and copy tools, a power-user composer, and OSC 7501 status reporting.
 
 ## Session status bar
 
-Place the one-line session status bar with `sidebar.inspector` in `config.json` (or `/settings`):
+Place the one-line status bar with `sidebar.inspector` in `config.json` (or `/settings`):
 
-- **`auto` (default):** Shows the one-line status bar at the top edge in standalone terminals and hides automatically inside Herdr, Rex, and cmux (where the multiplexer owns chrome and panes).
-- **`off`:** Always hidden.
-- **`top` / `bottom`:** Minimal one-line status strip pinned to the top or bottom edge of the terminal. Legacy `"left"` / `"right"` values map to `"top"` / `"bottom"`.
+- **`bottom` (default):** Minimal one-line status strip pinned to the bottom edge of the terminal.
+- **`top`:** Same one-line status strip pinned to the top edge of the terminal. Legacy `"left"` / `"show"` values map to `"top"`, and `"right"` / `"auto"` / `"off"` / `"hide"` map to `"bottom"`.
 
-Toggle visibility anytime with <kbd>leader</kbd> <kbd>b</kbd>.
+Flip between `bottom` and `top` anytime with <kbd>leader</kbd> <kbd>b</kbd>. Customize which items appear (`location`, `model`, `usage`, `hints`) under `[prompt] status` in [`style.toml`](styling.md#prompt).
 
 | Segment | Shows & action |
 |---|---|
-| **Workspace** | Repository name and active Git branch on the left |
+| **Workspace** | Repository name and active Git branch on the left; click to copy the path or open the folder |
+| **Model** *(optional)* | Active model name when `"model"` is included in `[prompt] status` (default in `pi` and `fx` presets) |
 | **Context** | Context tokens and `%` of model limit (color-shifts at 75% and 90%) |
 | **Subagents (`◆`)** | Live or total child sessions (`◆2`, `◆1/3`, or muted `◆3`); click to open the inline subagent picker |
 | **Modified files (`+add -del`)** | Session diff line delta; click to open the modified files modal |
 | **Todos (`☐N` / `✓N`)** | Open or completed task count; click to open the todo list modal (`completed/total`) |
 | **Cost & limits** | Session spend and binding plan quota remaining |
+| **Shortcuts** | Mode toggle (`shift+tab plan`/`build` when idle with no usage) and `ctrl+p commands` |
 
 ## Subagent composer picker
 

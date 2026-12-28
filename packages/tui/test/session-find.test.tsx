@@ -215,7 +215,7 @@ test("Find highlights prompts and markdown, moves between matches, and clears on
     width: 100,
     height: 30,
     args: { sessionID },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     fetch: async (url) => {
       if (url.pathname === `/api/session/${sessionID}`)
         return json({
@@ -380,7 +380,7 @@ test("Find searches across unmounted messages on a large transcript without eage
     width: 100,
     height: 30,
     args: { sessionID },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     fetch: async (url) => {
       if (url.pathname === `/api/session/${sessionID}`)
         return json({

@@ -62,7 +62,7 @@ async function openDialogThenResync(target: string, dialog: string) {
   await using setup = await createAppFixture({
     width: 112,
     height: 34,
-    config: { animations: false, session: { verbosity: "medium" }, sidebar: { inspector: "off" } },
+    config: { animations: false, session: { verbosity: "medium" } },
     args: { sessionID: session.id },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })

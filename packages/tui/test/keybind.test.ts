@@ -31,7 +31,6 @@ test("fires user keybinds for status.show and mode.plan", async () => {
     height: 30,
     config: {
       animations: false,
-      sidebar: { inspector: "off" },
       keybinds: {
         "status.show": "f6",
         "mode.plan": "f7",
@@ -85,7 +84,7 @@ test("/status includes session context usage and cost, and /debug is palette-onl
     width: 100,
     height: 30,
     args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     fetch: async (url) => {
       if (url.pathname === "/api/location") return json(location)
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })

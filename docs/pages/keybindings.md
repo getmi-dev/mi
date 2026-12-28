@@ -57,7 +57,7 @@ Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `app.
 | `session.compact` | `<leader>c` | Compact |
 | `session.find` | `<leader>f`, `super+f` | Find in transcript |
 | `messages.copy` | `<leader>y` | Copy the last reply |
-| `sidebar.toggle` | `<leader>b` | Session status bar ([Interface & status bar](interface.md#session-status-bar)) |
+| `sidebar.toggle` | `<leader>b` | Switch status bar between bottom and top ([Interface & status bar](interface.md#session-status-bar)) |
 | `session.queued_prompts` | `<leader>q` | Queued prompts |
 | `session.child.first` / `session.parent` | `down` / `up` | Subagent picker / parent session |
 | `session.media.view` | `<leader>i` | Images in the session ([Diffs & media](diffs-media.md#rich-media-viewer)) |

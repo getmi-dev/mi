@@ -12,7 +12,6 @@ test("Down moves through a multi-line prompt before opening the subagent picker 
     args: { sessionID: active.id },
     config: {
       animations: false,
-      sidebar: { inspector: "off" },
       keybinds: { "prompt.history.next": "none", "prompt.history.previous": "none" },
     },
     fetch: (url) => {
@@ -65,7 +64,7 @@ test("Home and End navigate a subagent transcript", async () => {
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     args: { sessionID: child.id },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [child], cursor: {} })
@@ -96,7 +95,7 @@ test("running subagents show in the prompt footer and open from the Subagents pi
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     args: { sessionID: parent.id },
     fetch: (url) => {
       if (url.pathname === "/api/session/active") return json({ data: { [child.id]: { type: "running" } } })
@@ -113,7 +112,7 @@ test("running subagents show in the prompt footer and open from the Subagents pi
     },
   })
   await setup.ready
-  await setup.waitForFrame((frame) => frame.includes("1 subagent"))
+  await setup.waitForFrame((frame) => frame.includes("◆1"))
 
   setup.mockInput.pressArrow("down")
   await setup.waitForFrame(
@@ -137,7 +136,7 @@ test("subagent spawned live via session.created fetches and renders its transcri
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     args: { sessionID: parent.id },
     fetch: (url) => {
       if (url.pathname === "/api/session/active") return json({ data: {} })
@@ -203,7 +202,7 @@ test("subagent spawned live via session.created fetches and renders its transcri
     data: { sessionID: child.id },
   })
 
-  await setup.waitForFrame((frame) => frame.includes("1 subagent"))
+  await setup.waitForFrame((frame) => frame.includes("◆1"))
   expect(childMessageReads).toBe(0)
 
   setup.mockInput.pressArrow("down")
@@ -230,7 +229,7 @@ test("inline subagent picker resets inactive filter when switching to another se
   await using setup = await createAppFixture({
     width: 100,
     height: 30,
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     args: { sessionID: sessionA.id },
     fetch: (url) => {
       if (url.pathname === "/api/session/active") return json({ data: { [childB.id]: { type: "running" } } })
@@ -271,7 +270,7 @@ test("inline subagent picker resets inactive filter when switching to another se
   setup.mockInput.pressArrow("down")
   await setup.renderOnce()
   setup.mockInput.pressEnter()
-  await setup.waitForFrame((frame) => frame.includes("1 subagent"))
+  await setup.waitForFrame((frame) => frame.includes("◆1"))
   await setup.waitFor(() => setup.renderer.currentFocusedEditor instanceof TextareaRenderable)
 
   // Open picker in session B: filter must have reset to active, showing the live subagent.

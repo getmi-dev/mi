@@ -112,7 +112,6 @@ async function openSession(server: {
     // Mi turns rich media on, whose tiles read media too; these tests count reads without them unless they opt in.
     config: {
       animations: false,
-      sidebar: { inspector: "off" },
       session: { imagePreview: false },
       ...server.config,
     },

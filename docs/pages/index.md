@@ -13,13 +13,13 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 > **Early alpha.** Mi is my daily driver and under active development — expect rough edges, breaking changes, and bugs along the way. If you run into something unexpected, please [open an issue](https://github.com/getmi-dev/mi/issues).
 
 <figure class="preset-shot">
-  <img src="assets/presets/opencode-working.svg" alt="Mi terminal session showing the one-line top session status bar with modified files and context meter above the transcript, edit diff, and left-bar prompt composer">
+  <img src="assets/presets/opencode-working.svg" alt="Mi terminal session showing the transcript, edit diff, left-bar prompt composer, and unified bottom status bar with workspace, modified files, and context meter">
 </figure>
 
 - **Every harness, one interface.** All [5 built-in harnesses](harnesses.md#supported-harnesses) (Claude Code, Codex, Antigravity, Copilot, OpenCode) and [custom ACP harnesses](harnesses.md#custom-acp-harnesses) appear in one model picker.
 - **No extra prompt.** Mi adds no system prompt or MCP server instructions. Optional built-in MCP tools let agents run [agents & subagents](agents.md) (including isolated [Git worktrees](git-worktrees.md)), switch harnesses, read transcripts, and run [`sudo`](permissions.md#sudo) — and can be disabled individually or entirely via [`builtinTools`](configuration.md#harnesses-modes-subagents). Custom tools are shared across harnesses via standard [MCP servers](mcp.md).
 - **Sessions belong to Mi.** One transcript per [session](sessions.md), uniform across harnesses, with enforced `plan` mode, file-restoring undo, forks, cross-harness handoff, and [isolated Git worktrees](git-worktrees.md).
-- **Built-in workspace tools.** Optional one-line [session status bar](interface.md) (`top`, `bottom`, or `off`) with clickable todos, modified files, and subagents, [inline edit diffs](diffs-media.md#inline-diffs), a [rich media viewer](diffs-media.md#rich-media-viewer) for images, and cross-harness [shared skills](cli.md#mi-skills) & [global instructions](cli.md#mi-instructions) sync.
+- **Built-in workspace tools.** Unified one-line [status bar](interface.md) (`bottom` by default, or `top`) with clickable workspace, todos, modified files, and subagents, [inline edit diffs](diffs-media.md#inline-diffs), a [rich media viewer](diffs-media.md#rich-media-viewer) for images, and cross-harness [shared skills](cli.md#mi-skills) & [global instructions](cli.md#mi-instructions) sync.
 - **One set of permission rules** and OS [sandbox settings](permissions.md#sandbox) for every harness, with a user deny floor and project overrides in JSON — see [Permissions](permissions.md).
 - **Your look.** Six built-in layout [presets](styling.md#presets), 24 built-in [themes](themes.md), and custom presets/themes in `style.toml`.
 

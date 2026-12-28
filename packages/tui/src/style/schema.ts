@@ -34,7 +34,6 @@ export const SCHEMA = {
   layout: {
     doc: "Interface layout and chrome",
     fields: {
-      sidebar: { kind: "enum", values: ["auto", "hide"], default: "auto", doc: "auto | hide (default session status bar visibility when sidebar.inspector is auto)" },
       surfaces: { kind: "enum", values: ["panel", "flat"], default: "panel", doc: "panel (raised prompt and tool surfaces) | flat (transparent terminal surfaces)" },
       prompt_footer: { kind: "enum", values: ["inside", "below", "hidden"], default: "inside", doc: "Where agent/model/mode metadata sits: inside | below | hidden" },
     },
@@ -188,7 +187,7 @@ const COMPACT: StylePatch = {
 export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
   opencode: {},
   claude: {
-    layout: { sidebar: "hide", surfaces: "flat", prompt_footer: "below" },
+    layout: { surfaces: "flat", prompt_footer: "below" },
     colors: { border_focused: "muted" },
     borders: { prompt: "rule", dialog: "rounded", tool: "none", toast: "rounded", user_message: "none", code: "none" },
     splash: { art: "compact", align: "left", tagline: "every harness · one interface" },
@@ -203,7 +202,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
     messages: { user_style: "background", tool_style: "bullet" },
   },
   codex: {
-    layout: { sidebar: "hide", surfaces: "panel", prompt_footer: "below" },
+    layout: { surfaces: "panel", prompt_footer: "below" },
     colors: { border_focused: "muted" },
     borders: { prompt: "single", dialog: "single", tool: "none", toast: "single", user_message: "none", code: "single" },
     splash: { art: "compact", align: "left", tagline: "every harness · one interface" },
@@ -217,7 +216,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
     messages: { user_style: "plain", tool_style: "bullet" },
   },
   pi: {
-    layout: { sidebar: "hide", surfaces: "flat", prompt_footer: "hidden" },
+    layout: { surfaces: "flat", prompt_footer: "hidden" },
     colors: { border_focused: "accent" },
     borders: { prompt: "rule", dialog: "single", tool: "none", toast: "single", user_message: "none", code: "none" },
     splash: { show: false },
@@ -227,7 +226,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
     messages: { user_style: "background", tool_style: "plain", assistant_label: "none", spacing: 0 },
   },
   gemini: {
-    layout: { sidebar: "hide", surfaces: "panel", prompt_footer: "below" },
+    layout: { surfaces: "panel", prompt_footer: "below" },
     colors: { border_focused: "accent", user_message: "accent" },
     borders: { prompt: "rounded", dialog: "rounded", tool: "rounded", toast: "rounded", user_message: "rounded", code: "rounded" },
     splash: { art: "text", text: "mi", colors: ["blue", "cyan", "magenta"], gradient: "horizontal", align: "left" },
@@ -236,7 +235,7 @@ export const PRESET_VALUES: Record<BuiltinPreset, StylePatch> = {
     messages: { user_style: "box", tool_style: "box" },
   },
   fx: {
-    layout: { sidebar: "hide", surfaces: "flat", prompt_footer: "hidden" },
+    layout: { surfaces: "flat", prompt_footer: "hidden" },
     borders: { prompt: "none", dialog: "single", tool: "none", toast: "none", user_message: "none", code: "none" },
     splash: { show: false },
     spacing: { density: "compact", transcript_padding: 1, prompt_padding: 0 },

@@ -60,7 +60,7 @@ test("shows what the workspace's limits leave and why a refused turn stopped", a
     height: 36,
     state: state.path,
     args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
@@ -205,7 +205,7 @@ test.each([true, false])("/usage shows the current harness's plan limits (report
     height: 36,
     state: state.path,
     args: { sessionID: session.id },
-    config: { animations: false, sidebar: { inspector: "off" } },
+    config: { animations: false },
     fetch: (url) => {
       if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })

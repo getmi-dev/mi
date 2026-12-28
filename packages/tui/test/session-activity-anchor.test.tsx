@@ -119,7 +119,7 @@ async function withSession(run: (setup: Setup) => Promise<void>, history = messa
       app: { name: "test", version: "test", channel: "test" },
       client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
       config: {
-        get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "low" } }),
+        get: async () => ({ animations: false, session: { verbosity: "low" } }),
         update: async () => ({}),
       },
       args: { sessionID: session.id },

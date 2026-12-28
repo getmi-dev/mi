@@ -31,7 +31,7 @@ export function detectMultiplexer(env: TerminalEnv = process.env): TerminalMulti
   return undefined
 }
 
-/** Returns true inside workspace-managed agent multiplexers where `sidebar.inspector === "auto"` hides Mi's status bar. */
+/** Returns true inside workspace-managed agent multiplexers (Herdr, Rex, cmux). */
 export function isAgentWorkspaceMultiplexer(env: TerminalEnv = process.env): boolean {
   const mux = detectMultiplexer(env)
   return mux === "herdr" || mux === "rex" || mux === "cmux"

@@ -16,7 +16,7 @@ const SHORTCUTS = [
   { id: "model.list", label: "Switch model" },
   { id: "mode.cycle", label: "Toggle build / plan mode" },
   { id: "effort.cycle", label: "Cycle reasoning effort" },
-  { id: "sidebar.toggle", label: "Toggle status bar" },
+  { id: "sidebar.toggle", label: "Move status bar (top/bottom)" },
   { id: "prompt.editor", label: "Edit prompt in $EDITOR" },
   { id: "prompt.queue", label: "Queue prompt while running" },
   { id: "session.interrupt", label: "Interrupt turn (press twice)" },

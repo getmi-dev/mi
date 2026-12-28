@@ -89,7 +89,6 @@ test.each(modes.map((mode, index) => ({ mode, width: index % 2 === 0 ? 100 : 48 
       config: {
         animations: false,
         session: { verbosity: "medium" },
-        sidebar: { inspector: "off" },
         keybinds: { "session.new": "ctrl+2" },
       },
       fetch: async (url) => {

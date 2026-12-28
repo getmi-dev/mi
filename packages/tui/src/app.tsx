@@ -628,7 +628,7 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       background: toRgb(theme.background.base),
     })
   })
-  const [statusBarOverride, setStatusBarOverride] = createSignal<boolean>()
+  const [statusBarOverride, setStatusBarOverride] = createSignal<"top" | "bottom">()
   createEffect(
     on(
       () => config.data.sidebar.inspector,
@@ -638,14 +638,9 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       { defer: true },
     ),
   )
-  const configuredPlacement = () => config.data.sidebar.placement
-  const effectivePlacement = () => {
-    const configured = configuredPlacement()
-    const override = statusBarOverride()
-    if (override === false) return "off" as const
-    if (override === true) return configured === "off" ? ("top" as const) : configured
-    if (config.data.sidebar.inspector === "auto" && style.style.layout.sidebar === "hide") return "off" as const
-    return configured
+  const statusBarEdge = (): "top" | "bottom" => statusBarOverride() ?? config.data.sidebar.placement
+  const toggleStatusBar = () => {
+    setStatusBarOverride(statusBarEdge() === "top" ? "bottom" : "top")
   }
   const copyOnSelectEnabled = () =>
     (config.data.terminal?.copy ?? (process.platform === "win32" ? "manual" : "select")) === "select"
@@ -676,17 +671,6 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   const terminalTitleEnabled = () => config.data.terminal?.title ?? true
   const pasteSummaryEnabled = () => config.data.prompt?.paste !== "full"
   const activeSessionID = () => (route.data.type === "session" ? route.data.sessionID : undefined)
-  const hasStatusBarContent = () => Boolean(activeSessionID())
-  const statusBarEdge = () => {
-    if (!hasStatusBarContent()) return undefined
-    const placement = effectivePlacement()
-    return placement === "top" || placement === "bottom" ? placement : undefined
-  }
-  const statusBarVisible = () => Boolean(statusBarEdge())
-  const toggleStatusBar = () => {
-    if (!hasStatusBarContent()) return
-    setStatusBarOverride(!statusBarVisible())
-  }
 
   createEffect(() => {
     renderer.useMouse = config.data.mouse
@@ -919,7 +903,7 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
       },
       {
         name: "sidebar.toggle",
-        title: statusBarVisible() ? "Hide session status bar" : "Show session status bar",
+        title: statusBarEdge() === "top" ? "Move status bar to bottom" : "Move status bar to top",
         category: "Session",
         run: () => {
           toggleStatusBar()
@@ -1542,8 +1526,8 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     >
       <box flexGrow={1} minHeight={0} flexDirection="column">
         <box flexGrow={1} minHeight={0} flexDirection="column">
-          <Show when={statusBarEdge() === "top" ? activeSessionID() : undefined}>
-            {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
+          <Show when={statusBarEdge() === "top"}>
+            <SessionStatusBar sessionID={activeSessionID()} width={dimensions().width} />
           </Show>
           <Switch>
             <Match when={route.data.type === "home"}>
@@ -1555,8 +1539,8 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
               </Show>
             </Match>
           </Switch>
-          <Show when={statusBarEdge() === "bottom" ? activeSessionID() : undefined}>
-            {(sessionID) => <SessionStatusBar sessionID={sessionID()} width={dimensions().width} />}
+          <Show when={statusBarEdge() === "bottom"}>
+            <SessionStatusBar sessionID={activeSessionID()} width={dimensions().width} />
           </Show>
         </box>
       </box>

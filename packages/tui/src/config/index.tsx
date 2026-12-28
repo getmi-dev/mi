@@ -8,7 +8,6 @@ import { safeWatch } from "../util/watch"
 import { existsSync, lstatSync, realpathSync } from "node:fs"
 import path from "path"
 import { TuiKeybind } from "./keybind"
-import { isAgentWorkspaceMultiplexer } from "../util/terminal-context"
 
 export interface Interface {
   readonly path?: string
@@ -16,10 +15,10 @@ export interface Interface {
   readonly update: (update: (draft: any) => void) => Promise<Info>
 }
 
-export type InspectorPlacement = "off" | "top" | "bottom"
-export type InspectorSetting = "auto" | InspectorPlacement
+export type InspectorPlacement = "top" | "bottom"
+export type InspectorSetting = InspectorPlacement
 
-export const InspectorSchema = Schema.Literals(["auto", "off", "top", "bottom"])
+export const InspectorSchema = Schema.Literals(["top", "bottom"])
 
 
 export const Info = Schema.Struct({
@@ -128,11 +127,10 @@ export const Info = Schema.Struct({
   sidebar: Schema.optional(
     Schema.Struct({
       inspector: Schema.optional(InspectorSchema).annotate({
-        description:
-          "Where to show the one-line session status bar (context, limits, todos, subagents, files): auto (top outside Herdr/Rex/cmux, off inside), off, top, or bottom",
+        description: "Where to place the one-line status bar: bottom (default) or top",
       }),
     }),
-  ).annotate({ description: "Session status bar settings" }),
+  ).annotate({ description: "Status bar settings" }),
   session: Schema.optional(
     Schema.Struct({
       scrollbar: Schema.optional(Schema.Boolean).annotate({ description: "Show the session transcript scrollbar" }),
@@ -291,23 +289,16 @@ export type Resolved = Omit<Info, "keybinds" | "leader" | "mouse" | "sidebar" | 
 }
 
 function normalizeInspector(value: unknown): InspectorSetting {
-  if (value === "show" || value === "left") return "top"
-  if (value === "right") return "bottom"
-  if (value === "hide") return "off"
-  if (value === "auto" || value === "off" || value === "top" || value === "bottom") {
-    return value
-  }
-  return "auto"
+  if (value === "top" || value === "left" || value === "show") return "top"
+  return "bottom"
 }
 
 export function resolve(
   input: Info,
   options: { terminalSuspend: boolean; environment?: Readonly<Record<string, string | undefined>> },
 ): Resolved {
-  const environment = options.environment ?? process.env
-  const inWorkspaceMux = isAgentWorkspaceMultiplexer(environment)
   const inspector = normalizeInspector(input.sidebar?.inspector)
-  const placement: InspectorPlacement = inspector === "auto" ? (inWorkspaceMux ? "off" : "top") : inspector
+  const placement: InspectorPlacement = inspector
   const keybinds: TuiKeybind.KeybindOverrides = { ...input.keybinds }
   if (!options.terminalSuspend) {
     keybinds["terminal.suspend"] = "none"
@@ -328,9 +319,8 @@ export function resolve(
     mouse: input.mouse ?? true,
     sidebar: {
       inspector,
-      // Auto-hide the session status bar inside workspace-managed agent multiplexers (Herdr, Rex, cmux).
       placement,
-      inspectorEnabled: placement !== "off",
+      inspectorEnabled: true,
     },
     session: {
       ...input.session,
