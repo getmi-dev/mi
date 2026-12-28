@@ -1,5 +1,6 @@
 import type { SessionMessageInfo } from "../../client"
 import type { LineInfo, TextChunk } from "@opentui/core"
+import stripAnsi from "strip-ansi"
 import { stringWidth } from "../../util/string-width"
 import { resolvePart, type SessionRow } from "./rows"
 
@@ -9,14 +10,21 @@ export type FindMatch = { messageID: string; partID: string; occurrence: number 
 export type FindRange = { start: number; end: number }
 
 /**
- * Searchable text in transcript order: prompts, assistant text and compaction summaries, not reasoning or tool
- * output.
+ * Searchable text in transcript order: prompts, inline `!` shell commands and output, assistant text and compaction
+ * summaries, not reasoning or harness tool output.
  */
 export function findParts(rows: readonly SessionRow[], message: (messageID: string) => SessionMessageInfo | undefined) {
   return rows.flatMap((row): FindPart[] => {
     if (row.type === "message") {
       const item = message(row.messageID)
       if (item?.type === "user") return item.text ? [{ messageID: item.id, partID: "message", text: item.text }] : []
+      if (item?.type === "shell") {
+        const parts: FindPart[] = []
+        if (item.command) parts.push({ messageID: item.id, partID: "shell:command", text: `$ ${item.command}` })
+        const output = stripAnsi(item.output?.output?.trim() ?? "")
+        if (output) parts.push({ messageID: item.id, partID: "shell:output", text: output })
+        return parts
+      }
       if (item?.type !== "compaction") return []
       // CompactionMessage renders the trimmed summary, or the error of a compaction that failed but was not cancelled.
       const text = (

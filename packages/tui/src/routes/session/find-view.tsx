@@ -319,7 +319,12 @@ const textRow = (node: TextBufferRenderable, offset: number) => () =>
   node.isDestroyed ? undefined : node.y + offsetRow(node.lineInfo, node.plainText, offset)
 
 /** Plain transcript text with its Find matches painted. */
-export function FindText(props: { part: FindPart; fg: TextRenderable["fg"] }) {
+export function FindText(props: {
+  part: FindPart
+  fg: TextRenderable["fg"]
+  wrapMode?: TextRenderable["wrapMode"]
+  maxHeight?: number
+}) {
   const ctx = use()
   const theme = useTheme()
   let node: TextRenderable | undefined
@@ -360,7 +365,7 @@ export function FindText(props: { part: FindPart; fg: TextRenderable["fg"] }) {
   })
 
   return (
-    <text ref={node} fg={props.fg}>
+    <text ref={node} fg={props.fg} wrapMode={props.wrapMode} maxHeight={props.maxHeight}>
       <For each={pieces()}>
         {(piece) => (
           <Show when={piece.href} fallback={<span style={found(piece.occurrence)}>{piece.text}</span>}>

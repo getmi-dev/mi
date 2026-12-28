@@ -996,12 +996,14 @@ export function Session(props: {
   // The prompt refocuses itself once it is visible again.
   const closeFind = () => {
     findSeek = undefined
+    clearMessageNavigation()
     batch(() => {
       setFindOpen(false)
       setFindQuery("")
       setFindSelected(undefined)
       setFindShown(reconcile({}))
     })
+    if (scroll && !scroll.isDestroyed) updateAwayFromBottom()
   }
   // Find lives in the prompt's place, so a permission, form or composer that replaces the prompt closes it.
   createEffect(
@@ -2460,6 +2462,7 @@ function ShellMessage(props: { message: Extract<SessionMessageInfo, { type: "she
 
   return (
     <ShellDisplay
+      messageID={props.message.id}
       shellID={props.message.shellID}
       command={props.message.command}
       status={props.message.status === "running" ? "running" : "completed"}
@@ -3087,6 +3090,7 @@ function stoppedShell(part: SessionMessageAssistantTool, metadata: Record<string
 
 function ShellDisplay(props: {
   part?: SessionMessageAssistantTool
+  messageID?: string
   shellID?: string
   command?: string
   workdir?: string
@@ -3221,13 +3225,27 @@ function ShellDisplay(props: {
           <Show
             when={isRunning()}
             fallback={
-              <text
-                fg={theme.text.base}
-                wrapMode={expanded() ? "word" : "char"}
-                maxHeight={expanded() ? undefined : 2}
+              <Show
+                when={props.messageID}
+                fallback={
+                  <text
+                    fg={theme.text.base}
+                    wrapMode={expanded() ? "word" : "char"}
+                    maxHeight={expanded() ? undefined : 2}
+                  >
+                    {limitedInput()}
+                  </text>
+                }
               >
-                {limitedInput()}
-              </text>
+                {(id) => (
+                  <FindText
+                    part={{ messageID: id(), partID: "shell:command", text: limitedInput() }}
+                    fg={theme.text.base}
+                    wrapMode={expanded() ? "word" : "char"}
+                    maxHeight={expanded() ? undefined : 2}
+                  />
+                )}
+              </Show>
             }
           >
             <box flexDirection="row" gap={1}>
@@ -3244,7 +3262,14 @@ function ShellDisplay(props: {
             </box>
           </Show>
           <Show when={limitedOutput()}>
-            <text fg={theme.text.muted}>{limitedOutput()}</text>
+            <Show when={props.messageID} fallback={<text fg={theme.text.muted}>{limitedOutput()}</text>}>
+              {(id) => (
+                <FindText
+                  part={{ messageID: id(), partID: "shell:output", text: limitedOutput() }}
+                  fg={theme.text.muted}
+                />
+              )}
+            </Show>
           </Show>
         </Show>
         <Show when={props.background}>
