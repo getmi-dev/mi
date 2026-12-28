@@ -46,6 +46,7 @@ import {
   resolveBuildId,
   resolveDirectory,
   resolveEffectiveMode,
+  resolveFallbackHostCommand,
   resolveHostCommand,
   rotateLog,
   sweepStaleReloadFiles,
@@ -446,6 +447,8 @@ interface WindowSocketState {
 export interface UiDaemonOptions {
   readonly socketPath?: string
   readonly idleMs?: number
+  /** Override runtime identity for binary-mismatch detection (tests); built binaries use `process.execPath`. */
+  readonly runtimePath?: string
 }
 
 export async function runUiDaemon(options?: UiDaemonOptions) {
@@ -460,8 +463,9 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
   }
 
   const isBuilt = import.meta.url.includes("/$bunfs/") || import.meta.url.includes("/~BUN/")
-  const runtimePath = process.execPath
-  const selfRuntimeStat = isBuilt ? runtimeStatId(runtimePath) : undefined
+  const runtimePath = options?.runtimePath ?? process.execPath
+  const checkBinaryMismatch = isBuilt || Boolean(options?.runtimePath)
+  const selfRuntimeStat = checkBinaryMismatch ? runtimeStatId(runtimePath) : undefined
   const home = process.env.MI_HOME
   if (home) process.env.MI_HOME = path.resolve(home)
   const dirs = miDirs()
@@ -520,8 +524,21 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
   const windows = new Map<number, AttachedWindow>()
   let nextWindowId = 1
   let stopping = false
+  let ownsSocket = false
+  let draining = false
+  let launcherPath: string | undefined
   let idleSince = Date.now()
   let server: ReturnType<typeof Bun.listen<WindowSocketState>> | undefined
+
+  const unlinkSocketFiles = () => {
+    if (!ownsSocket) return
+    ownsSocket = false
+    rmSync(socketPath, { force: true })
+    try {
+      const current = JSON.parse(readFileSync(runtimeFile, "utf8")) as UiRuntime
+      if (current.pid === process.pid) rmSync(runtimeFile, { force: true })
+    } catch {}
+  }
 
   const stop = (why: string) => {
     if (stopping) return
@@ -530,11 +547,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
     try {
       server?.stop(true)
     } catch {}
-    rmSync(socketPath, { force: true })
-    try {
-      const current = JSON.parse(readFileSync(runtimeFile, "utf8")) as UiRuntime
-      if (current.pid === process.pid) rmSync(runtimeFile, { force: true })
-    } catch {}
+    unlinkSocketFiles()
     sharedClientCache.dispose()
     mux?.close()
     process.exit(0)
@@ -556,6 +569,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
     if (!win.started) {
       windows.delete(win.id)
       idleSince = Date.now()
+      if (draining && windows.size === 0) setTimeout(() => stop("all windows closed after upgrade"), 25)
     }
   }
 
@@ -570,7 +584,13 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
     // Extract embedded syntax grammars once for the entire daemon instead of per window.
     await ensureEmbeddedGrammars(isBuilt, dirs.cache, log)
 
-    sharedHost = new HostClient({ dirs, build, command: hostCommand, log })
+    sharedHost = new HostClient({
+      dirs,
+      build,
+      command: hostCommand,
+      fallbackCommand: () => resolveFallbackHostCommand(isBuilt, runtimePath, launcherPath),
+      log,
+    })
     mux = new SharedHostMultiplexer(sharedHost)
     void sharedHost.connect().catch((error: unknown) => log("host connect failed", { error: errorDetail(error) }))
 
@@ -587,15 +607,26 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
           return
         }
         const binaryMismatch =
-          isBuilt &&
+          checkBinaryMismatch &&
           ((hello.runtimePath && hello.runtimePath !== runtimePath) ||
             (hello.runtimeStat && selfRuntimeStat && hello.runtimeStat !== selfRuntimeStat))
         if (binaryMismatch) {
-          const empty = windows.size <= 1
-          win.writer.enqueue(encodeJsonFrame(FRAME_FALLBACK, { reason: "build-mismatch", respawn: empty }))
+          if (!draining) {
+            draining = true
+            log("ui daemon stepping aside: upgraded binary connected")
+            if (ownsSocket) {
+              try {
+                server?.stop(false)
+              } catch {}
+              unlinkSocketFiles()
+            }
+          }
+          win.writer.enqueue(encodeJsonFrame(FRAME_FALLBACK, { reason: "build-mismatch", respawn: true }))
           win.writer.end()
-          if (empty) setTimeout(() => stop("upgraded binary connected"), 25)
           return
+        }
+        if (hello.selfPath && hello.selfPath !== runtimePath) {
+          launcherPath = hello.selfPath
         }
 
         let parsed: ReturnType<typeof parseCliArgs>
@@ -785,6 +816,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
       } finally {
         windows.delete(win.id)
         idleSince = Date.now()
+        if (draining && windows.size === 0) setTimeout(() => stop("all windows closed after upgrade"), 25)
       }
     }
 
@@ -906,6 +938,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
           },
         },
       })
+      ownsSocket = true
     } finally {
       process.umask(prevUmask)
     }
@@ -926,6 +959,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
   const idleLimit = options?.idleMs ?? IDLE_MS
   setInterval(() => {
     if (windows.size > 0) idleSince = Date.now()
+    else if (draining) stop("all windows closed after upgrade")
     else if (Date.now() - idleSince > idleLimit) stop("no window is connected")
   }, POLL_MS)
 

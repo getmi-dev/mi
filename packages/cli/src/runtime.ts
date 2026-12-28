@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
@@ -189,6 +189,29 @@ export function resolveHostCommand(
   hostEntry = path.join(import.meta.dir, "../../core/src/host.ts"),
 ): { command: string; args: string[] } {
   return isBuilt ? { command: runtimeBinary, args: ["host"] } : { command: process.execPath, args: [hostEntry] }
+}
+
+/**
+ * Resolves a stable `mi` launcher fallback (`selfPath` or `PATH`) when a built daemon's versioned
+ * `mi-runtime` binary has been removed on disk by an in-place upgrade (e.g. `brew upgrade mi`).
+ */
+export function resolveFallbackHostCommand(
+  isBuilt: boolean,
+  runtimeBinary: string,
+  launcherPath?: string,
+  which: (cmd: string) => string | null = (cmd) => Bun.which(cmd),
+): { command: string; args: string[] } | undefined {
+  if (!isBuilt) return undefined
+  for (const raw of [launcherPath, "mi"]) {
+    if (!raw) continue
+    const candidate = raw.includes("/") || raw.includes(path.sep) ? path.resolve(raw) : which(raw)
+    if (!candidate || candidate === runtimeBinary) continue
+    try {
+      accessSync(candidate, constants.X_OK)
+      return { command: candidate, args: ["host"] }
+    } catch {}
+  }
+  return undefined
 }
 
 /** Validates any explicit CLI/env permission mode override (`--mode` > `MI_MODE`). */

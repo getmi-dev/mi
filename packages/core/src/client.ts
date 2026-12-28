@@ -1,20 +1,28 @@
 // A Mi window's connection to the host: attaches to the running one, or launches it detached. Reconnects (and
 // relaunches) when the connection drops, so a host that crashed comes back on the next request.
 import { spawn } from "node:child_process"
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { accessSync, closeSync, constants, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import type { Dirs } from "./dirs"
-import { PROTOCOL, readRuntime, type HostRuntime, type Reply } from "./protocol"
+import { PROTOCOL, readRuntime, shouldRetireHost, type HostRuntime, type Reply } from "./protocol"
 import type { HostEvent } from "./core"
 import type { Method, Params, Result } from "./methods"
 
+export interface HostCommand {
+  readonly command: string
+  readonly args: ReadonlyArray<string>
+  readonly env?: Record<string, string>
+}
+
 export interface HostClientOptions {
   readonly dirs: Dirs
-  /** This Mi's build: a host of another build is replaced once it is idle. */
+  /** This Mi's build: a host of an older build is replaced once it is idle. */
   readonly build: string
   /** How to start the host: `mi host`, or bun with host.ts from the repository. */
-  readonly command: { readonly command: string; readonly args: ReadonlyArray<string>; readonly env?: Record<string, string> }
+  readonly command: HostCommand
+  /** Fallback command when `command` is missing on disk (e.g. Homebrew deleted an old Cellar version). */
+  readonly fallbackCommand?: () => HostCommand | undefined
   /** Backoff delays (ms) between automatic reconnect retries after a dropped host socket. */
   readonly reconnectDelaysMs?: ReadonlyArray<number>
   readonly log?: (message: string, extra?: unknown) => void
@@ -110,22 +118,33 @@ export class HostClient {
       // No host, or one that doesn't answer (its pid may belong to another process now): launch ours.
       mkdirSync(this.options.dirs.data, { recursive: true })
       const unlock = lock(path.join(this.options.dirs.data, "host.launching"))
-      if (unlock)
+      if (unlock) {
+        let launched = false
         try {
           if (readRuntime(this.options.dirs.data)?.pid === runtime?.pid) rmSync(path.join(this.options.dirs.data, "host.json"), { force: true })
-          await this.launch(deadline)
+          launched = await this.launch(deadline)
         } finally {
           unlock()
         }
+        // Attach right away once the new host writes host.json, avoiding a window where it sits idle with 0 clients.
+        if (launched) continue
+      }
       if (Date.now() > deadline) throw new Error(`Mi's host did not start. See ${path.join(this.options.dirs.state, "host.log")}`)
       await sleep(150)
     }
   }
 
-  /** A host of another build is asked to stop when idle; returns whether to look for a new one. */
+  /** A host of an older build is asked to stop when idle; returns whether to look for a new one. */
   private async replaceStale(runtime: HostRuntime, socket: WebSocket) {
     if (runtime.build === this.options.build && runtime.protocol === PROTOCOL) return false
-    const reply = await this.request<{ stopping: boolean }>(socket, "host.retire").catch(() => ({ stopping: false }))
+    if (!shouldRetireHost(runtime.build, this.options.build, runtime.protocol, PROTOCOL) || !this.resolveLaunchCommand()) {
+      this.options.log?.("using a host of another build", { host: runtime.build, mi: this.options.build })
+      return false
+    }
+    const reply = await this.request<{ stopping: boolean }>(socket, "host.retire", {
+      build: this.options.build,
+      protocol: PROTOCOL,
+    }).catch(() => ({ stopping: false }))
     if (!reply.stopping) {
       this.options.log?.("using a host of another build while it serves other windows or runs sessions", { host: runtime.build, mi: this.options.build })
       return false
@@ -137,11 +156,11 @@ export class HostClient {
   }
 
   /** One request on a socket that isn't the client's yet. */
-  private request<T>(socket: WebSocket, method: string): Promise<T> {
+  private request<T>(socket: WebSocket, method: string, params: unknown = {}): Promise<T> {
     const id = ++this.sequence
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, socket })
-      socket.send(JSON.stringify({ id, method, params: {} }))
+      socket.send(JSON.stringify({ id, method, params }))
     })
   }
 
@@ -208,8 +227,28 @@ export class HostClient {
     else pending.resolve(message.result)
   }
 
-  private async launch(deadline: number) {
-    const { dirs, command } = this.options
+  private resolveLaunchCommand(): { readonly command: HostCommand; readonly isFallback: boolean } | undefined {
+    if (isExecutableCommand(this.options.command.command)) return { command: this.options.command, isFallback: false }
+    const fallback = this.options.fallbackCommand?.()
+    if (fallback && isExecutableCommand(fallback.command)) return { command: fallback, isFallback: true }
+    return undefined
+  }
+
+  private async launch(deadline: number): Promise<boolean> {
+    const { dirs } = this.options
+    const selected = this.resolveLaunchCommand()
+    if (!selected) {
+      throw new Error(`Mi's host binary is no longer available (${this.options.command.command}). Restart Mi or run /reload.`)
+    }
+    if (selected.isFallback) {
+      this.options.log?.("host binary missing; launching fallback host command", {
+        missing: this.options.command.command,
+        fallback: selected.command.command,
+      })
+    }
+    const env: NodeJS.ProcessEnv = { ...process.env, ...selected.command.env }
+    if (selected.isFallback) delete env.MI_BUILD
+    else env.MI_BUILD = this.options.build
     mkdirSync(dirs.data, { recursive: true })
     mkdirSync(dirs.state, { recursive: true })
     const logFd = openSync(path.join(dirs.state, "host.log"), "a")
@@ -217,24 +256,39 @@ export class HostClient {
     try {
       // Detached: its own session, so closing this terminal doesn't stop it.
       // Start in the home directory so the shared host never pins an arbitrary project directory.
-      child = spawn(command.command, [...command.args], {
+      child = spawn(selected.command.command, [...selected.command.args], {
         cwd: os.homedir(),
         detached: true,
         stdio: ["ignore", logFd, logFd],
-        env: { ...process.env, ...command.env, MI_BUILD: this.options.build },
+        env,
       })
     } finally {
       closeSync(logFd)
     }
     child.unref()
+    let spawnError: Error | undefined
     let exited: number | null | undefined
+    child.once("error", (error) => (spawnError = error))
     child.once("exit", (code) => (exited = code))
     while (Date.now() < deadline) {
+      if (spawnError) throw new Error(`Failed to start Mi's host (${selected.command.command}): ${spawnError.message}`)
       const runtime = readRuntime(dirs.data)
-      if (runtime?.pid === child.pid) return
+      if (runtime?.pid === child.pid) return true
       if (exited !== undefined) throw new Error(`Mi's host exited during startup (code ${exited}). See ${path.join(dirs.state, "host.log")}`)
       await sleep(50)
     }
+    return false
+  }
+}
+
+function isExecutableCommand(command: string): boolean {
+  if (!command) return false
+  if (!command.includes("/")) return Boolean(Bun.which(command))
+  try {
+    accessSync(command, constants.X_OK)
+    return true
+  } catch {
+    return false
   }
 }
 

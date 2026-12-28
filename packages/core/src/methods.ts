@@ -1,13 +1,15 @@
 // What a Mi window can ask the host: every method takes one JSON object and answers JSON.
 import type { Core, CreateInput } from "./core"
 import type { Mode } from "./permissions"
+import { PROTOCOL, shouldRetireHost } from "./protocol"
 import type { PromptInput } from "./session"
 
 export const methods = (core: Core, host: { stop(why: string): void; pid: number; build: string; clients(): number }) => ({
   "host.info": () => ({ pid: host.pid, build: host.build, working: core.working }),
-  /** Stops the host for a Mi of another build, when that Mi is its only window and no session is running. */
-  "host.retire": () => {
+  /** Stops the host for a Mi of a newer build, when that Mi is its only window and no session is running. */
+  "host.retire": (input?: { build?: string; protocol?: number }) => {
     if (core.working || host.clients() > 1) return { stopping: false }
+    if (!shouldRetireHost(host.build, input?.build, PROTOCOL, input?.protocol)) return { stopping: false }
     setTimeout(() => host.stop("retired by a Mi of another build"), 10)
     return { stopping: true }
   },

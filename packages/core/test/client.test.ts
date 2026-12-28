@@ -6,6 +6,7 @@ import path from "node:path"
 import { HostClient } from "../src/client"
 import type { Dirs } from "../src/dirs"
 import { readRuntime, teardownHost } from "../src/host"
+import { PROTOCOL, shouldRetireHost } from "../src/protocol"
 import { Store } from "../src/store"
 import { isolatedSubprocessEnv, waitUntil } from "./fixture"
 
@@ -25,17 +26,13 @@ function setup() {
   const root = mkdtempSync(path.join(os.tmpdir(), "mi-client-"))
   roots.push(root)
   const dirs: Dirs = { data: path.join(root, "data"), config: path.join(root, "config"), state: path.join(root, "state"), cache: path.join(root, "cache") }
-  const client = () => {
-    const created = new HostClient({
-      dirs,
-      build: "test",
-      // MI_HOME keeps the host's own directories in the test's root.
-      command: { command: process.execPath, args: [path.join(import.meta.dir, "../src/host.ts")], env: isolatedSubprocessEnv(root) },
-    })
+  const hostCmd = { command: process.execPath, args: [path.join(import.meta.dir, "../src/host.ts")], env: isolatedSubprocessEnv(root) }
+  const client = (overrides: Partial<ConstructorParameters<typeof HostClient>[0]> = {}) => {
+    const created = new HostClient({ dirs, build: "test", command: hostCmd, ...overrides })
     clients.push(created)
     return created
   }
-  return { dirs, client }
+  return { root, dirs, client }
 }
 
 test("the first window launches the host and the next one shares it", async () => {
@@ -244,3 +241,94 @@ test("consecutive /restart cycles transition cleanly without SQLITE_BUSY", async
   expect(third.pid).not.toBe(second.pid)
   expect(third.pid).not.toBe(first.pid)
 }, 30_000)
+
+test("shouldRetireHost allows upgrades and rejects downgrades or unversioned callers", () => {
+  expect([
+    shouldRetireHost("0.2.0", "0.2.1", PROTOCOL, PROTOCOL),
+    shouldRetireHost("0.2.1", "0.2.0", PROTOCOL, PROTOCOL),
+    shouldRetireHost("0.2.1", "0.2.1", PROTOCOL, PROTOCOL),
+    shouldRetireHost("0.2.1-beta.1", "0.2.1", PROTOCOL, PROTOCOL),
+    shouldRetireHost("0.2.1", "0.2.1-beta.1", PROTOCOL, PROTOCOL),
+    shouldRetireHost("0.2.2", undefined, PROTOCOL),
+    shouldRetireHost("dev-100", "dev-200", PROTOCOL, PROTOCOL),
+    shouldRetireHost("dev-200", "dev-100", PROTOCOL, PROTOCOL),
+    shouldRetireHost("0.2.1", "dev-100", PROTOCOL, PROTOCOL),
+    shouldRetireHost("dev-100", "0.2.1", PROTOCOL, PROTOCOL),
+    shouldRetireHost("0.2.0", "0.2.0", 1, 2),
+    shouldRetireHost("0.2.0", "0.3.0", 2, 1),
+  ]).toEqual([true, false, false, true, false, false, true, false, true, false, true, false])
+})
+
+test("an older client (even with a deleted binary) does not retire a newer host", async () => {
+  const { root, client } = setup()
+  const newer = client({ build: "0.2.1" })
+  const started = await newer.call("host.info")
+  newer.close()
+  await Bun.sleep(50)
+
+  const stale = client({
+    build: "0.2.0",
+    command: { command: path.join(root, "deleted-0.2.0/mi-runtime"), args: ["host"] },
+  })
+  expect(await stale.call("host.info")).toEqual({ pid: started.pid, build: "0.2.1", working: false })
+}, 30_000)
+
+test("a newer host rejects unversioned legacy host.retire requests", async () => {
+  const { dirs, client } = setup()
+  const newer = client({ build: "0.2.2" })
+  const started = await newer.call("host.info")
+  newer.close()
+  await Bun.sleep(50)
+
+  const runtime = readRuntime(dirs.data)!
+  const reply = await new Promise<{ result?: { stopping: boolean } }>((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${runtime.port}/?token=${runtime.token}`)
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: "host.retire", params: {} }))
+    ws.onmessage = (event) => {
+      ws.close()
+      resolve(JSON.parse(String(event.data)))
+    }
+    ws.onerror = () => reject(new Error("ws error"))
+  })
+  expect(reply.result).toEqual({ stopping: false })
+  expect(readRuntime(dirs.data)?.pid).toBe(started.pid)
+}, 30_000)
+
+test("a newer client retires an idle older host and starts its own build", async () => {
+  const { client } = setup()
+  const older = client({ build: "0.2.0" })
+  const first = await older.call("host.info")
+  older.close()
+  await Bun.sleep(50)
+
+  const second = await client({ build: "0.2.1" }).call("host.info")
+  expect({ replaced: second.pid !== first.pid, build: second.build }).toEqual({ replaced: true, build: "0.2.1" })
+}, 30_000)
+
+test("HostClient launches fallbackCommand without stale MI_BUILD when primary binary is missing", async () => {
+  const { root, client } = setup()
+  const hostEntry = path.join(import.meta.dir, "../src/host.ts")
+  const fallbackScript = `
+    const { runHost } = await import(${JSON.stringify(hostEntry)});
+    await runHost({ build: process.env.MI_BUILD ?? "0.2.1" });
+  `
+  const stale = client({
+    build: "0.2.0",
+    command: { command: path.join(root, "Cellar/mi/0.2.0/libexec/mi-runtime"), args: ["host"] },
+    fallbackCommand: () => ({
+      command: process.execPath,
+      args: ["-e", fallbackScript],
+      env: isolatedSubprocessEnv(root),
+    }),
+  })
+  expect((await stale.call("host.info")).build).toBe("0.2.1")
+}, 30_000)
+
+test("HostClient fails fast with an actionable error when host binary is missing and no fallback exists", async () => {
+  const { root, client } = setup()
+  const stale = client({
+    build: "0.2.0",
+    command: { command: path.join(root, "Cellar/mi/0.2.0/libexec/mi-runtime"), args: ["host"] },
+  })
+  await expect(stale.call("host.info")).rejects.toThrow("Mi's host binary is no longer available")
+}, 10_000)

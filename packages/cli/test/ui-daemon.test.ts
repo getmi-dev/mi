@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createConnection } from "node:net"
 import os from "node:os"
 import path from "node:path"
 import type { HostEvent } from "@mi-code/core"
+import { readRuntime } from "@mi-code/core/host"
+import { isolatedSubprocessEnv, waitUntil } from "../../core/test/fixture"
 import {
   SharedHostMultiplexer,
   acquireStartupLock,
   ensureSocketDir,
   refreshDisplayEnv,
   uiLockFile,
+  uiRuntimeFile,
   type SharedHostBackend,
 } from "../src/ui-daemon"
 import {
@@ -17,6 +21,7 @@ import {
   encodeJsonFrame,
   FRAME_DATA,
   FRAME_EXEC,
+  FRAME_FALLBACK,
   FRAME_HELLO,
   FRAME_RESUME,
   FRAME_SUSPEND,
@@ -26,12 +31,21 @@ import {
   resolveUiSocketPath,
   runtimeStatId,
   type ExecPayload,
+  type FallbackPayload,
   type HelloPayload,
 } from "../src/ui-protocol"
 
 const temps: string[] = []
 afterEach(() => {
-  for (const dir of temps.splice(0)) rmSync(dir, { recursive: true, force: true })
+  for (const dir of temps.splice(0)) {
+    const runtime = readRuntime(path.join(dir, "data"))
+    if (runtime) {
+      try {
+        process.kill(runtime.pid, "SIGTERM")
+      } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 function tempDir(prefix = "mi-ui-daemon-test-") {
@@ -423,4 +437,89 @@ describe("SharedHostMultiplexer", () => {
 
     mux.close()
   })
+})
+
+describe("ui-daemon upgrade handoff", () => {
+  test("steps aside from ui.sock on binary mismatch while existing windows stay open, then exits without removing the replacement socket", async () => {
+    const dir = tempDir("mi-ui-drain-")
+    const sockPath = path.join(dir, "ui.sock")
+    const runtimeFile = uiRuntimeFile(path.join(dir, "data"))
+    const daemonModule = path.join(import.meta.dir, "../src/ui-daemon.ts")
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        `import { runUiDaemon } from ${JSON.stringify(daemonModule)}; await runUiDaemon({ socketPath: ${JSON.stringify(sockPath)}, runtimePath: "/fake/0.2.0/mi-runtime", idleMs: 60000 });`,
+      ],
+      { env: isolatedSubprocessEnv(dir), stdout: "ignore", stderr: "pipe" },
+    )
+    let replacement: ReturnType<typeof Bun.listen> | undefined
+
+    try {
+      await waitUntil(() => existsSync(sockPath) && existsSync(runtimeFile), { timeoutMs: 10_000 })
+
+      // Window 1 stays connected to the 0.2.0 daemon (before handshake timeout) so windows.size > 1.
+      const w1 = createConnection({ path: sockPath })
+      await new Promise<void>((resolve, reject) => {
+        w1.once("connect", () => resolve())
+        w1.once("error", reject)
+      })
+
+      // Window 2 connects with a newer runtimePath, triggering drain + step-aside.
+      const w2 = createConnection({ path: sockPath })
+      await new Promise<void>((resolve, reject) => {
+        w2.once("connect", () => resolve())
+        w2.once("error", reject)
+      })
+      const decoder = new FrameDecoder()
+      const fallback = await new Promise<FallbackPayload>((resolve, reject) => {
+        w2.on("data", (chunk) => {
+          const bytes = typeof chunk === "string" ? Buffer.from(chunk) : new Uint8Array(chunk)
+          for (const frame of decoder.push(bytes)) {
+            if (frame.type === FRAME_FALLBACK) {
+              resolve(JSON.parse(Buffer.from(frame.payload).toString("utf8")) as FallbackPayload)
+            }
+          }
+        })
+        w2.once("error", reject)
+        w2.write(
+          encodeJsonFrame(FRAME_HELLO, {
+            protocol: UI_PROTOCOL,
+            runtimePath: "/fake/0.2.1/mi-runtime",
+            cwd: dir,
+            argv: ["mi"],
+            env: {},
+            cols: 80,
+            rows: 24,
+          } satisfies HelloPayload),
+        )
+      })
+      w2.destroy()
+
+      // Old daemon must ask the upgraded client to respawn and immediately release ui.sock / ui.json.
+      expect(fallback).toEqual({ reason: "build-mismatch", respawn: true })
+      await waitUntil(() => !existsSync(sockPath) && !existsSync(runtimeFile), { timeoutMs: 3_000 })
+
+      // A replacement 0.2.1 daemon binds ui.sock while window 1 is still alive on the old daemon.
+      replacement = Bun.listen({
+        unix: sockPath,
+        socket: { data() {} },
+      })
+      writeFileSync(runtimeFile, JSON.stringify({ protocol: UI_PROTOCOL, build: "0.2.1", pid: process.pid, socket: sockPath, runtimePath: "/fake/0.2.1/mi-runtime" }))
+
+      // Closing the last old window lets the drained daemon exit cleanly without unlinking the new socket.
+      w1.destroy()
+      const exitCode = await proc.exited
+      expect({ exitCode, replacementSocketKept: existsSync(sockPath), replacementRuntimeKept: existsSync(runtimeFile) }).toEqual({
+        exitCode: 0,
+        replacementSocketKept: true,
+        replacementRuntimeKept: true,
+      })
+    } finally {
+      replacement?.stop(true)
+      try {
+        proc.kill("SIGKILL")
+      } catch {}
+    }
+  }, 20_000)
 })
