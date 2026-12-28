@@ -8,7 +8,6 @@ import { useInteractivity } from "../context/interactivity"
 import { Keymap } from "../context/keymap"
 import { useLocal } from "../context/local"
 import { useLocation } from "../context/location"
-import { useTuiApp } from "../context/runtime"
 import { useTheme } from "../context/theme"
 import { useStyle } from "../style/context"
 import { useDialog } from "../ui/dialog"
@@ -122,7 +121,6 @@ export function useHorizontalSessionStatus(
   const shortcuts = Keymap.useShortcuts()
   const dialog = useDialog()
   const style = useStyle().style
-  const app = useTuiApp()
   const diffs = useSessionDiffSummary(client.api, data, sessionID)
 
   const segments = createMemo<StatusSegment[]>(() => {
@@ -255,11 +253,6 @@ export function useHorizontalSessionStatus(
     // 8. Shortcut hints (mode toggle when no session metrics yet, plus command palette)
     if (includeHints && showHints) {
       result.push(...buildPromptHintSegments(shortcuts, local.agent.current()?.id, !hasSessionMetrics))
-    }
-
-    // 9. App version on the Home screen when wide enough
-    if (!id && app.version && maxWidth() >= 64) {
-      result.push({ id: "version", text: app.version, width: stringWidth(app.version), color: "muted" })
     }
 
     return result

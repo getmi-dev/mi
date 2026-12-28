@@ -9,6 +9,7 @@ import { useData } from "../context/data"
 import { Keymap } from "../context/keymap"
 import { useLocation } from "../context/location"
 import { FormPrompt } from "./session/form"
+import { useTuiApp } from "../context/runtime"
 import { useTerminalDimensions } from "@opentui/solid"
 import { useStyle } from "../style/context"
 import { useTheme } from "../context/theme"
@@ -24,6 +25,7 @@ export function Home() {
   const data = useData()
   const location = useLocation()
   const dimensions = useTerminalDimensions()
+  const app = useTuiApp()
   // Mi: the wordmark, tagline and placeholder come from style.toml.
   const style = useStyle().style
   const theme = useTheme()
@@ -131,6 +133,20 @@ export function Home() {
           <box flexGrow={1} minHeight={0} />
         </Show>
       </box>
+      <Show when={dimensions().height >= 14 && dimensions().width >= 64 && app.version}>
+        <box
+          width="100%"
+          paddingTop={dimensions().height < 16 ? 0 : 1}
+          paddingBottom={dimensions().height < 16 ? 0 : 1}
+          paddingLeft={2}
+          paddingRight={2}
+          flexDirection="row"
+          justifyContent="flex-end"
+          flexShrink={0}
+        >
+          <text fg={theme.text.muted}>{app.version}</text>
+        </box>
+      </Show>
       <Show when={forms()[0]?.id} keyed>
         {(_) => {
           const form = forms()[0]

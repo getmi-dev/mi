@@ -278,7 +278,7 @@ test("clicking todos, modified files, and subagents in the status bar opens thei
   await app.waitForFrame((value) => (value.split("\n")[0] ?? "").includes("18.4K 9%"))
 })
 
-test("unified status bar shows mode/command hints and version on Home at the bottom by default", async () => {
+test("Home shows mode/command hints under the prompt and the app version in the bottom-right footer", async () => {
   await using state = await tmpdir()
   const location = { directory, project: { id: "proj_home_bar", directory, canonical: directory } }
   const fetch = (url: URL) => {
@@ -301,12 +301,18 @@ test("unified status bar shows mode/command hints and version on Home at the bot
   })
   await app.ready
   const frame = await app.waitForFrame((value) => {
-    const last = value.trimEnd().split("\n").at(-1) ?? ""
-    return last.includes("shift+tab plan") && last.includes("ctrl+p commands")
+    const lines = value.trimEnd().split("\n")
+    const footer = lines.at(-1) ?? ""
+    return (
+      lines.some((line) => line.includes("shift+tab plan") && line.includes("ctrl+p commands")) &&
+      footer.trim() === "test"
+    )
   })
   const lines = frame.trimEnd().split("\n")
-  expect(lines.at(-1)).toContain("shift+tab plan")
-  expect(lines.at(-1)).toContain("ctrl+p commands")
+  const hintLine = lines.find((line) => line.includes("shift+tab plan") && line.includes("ctrl+p commands"))
+  expect(hintLine).toBeDefined()
+  expect(hintLine).not.toContain("test")
+  expect(lines.at(-1)?.trim()).toBe("test")
   expect(lines[0]).not.toContain("ctrl+p commands")
 })
 
