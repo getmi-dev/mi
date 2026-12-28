@@ -579,4 +579,56 @@ describe("Claude Code driver", () => {
     })
     await writable.session.close()
   })
+
+  test("probe treats tokenSource/apiKeySource 'none' as signed out and does not cache it", async () => {
+    let calls = 0
+    const driver = new ClaudeDriver({
+      executable: () => "/usr/bin/claude",
+      query: (() => {
+        calls++
+        return {
+          initializationResult: async () => ({
+            account: { tokenSource: "none", apiKeySource: "none" },
+            models: [{ value: "default", displayName: "Default" }],
+            commands: [],
+          }),
+          close() {},
+        } as unknown as Query
+      }) as never,
+    })
+    const first = await driver.status()
+    expect({ signedIn: first.signedIn, problem: first.problem }).toEqual({
+      signedIn: false,
+      problem: "Claude Code is not signed in. Run `claude` and sign in.",
+    })
+    await driver.status()
+    expect(calls).toBe(2)
+  })
+
+  test("deduplicates synthetic authentication_failed error text and notice on failed turns", async () => {
+    const { session, events, queries } = start()
+    await session.prompt({ id: "m1", text: "hi", files: [] })
+    queries[0]!.emit(
+      {
+        type: "assistant",
+        uuid: "a1",
+        error: "authentication_failed",
+        message: { id: "msg_1", content: [{ type: "text", text: "Not logged in · Please run /login" }] },
+      },
+      {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        num_turns: 1,
+        total_cost_usd: 0,
+        result: "Not logged in · Please run /login",
+      },
+    )
+    await settle()
+    expect(events.map((e) => (e.type === "turn.completed" ? `${e.type}:${e.outcome}:${e.error?.message}` : e.type))).toEqual([
+      "turn.started",
+      "turn.completed:failed:Claude Code is not signed in. Run `claude` and sign in.",
+    ])
+    await session.close()
+  })
 })
