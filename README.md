@@ -39,7 +39,7 @@ Mi drives each vendor's official coding harness directly on your machine, so eve
 Track live context meters, todos, modified files, and subagents in the optional one-line session status bar (`top`, `bottom`, `off`, or `auto`-hidden inside terminal multiplexers via `sidebar.inspector`). Delegate work across harnesses in plain words—like having Claude Code ask Codex to review a diff, then apply the fix inline.
 
 <p align="center">
-  <img src="assets/readme/working.png" alt="Mi working session showing the left sidebar, a Codex subagent review, inline syntax-highlighted edit diff, and prompt composer" width="100%" />
+  <img src="assets/readme/working.png" alt="Mi working session showing a Codex subagent review, inline syntax-highlighted edit diff, and prompt composer" width="100%" />
 </p>
 
 ### Switch models and harnesses mid-session

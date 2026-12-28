@@ -4,7 +4,7 @@ import type {
   SessionMessageAssistantTool,
   SessionMessageInfo,
 } from "../../client"
-import { canonicalToolName, executeCalls } from "../../util/tool-display"
+import { canonicalToolName } from "../../util/tool-display"
 import { visitEntries } from "./anchor-view"
 import { instructionPaths, type PartRef, type SessionEntry, type SessionNode } from "./grouping/session"
 import { reasoningContent } from "./message-parts"
@@ -47,14 +47,13 @@ export function summarizeActivity(
 export function busyLabel(part: Item["part"]) {
   if (part.type === "reasoning") return "Thinking…"
   const name = canonicalToolName(part.name)
-  const noun = name === "shell" ? "command" : name === "execute" ? "code" : name
+  const noun = name === "shell" ? "command" : name
   return `${part.state.status === "streaming" ? "Preparing" : "Running"} ${noun}…`
 }
 
 /**
  * Low verbosity's activity summary, e.g. "3 commands, 1 edit, 2 thoughts, 4 reads".
  * The label counts only finished work; running items are reported through `active`.
- * Code-mode `execute` counts its finished nested calls rather than itself.
  * Instructions count distinct loaded files, matching the instruction subgroup.
  * Once a later row closes the group, its thoughts count as finished, as in Medium.
  */
@@ -67,18 +66,6 @@ export function activitySummary(items: readonly Item[], instructions: number, cl
       return
     }
     const name = canonicalToolName(item.part.name)
-    if (name === "execute") {
-      const calls = executeCalls(
-        item.part.state.status === "streaming" ? undefined : item.part.state.metadata?.toolCalls,
-      ).filter((call) => call.status !== "running")
-      calls.forEach((call) => {
-        if (canonicalToolName(call.tool) === "read") counts.read++
-        else counts.tool++
-      })
-      // With no finished nested calls to count, a finished execute counts as itself.
-      if (calls.length === 0 && !isActive(item, closed)) counts.tool++
-      return
-    }
     if (isActive(item, closed)) return
     if (name === "shell") counts.command++
     else if (name === "read") counts.read++

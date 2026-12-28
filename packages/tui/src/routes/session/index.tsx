@@ -10,7 +10,6 @@ import {
   onCleanup,
   Show,
   Switch,
-  type Accessor,
 } from "solid-js"
 import { useRoute, useRouteData } from "../../context/route"
 import { createStore, reconcile } from "solid-js/store"
@@ -42,15 +41,11 @@ import { useLocal } from "../../context/local"
 import { Locale } from "../../util/locale"
 import { FilePath } from "../../ui/file-path"
 import {
-  executeCalls,
-  executeCallSummary,
   finiteNumber,
   primitiveInputSummary,
   toolDisplayContent,
   toolDisplayMetadata,
-  type ExecuteCall,
 } from "../../util/tool-display"
-import { DialogExecute } from "./dialog-execute"
 import { RetryProvider } from "../../component/retry-provider"
 import { useRenderer, useTerminalDimensions, type JSX } from "@opentui/solid"
 import { useClient } from "../../context/client"
@@ -89,7 +84,7 @@ import { useClipboard } from "../../context/clipboard"
 import { scheduleNativeHeapTrim } from "../../util/memory"
 import { nextThinkingMode, type ThinkingMode } from "../../context/thinking"
 import { getScrollAcceleration } from "../../util/scroll"
-import { collapseShellOutput, collapseToolOutput } from "../../util/collapse-tool-output"
+import { collapseShellOutput } from "../../util/collapse-tool-output"
 import { Keymap, type KeymapCommand } from "../../context/keymap"
 import { usePathFormatter } from "../../context/path-format"
 import { useLocation } from "../../context/location"
@@ -2738,9 +2733,6 @@ function ToolPart(props: { part: SessionMessageAssistantTool; messageID: string;
       <Match when={display() === "subagent"}>
         <Subagent {...toolprops} />
       </Match>
-      <Match when={display() === "execute"}>
-        <Execute {...toolprops} />
-      </Match>
       <Match when={display() === "patch"}>
         <ApplyPatch {...toolprops} />
       </Match>
@@ -3445,115 +3437,6 @@ export function subagentModelLabel(
   return `${name ?? reference}${variant ? ` (${variant})` : ""}`
 }
 
-export { executeCallSummary }
-
-function ExecuteCallView(props: { call: Accessor<ExecuteCall> }) {
-  const theme = useTheme()
-  const renderer = useRenderer()
-  const [expanded, setExpanded] = createSignal(false)
-  const [hover, setHover] = createSignal(false)
-  const input = createMemo(() => Object.entries(props.call().input ?? {}))
-  const expandable = createMemo(() => input().length > 0)
-  const expandedColor = createMemo(() => theme.decrease(theme.text.muted))
-  const color = createMemo(() => {
-    if (props.call().status === "error") return theme.text.feedback.error.base
-    if (hover()) return theme.text.base
-    return expanded() || props.call().status === "interrupted" ? expandedColor() : theme.text.muted
-  })
-
-  return (
-    <box
-      paddingLeft={3}
-      onMouseOver={() => expandable() && setHover(true)}
-      onMouseOut={() => setHover(false)}
-      onMouseUp={() => {
-        if (!expandable() || renderer.getSelection()?.getSelectedText()) return
-        setExpanded((value) => !value)
-      }}
-    >
-      <box flexDirection="row">
-        <box width={INLINE_TOOL_ICON_WIDTH} flexShrink={0}>
-          <text fg={color()}>{props.call().status === "error" ? "✗" : "›"}</text>
-        </box>
-        <text flexGrow={1} wrapMode="none" truncate fg={color()}>
-          {expanded() ? props.call().tool : executeCallSummary(props.call())}
-        </text>
-      </box>
-      <Show when={expanded()}>
-        <box paddingLeft={1} border={["left"]} borderColor={expandedColor()}>
-          <For each={input()}>
-            {([key, value]) => (
-              <box flexDirection="row">
-                <text flexShrink={0} fg={theme.text.muted}>
-                  {key}:{" "}
-                </text>
-                <text flexGrow={1} wrapMode="word" fg={theme.text.base}>
-                  {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
-                </text>
-              </box>
-            )}
-          </For>
-        </box>
-      </Show>
-    </box>
-  )
-}
-
-// The `execute` tool streams child tool calls through metadata, not a child session like Task.
-function Execute(props: ToolProps) {
-  const ctx = use()
-  const theme = useTheme()
-  const dialog = useDialog()
-  const isLoading = createMemo(() => props.part.state.status === "streaming" || props.part.state.status === "running")
-  const calls = createMemo(() => executeCalls(props.metadata.toolCalls))
-  // One block per change a script made, in order; a change past the size cap or to a binary file has no patch.
-  const files = createMemo(() => parseScriptChanges(props.metadata.files))
-  const output = createMemo(() => stripAnsi(props.output?.trim() ?? ""))
-  const hasRuntimeError = createMemo(() => props.metadata.error === true || props.part.state.status === "error")
-  const outputPreview = createMemo(() => collapseToolOutput(output(), 4, 4 * Math.max(20, ctx.width - 6)).output)
-  const showOutput = createMemo(() => output() && hasRuntimeError())
-  const openDetails = () => {
-    // The dialog outlives this row, whose props go stale when a resync drops the message.
-    const part = props.part
-    dialog.replace(() => <DialogExecute part={part} />)
-  }
-
-  return (
-    <>
-      <InlineTool
-        icon={hasRuntimeError() ? "✗" : props.part.state.status === "completed" ? "✓" : "│"}
-        color={hasRuntimeError() ? theme.text.feedback.error.base : undefined}
-        spinner={isLoading()}
-        pending="execute"
-        complete={true}
-        part={props.part}
-        onClick={openDetails}
-        onErrorClick={openDetails}
-      >
-        execute
-      </InlineTool>
-      <Index each={calls()}>{(call) => <ExecuteCallView call={call} />}</Index>
-      <Show when={showOutput()}>
-        <box paddingLeft={3}>
-          <For each={outputPreview().split("\n")}>
-            {(line, index) => (
-              <text fg={theme.text.feedback.error.base}>
-                {index() === 0 ? "↳ " : "  "}
-                {line}
-              </text>
-            )}
-          </For>
-        </box>
-      </Show>
-      <Show when={files().length > 0}>
-        <box marginTop={1}>
-          <PatchedFiles files={files()} />
-        </box>
-      </Show>
-    </>
-  )
-}
-
 function Edit(props: ToolProps) {
   const ctx = use()
   const theme = useTheme()
@@ -3824,11 +3707,8 @@ function formatSessionTranscript(
   return `# ${withTimestampedFallback(session)}\n\n**Session ID:** ${session.id}\n**Created:** ${new Date(session.time.created).toLocaleString()}\n**Updated:** ${new Date(session.time.updated).toLocaleString()}\n\n---\n\n${body.join("\n\n---\n\n")}\n`
 }
 
-// Files a patch, or a Code Mode script, changed: one block per change with its diff, or its counts when the diff is
-// missing (a deleted file, or a script's change past the size cap). A change without counts shows only its path.
-// Blocks are kept by position, so a running script's stay put as its changes arrive.
-// A script's error and permission request stay on its own row, so its changes take no part.
-function PatchedFiles(props: { files: ReturnType<typeof parseScriptChanges>; part?: ToolProps["part"] }) {
+// Files a patch changed: one block per change with its diff, or its counts when the diff is missing (e.g. a deleted file).
+function PatchedFiles(props: { files: ReturnType<typeof parseApplyPatchFiles>; part?: ToolProps["part"] }) {
   const ctx = use()
   const theme = useTheme()
   const { currentSyntax: syntax } = useThemes()
@@ -3912,31 +3792,6 @@ export function changeCounts(file: { additions?: number; deletions?: number }) {
     deletions: deletions > 0 ? `-${deletions}` : "",
     unit: additions + deletions === 1 ? " line" : " lines",
   }
-}
-
-// A script's changes, like a patch's files, but a change may have no patch and, where nothing could be derived
-// without reading the file, no counts.
-export function parseScriptChanges(value: unknown) {
-  if (!Array.isArray(value)) return []
-  return value.flatMap((item) => {
-    const file = recordValue(item)
-    const status = stringValue(file?.status)
-    const type =
-      status === "added" ? "add" : status === "deleted" ? "delete" : status === "modified" ? "update" : undefined
-    const relativePath = stringValue(file?.file)
-    if (!file || !type || !relativePath) return []
-    return [
-      {
-        type,
-        relativePath,
-        filePath: relativePath,
-        patch: stringValue(file.patch) ?? "",
-        additions: finiteNumber(file.additions),
-        deletions: finiteNumber(file.deletions),
-        movePath: undefined as string | undefined,
-      },
-    ]
-  })
 }
 
 export function parseApplyPatchFiles(value: unknown) {

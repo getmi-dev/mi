@@ -33,7 +33,6 @@ const toolDisplays = new Set([
   "write",
   "edit",
   "subagent",
-  "execute",
   "patch",
   "todowrite",
   "question",
