@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-28
+
+### Changed
+
+- Removed the blocked-MCP TUI popup, `/mcp-skill` slash command, and `mi mcp skill [print|install]` generator while keeping the `mi mcp` CLI bridge (`list`, `describe`, `call`) and session `MI_MCP_URL` export.
+
+### Fixed
+
+- Isolated per-window session environments and aligned `PWD` with each session's working directory across all harnesses, inline shell runs, forks, and subagents.
+- Prevented stale UI daemons from retiring newer hosts during in-place upgrades and added launcher fallback when an older `mi-runtime` binary has been replaced on disk.
+- Restored the muted bottom-right version footer on the Home splash screen and removed the duplicate version segment from the status bar.
+- Blocked mutating and command-executing `find` (`-delete`, `-exec`, `-execdir`, `-ok`, `-okdir`, `-fprint*`, `-fls`) and `sed` (`-f`, GNU `e`, `w`/`W`) shell invocations under read-only permission rules while keeping safe inspection commands allowed.
+- Streamed `mi mcp` HTTP/SSE replies incrementally so persistent `text/event-stream` servers return immediately when the matching JSON-RPC response arrives, forwarded caller env to stdio MCP servers, accepted flags before `mi mcp` subcommands, and warned on invalid `mcp` config entries.
+- Synced `TRANSCRIPT_EVENTS` with emitted diff events (`session.shell.ended`, `session.compaction.*`, `session.step.failed`, `session.synthetic`) so transcript payloads route strictly to windows watching that session.
+- Made `usage.limits({ refresh: true })` force a fresh rate-limit probe in `/usage` and post-turn refreshes, and scoped low-quota warning deduplication per window in `mi ui` with reset-window expiry pruning.
+- Fixed `/settings` (`DialogConfig`) `subagents` master/preset toggle coherence, string-shorthand `sandbox` reset, external `style.toml` theme edit preservation, backdrop click unsaved-changes confirmation, and `DialogSelect` height clamping on short terminal panes.
+- Scoped `belongsToProject` to tracked project worktrees and rejected relative paths in `worktree.remove` while invalidating cached worktrees on removal/cleanup.
+- Batched host WebSocket event flushes in SolidJS, stopped redundant mid-turn `session.diff` runs while turns are streaming, limited reconnect resyncs to loaded/active sessions, and removed unused TUI modules.
+
 ## [0.2.1] - 2026-12-28
 
 ### Added
@@ -63,6 +82,8 @@ Initial public alpha release of Mi — one open-source terminal UI for every cod
 - **Analytics, mining & customization:** Local SQLite token/friction analytics (`/stats`, `mi stats`), read-only session mining (`/improve`, `mi improve`), 6 built-in layout presets (`opencode`, `claude`, `codex`, `pi`, `gemini`, `fx`), and 24 built-in themes hot-reloaded from `~/.config/mi/style.toml`.
 - **Standalone release packaging & docs site:** Prebuilt tarballs for Linux and macOS (`x64` and `arm64`) with bundled syntax grammars, plus static documentation at [getmi.dev](https://getmi.dev).
 
+[Unreleased]: https://github.com/getmi-dev/mi/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/getmi-dev/mi/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/getmi-dev/mi/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/getmi-dev/mi/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/getmi-dev/mi/releases/tag/v0.1.0
