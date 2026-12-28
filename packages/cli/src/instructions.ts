@@ -19,13 +19,14 @@ import {
 export function formatInstructionsHelp(configDirDisplay = "~/.config/mi"): string {
   return `mi instructions [command] [options]
 
-Sync ${configDirDisplay}/AGENTS.md (and optional ${configDirDisplay}/AGENTS.<harness>.md sidecars)
-into each installed harness's default global instructions file.
+Sync global AGENTS.md (resolved from instructions.source in config.json, else
+${configDirDisplay}/AGENTS.md when present, else ~/.agents/AGENTS.md) and optional
+${configDirDisplay}/AGENTS.<harness>.md sidecars into each installed harness.
 
 Commands:
   status                    Show source, sidecars, and per-harness link/drift state (default)
   sync                      Symlink safe targets and render combined files for sidecars
-  adopt <harness|path>      Seed ${configDirDisplay}/AGENTS.md from an existing file or harness
+  adopt <harness|path>      Seed the resolved source AGENTS.md from an existing file or harness
   unlink                    Remove Mi-managed symlinks and generated files
 
 Options:
