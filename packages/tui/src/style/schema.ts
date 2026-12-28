@@ -266,9 +266,6 @@ function isBuiltinPreset(value: unknown): value is BuiltinPreset {
   return typeof value === "string" && (PRESETS as readonly string[]).includes(value)
 }
 
-/** Keys removed in v0.2.0; ignored silently so existing v0.1.0 style.toml and custom presets upgrade without warnings. */
-const DEPRECATED_KEYS = new Set(["layout.sidebar", "borders.sidebar", "spacing.sidebar_width"])
-
 /**
  * Validates a custom preset file (presets/<name>.toml). Supports an optional built-in `preset` to inherit from and any
  * style.toml section. Invalid values are skipped and reported; `[borders] default` expands into unset border elements.
@@ -300,9 +297,7 @@ export function validatePreset(raw: unknown, locate: (section: string | undefine
     for (const [key, item] of Object.entries(value)) {
       const field = spec.fields[key]
       if (!field) {
-        if (!DEPRECATED_KEYS.has(`${section}.${key}`)) {
-          issues.push({ kind: "unknown", line: locate(section, key), message: `unknown key "${section}.${key}"` })
-        }
+        issues.push({ kind: "unknown", line: locate(section, key), message: `unknown key "${section}.${key}"` })
         continue
       }
       const problem = check(field, item)
@@ -374,9 +369,7 @@ export function validate(
     for (const [key, item] of Object.entries(value)) {
       const field = spec.fields[key]
       if (!field) {
-        if (!DEPRECATED_KEYS.has(`${section}.${key}`)) {
-          issues.push({ kind: "unknown", line: locate(section, key), message: `unknown key "${section}.${key}"` })
-        }
+        issues.push({ kind: "unknown", line: locate(section, key), message: `unknown key "${section}.${key}"` })
         continue
       }
       const problem = check(field, item)
