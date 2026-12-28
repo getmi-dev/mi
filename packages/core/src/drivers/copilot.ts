@@ -15,12 +15,15 @@ import type { ClientApp, SessionNotification } from "@agentclientprotocol/sdk"
 import type { DriverHost, DriverSession, StartInput, ToolCall } from "../driver"
 import type { McpServer } from "../mcp"
 import type { ResolvedSandbox } from "../permissions"
-import { acpMcp, AcpDriver, AcpSession, type AcpRuntime, type ArgsInput, type ToolUpdate } from "./acp"
+import { acpMcp, AcpDriver, AcpSession, type AcpRuntime, type ArgsInput, type ElicitationRequest, type ToolUpdate } from "./acp"
 import { acpToolResult, kindTool, namedTool, pick, record, taskTool, toolCall, type AcpToolState } from "./acp-tools"
 
 const SIGN_IN = "GitHub Copilot is not signed in. Run `copilot login`, then try again."
 const NOT_ENABLED = "GitHub Copilot CLI isn't enabled for this account (a plan or organization policy). See https://github.com/settings/copilot."
 const META = "github.com/copilot"
+const ASK_USER_IMAGES_META = "github.com/copilot/ask-user-images"
+const ASK_USER_TITLE = /^ask(?:ing)?[_ ](?:user|you a question)$/i
+const RECOMMENDED_RE = /\(recommended\)/i
 const EVENTS = [
   "subagent.started",
   "subagent.completed",
@@ -31,6 +34,7 @@ const EVENTS = [
   "assistant.turn_start",
   "assistant.idle",
   "tool.execution_start",
+  "elicitation.requested",
 ]
 /** Copilot fails every later prompt with these until its process is replaced. */
 const LOST_SESSION = ["session event delivery failed: session not found: ", "session lock unavailable during is_session_generation_current"]
@@ -119,6 +123,8 @@ class CopilotSession extends AcpSession<CopilotDriver> {
   /** Copilot's subagent IDs → the task tool call that started them (Mi's subagent ID). */
   private readonly taskByAgent = new Map<string, string>()
   private readonly identities = new Map<string, CopilotToolIdentity>()
+  /** Recent `elicitation.requested` session events, used to separate Copilot `ask_user` from external MCP servers. */
+  private readonly pendingElicitations: Array<PendingCopilotElicitation> = []
 
   /** Remote HTTP MCP servers go through ACP; local stdio servers are injected via `--additional-mcp-config`. */
   protected override sessionMcp() {
@@ -137,6 +143,18 @@ class CopilotSession extends AcpSession<CopilotDriver> {
 
   protected override mapTool(state: AcpToolState) {
     return copilotTool(state, this.mcpServerNames, this.identities.get(state.toolCallId))
+  }
+
+  protected override settlesQuietly(state: AcpToolState) {
+    return isAskUserCall(state, this.identities.get(state.toolCallId))
+  }
+
+  protected override async specialElicitation(request: ElicitationRequest, signal: AbortSignal) {
+    if (request.mode === "url") return undefined
+    const matched = this.takePendingElicitation(request)
+    const toolCallId = request.toolCallId ?? matched?.toolCallId ?? this.openAskUserToolId()
+    if (!this.isAskUserElicitation(request, matched, toolCallId)) return undefined
+    return this.askUser(toolCallId, request.message, request.requestedSchema, signal)
   }
 
   protected override extend(app: ClientApp, current: () => boolean) {
@@ -211,6 +229,94 @@ class CopilotSession extends AcpSession<CopilotDriver> {
     this.delta = undefined
     this.taskByAgent.clear()
     this.identities.clear()
+    this.pendingElicitations.length = 0
+  }
+
+  private takePendingElicitation(request: ElicitationRequest): PendingCopilotElicitation | undefined {
+    const byId = request.toolCallId ? this.pendingElicitations.findIndex((item) => item.toolCallId === request.toolCallId) : -1
+    if (byId !== -1) return this.pendingElicitations.splice(byId, 1)[0]
+    const byMessage = this.pendingElicitations.findIndex((item) => item.message === request.message)
+    if (byMessage !== -1) return this.pendingElicitations.splice(byMessage, 1)[0]
+    return undefined
+  }
+
+  private openAskUserToolId(): string | undefined {
+    for (const [id, state] of this.tools) {
+      if (isAskUserCall(state, this.identities.get(id))) return id
+    }
+    return undefined
+  }
+
+  private isAskUserElicitation(
+    request: ElicitationRequest,
+    matched: PendingCopilotElicitation | undefined,
+    toolCallId: string | undefined,
+  ): boolean {
+    if (matched?.source && matched.source.toLowerCase() !== "copilot") return false
+    if (request.toolCallId) {
+      const identity = this.identities.get(request.toolCallId)
+      if (identity?.server) return false
+      if (identity?.toolName) return identity.toolName === "ask_user"
+      const tool = this.tools.get(request.toolCallId)
+      if (tool && isAskUserCall(tool, identity)) return true
+    }
+    if (matched) return true
+    if (ASK_USER_IMAGES_META in record(request._meta)) return true
+    if (toolCallId) return true
+    for (const id of this.tools.keys()) {
+      if (this.identities.get(id)?.server) return false
+    }
+    return true
+  }
+
+  /**
+   * Copilot's structured `ask_user` elicitation: allows freeform answers on choice/boolean/numeric fields and
+   * surfaces `default` recommendations as the first "(Recommended)" option, matching Mi's other harnesses.
+   */
+  private async askUser(toolCallId: string | undefined, message: string, schema: unknown, signal: AbortSignal) {
+    const items = askUserFields(message, schema)
+    if (items.length === 0) return { action: "decline" } as never
+    const answers = await this.host.question({ title: `${this.name} asks`, fields: items.map((item) => item.field) as never }, signal)
+    if (!answers) return { action: "decline" } as never
+    const content: Record<string, string | number | boolean | string[]> = {}
+    const display: string[][] = []
+    for (const item of items) {
+      const raw = answers[item.key]
+      if (item.kind === "multiselect") {
+        const selected = [raw].flat().filter((value): value is string => typeof value === "string" && value !== "")
+        if (selected.length) content[item.key] = selected
+        display.push(selected.map((value) => item.labelByValue?.get(value) ?? value))
+      } else if (item.kind === "boolean") {
+        const value = typeof raw === "string" ? raw : typeof raw === "boolean" ? String(raw) : ""
+        if (value === "true") {
+          content[item.key] = true
+          display.push(["Yes"])
+        } else if (value === "false") {
+          content[item.key] = false
+          display.push(["No"])
+        } else if (value) {
+          content[item.key] = value
+          display.push([value])
+        } else {
+          display.push([])
+        }
+      } else if (item.kind === "number" || item.kind === "integer") {
+        const value = typeof raw === "string" ? raw.trim() : typeof raw === "number" ? String(raw) : ""
+        if (value) {
+          const parsed = Number(value)
+          content[item.key] = Number.isFinite(parsed) ? (item.kind === "integer" && Number.isInteger(parsed) ? parsed : item.kind === "number" ? parsed : value) : value
+          display.push([value])
+        } else {
+          display.push([])
+        }
+      } else {
+        const value = typeof raw === "string" ? raw : ""
+        if (value) content[item.key] = value
+        display.push(value ? [item.labelByValue?.get(value) ?? value] : [])
+      }
+    }
+    if (toolCallId) this.answers.set(toolCallId, display)
+    return { action: "accept", content } as never
   }
 
   private event(event: CopilotEvent) {
@@ -249,6 +355,15 @@ class CopilotSession extends AcpSession<CopilotDriver> {
         this.identities.set(data.toolCallId, { ...(toolName ? { toolName } : {}), ...(server && tool ? { server, tool } : {}) })
         return
       }
+      case "elicitation.requested": {
+        const source = typeof data.elicitationSource === "string" && data.elicitationSource.trim() ? data.elicitationSource.trim() : undefined
+        const toolCallId = typeof data.toolCallId === "string" && data.toolCallId ? data.toolCallId : undefined
+        const message = typeof data.message === "string" ? data.message : undefined
+        const askUserMeta = ASK_USER_IMAGES_META in record(data._meta)
+        this.pendingElicitations.push({ ...(toolCallId ? { toolCallId } : {}), ...(source ? { source } : {}), ...(message ? { message } : {}), askUserMeta })
+        if (this.pendingElicitations.length > 32) this.pendingElicitations.shift()
+        return
+      }
       case "session.compaction_complete": {
         // A subagent's own compaction carries its agentId; older builds omit `outcome` on success.
         if (event.agentId || data.success !== true || (data.outcome !== undefined && data.outcome !== "applied")) return
@@ -264,6 +379,13 @@ class CopilotSession extends AcpSession<CopilotDriver> {
   }
 }
 
+interface PendingCopilotElicitation {
+  readonly toolCallId?: string
+  readonly source?: string
+  readonly message?: string
+  readonly askUserMeta: boolean
+}
+
 interface CopilotEvent {
   readonly sessionId: string
   readonly type: string
@@ -271,16 +393,195 @@ interface CopilotEvent {
   readonly data?: Record<string, unknown>
 }
 
+interface CopilotQuestionField {
+  readonly key: string
+  readonly kind: "single" | "multiselect" | "boolean" | "number" | "integer" | "text"
+  readonly labelByValue?: ReadonlyMap<string, string>
+  readonly field: Record<string, unknown>
+}
+
 function isNotEnabled(error: unknown) {
   const data = record((error as { data?: unknown })?.data)
   return data.category === "permission_denied" || data.status === 403 || /not authorized to use this Copilot feature/i.test((error as { message?: string })?.message ?? "")
 }
+
+function isAskUserCall(state: AcpToolState, identity?: CopilotToolIdentity): boolean {
+  if (identity?.server) return false
+  if (identity?.toolName) return identity.toolName === "ask_user"
+  if (ASK_USER_TITLE.test(state.title?.trim() ?? "")) return true
+  const input = record(state.rawInput)
+  return typeof input.message === "string" && isRecord(input.requestedSchema)
+}
+
+function askUserFields(message: string, schema: unknown): CopilotQuestionField[] {
+  const schemaObj = isRecord(schema) ? schema : {}
+  const required = new Set(Array.isArray(schemaObj.required) ? schemaObj.required.filter((item): item is string => typeof item === "string") : [])
+  const properties = isRecord(schemaObj.properties) ? schemaObj.properties : {}
+  const items: CopilotQuestionField[] = []
+  for (const [key, rawProperty] of Object.entries(properties)) {
+    if (!isRecord(rawProperty)) continue
+    const title = typeof rawProperty.title === "string" && rawProperty.title.trim() ? rawProperty.title.trim() : key
+    const description = typeof rawProperty.description === "string" && rawProperty.description.trim() ? rawProperty.description.trim() : undefined
+    const base = { key, title, ...(description ? { description } : {}), required: required.has(key) }
+    const rawOptions = questionChoices(rawProperty)
+    const type = typeof rawProperty.type === "string" ? rawProperty.type : rawOptions ? "string" : undefined
+    if (type === "string") {
+      if (rawOptions) {
+        const defaultValue = typeof rawProperty.default === "string" ? rawProperty.default : undefined
+        const { options, matchedDefault } = applyRecommended(rawOptions, defaultValue !== undefined ? [defaultValue] : [], true)
+        items.push({
+          key,
+          kind: "single",
+          labelByValue: new Map(rawOptions.map((option) => [option.value, option.label])),
+          field: {
+            ...base,
+            type: "string",
+            options,
+            custom: true,
+            ...(!matchedDefault && defaultValue !== undefined ? { default: defaultValue } : {}),
+          },
+        })
+      } else {
+        items.push({
+          key,
+          kind: "text",
+          field: {
+            ...base,
+            type: "string",
+            ...(typeof rawProperty.default === "string" ? { default: rawProperty.default } : {}),
+          },
+        })
+      }
+    } else if (type === "boolean") {
+      const defaultValue = typeof rawProperty.default === "boolean" ? rawProperty.default : undefined
+      const rawBooleanOptions = [
+        { value: "true", label: "Yes" },
+        { value: "false", label: "No" },
+      ]
+      const { options } = applyRecommended(rawBooleanOptions, defaultValue === undefined ? [] : [String(defaultValue)], true)
+      items.push({
+        key,
+        kind: "boolean",
+        labelByValue: new Map([
+          ["true", "Yes"],
+          ["false", "No"],
+        ]),
+        field: {
+          ...base,
+          type: "string",
+          options,
+          custom: true,
+        },
+      })
+    } else if (type === "array") {
+      const arrayOptions = isRecord(rawProperty.items) ? questionChoices(rawProperty.items) : undefined
+      if (!arrayOptions) continue
+      const defaults = Array.isArray(rawProperty.default) ? rawProperty.default.filter((item): item is string => typeof item === "string") : undefined
+      const { options } = applyRecommended(arrayOptions, defaults ?? [], true)
+      items.push({
+        key,
+        kind: "multiselect",
+        labelByValue: new Map(arrayOptions.map((option) => [option.value, option.label])),
+        field: {
+          ...base,
+          type: "multiselect",
+          options,
+          custom: true,
+          ...(typeof rawProperty.minItems === "number" ? { minItems: rawProperty.minItems } : {}),
+          ...(typeof rawProperty.maxItems === "number" ? { maxItems: rawProperty.maxItems } : {}),
+          ...(defaults?.length ? { default: defaults } : {}),
+        },
+      })
+    } else if (type === "number" || type === "integer") {
+      items.push({
+        key,
+        kind: type,
+        field: {
+          ...base,
+          type: "string",
+          ...(typeof rawProperty.default === "number" ? { default: String(rawProperty.default) } : {}),
+        },
+      })
+    }
+  }
+  const trimmedMessage = message.trim()
+  if (items[0] && trimmedMessage) {
+    const existing = typeof items[0].field.description === "string" ? items[0].field.description : undefined
+    const combined = !existing ? trimmedMessage : existing === trimmedMessage ? existing : `${trimmedMessage}\n\n${existing}`
+    items[0] = { ...items[0], field: { ...items[0].field, description: combined } }
+  }
+  return items
+}
+
+function applyRecommended(
+  rawOptions: ReadonlyArray<{ value: string; label: string }>,
+  defaults: ReadonlyArray<string>,
+  moveFirst: boolean,
+): { options: Array<{ value: string; label: string }>; matchedDefault: boolean } {
+  if (defaults.length === 0) return { options: [...rawOptions], matchedDefault: false }
+  const defaultSet = new Set(defaults)
+  const hasRecommended = rawOptions.some((option) => RECOMMENDED_RE.test(option.label))
+  let matchedDefault = false
+  const annotated = rawOptions.map((option) => {
+    if (!defaultSet.has(option.value)) return option
+    matchedDefault = true
+    return hasRecommended ? option : { ...option, label: `${option.label} (Recommended)` }
+  })
+  if (!moveFirst || !matchedDefault) return { options: annotated, matchedDefault }
+  return {
+    options: [...annotated.filter((option) => defaultSet.has(option.value)), ...annotated.filter((option) => !defaultSet.has(option.value))],
+    matchedDefault,
+  }
+}
+
+function questionChoices(property: Record<string, unknown>): Array<{ value: string; label: string }> | undefined {
+  if (Array.isArray(property.enum)) {
+    if (property.enum.length === 0) return undefined
+    const names = Array.isArray(property.enumNames) ? property.enumNames : undefined
+    return property.enum.map((value, index) => ({
+      value: String(value),
+      label: typeof names?.[index] === "string" ? names[index]! : String(value),
+    }))
+  }
+  const list = Array.isArray(property.oneOf) ? property.oneOf : Array.isArray(property.anyOf) ? property.anyOf : undefined
+  if (list && list.length > 0 && list.every((item) => isRecord(item) && "const" in item)) {
+    return list.map((item) => {
+      const entry = item as { const: unknown; title?: unknown }
+      return { value: String(entry.const), label: typeof entry.title === "string" ? entry.title : String(entry.const) }
+    })
+  }
+  return undefined
+}
+
+function copilotQuestions(fields: Record<string, unknown>): Array<{ question: string }> {
+  const message = typeof fields.message === "string" && fields.message.trim() ? fields.message.trim() : undefined
+  const properties = isRecord(fields.requestedSchema) && isRecord(fields.requestedSchema.properties) ? fields.requestedSchema.properties : undefined
+  if (properties) {
+    const entries = Object.entries(properties).filter(([, prop]) => isRecord(prop)) as Array<[string, Record<string, unknown>]>
+    if (entries.length > 0) {
+      return entries.map(([key, prop]) => {
+        const text =
+          (typeof prop.description === "string" && prop.description.trim()) ||
+          (typeof prop.title === "string" && prop.title.trim()) ||
+          key
+        return { question: entries.length === 1 && message ? message : text }
+      })
+    }
+  }
+  if (typeof fields.question === "string" && fields.question.trim()) return [{ question: fields.question.trim() }]
+  return message ? [{ question: message }] : []
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
 /** Copilot's tool calls as Mi's: its task tool as a subagent, MCP calls by server and tool, the rest by ACP kind. */
 export function copilotTool(state: AcpToolState, mcpServers?: ReadonlyArray<string>, identity?: CopilotToolIdentity): ToolCall {
   const fields = record(state.rawInput)
   if (identity?.server && identity.tool) {
     return toolCall(state.toolCallId, `${identity.server}_${identity.tool}`, fields, { name: `mcp__${identity.server}__${identity.tool}`, input: fields })
+  }
+  if (isAskUserCall(state, identity)) {
+    return toolCall(state.toolCallId, "question", { questions: copilotQuestions(fields) }, { name: "ask_user", input: fields })
   }
   if (typeof fields.agent_type === "string" && typeof fields.prompt === "string") {
     return taskTool(state.toolCallId, {
