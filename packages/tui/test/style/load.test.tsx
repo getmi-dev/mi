@@ -116,9 +116,9 @@ describe("StyleLoader", () => {
     let latest = loader.current
     loader.subscribe((snapshot) => (latest = snapshot))
     try {
-      const theme = latest.themes.mine!.source.theme as unknown as Record<string, string>
-      expect(theme.markdownHeading).toBe("#eb927b")
-      expect(theme.border).toBe("#ff0000")
+      const base = latest.themes.mine!.source.base
+      expect(base.markdown?.heading).toBe("#eb927b")
+      expect(base.border?.base).toBe("#ff0000")
       loader.watch()
       writeFileSync(path.join(paths.themes, "broken.toml"), `accent = "#fff"\n`)
       await until(() => latest.themeIssues.length === 1)

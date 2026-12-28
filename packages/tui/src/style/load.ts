@@ -6,7 +6,7 @@ import { safeWatch } from "../util/watch"
 import { defaults, starter, validate, validatePreset, type Issue, type Style, type StylePatch } from "./schema"
 import { paletteColor, paletteTheme, resolvePalette, type Palette } from "./palette"
 import { locate, parseToml, setValue } from "./toml"
-import type { ThemeV1Json } from "../theme/v1"
+import type { ThemeDocument } from "@opencode/theme/tui"
 
 export type StylePaths = {
   /** style.toml */
@@ -19,7 +19,7 @@ export type StylePaths = {
   omarchy: string
 }
 
-export type PaletteTheme = { palette: Palette; overrides: Record<string, string>; source: ThemeV1Json }
+export type PaletteTheme = { palette: Palette; overrides: Record<string, string>; source: ThemeDocument }
 
 export type StyleSnapshot = {
   style: Style

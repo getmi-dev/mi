@@ -110,7 +110,7 @@ the `opencode` theme names; `OPENCODE_*` environment variables.
 
 - Styling (`src/style/`, tests in `test/style/`): `style.toml` and Omarchy colors. `schema.ts` (options, defaults,
   presets, validation, the starter file), `toml.ts` (line lookup, in-place edits), `palette.ts` (Omarchy `colors.toml`
-  resolution and the v1 theme made from it), `load.ts` (reads and watches `style.toml`, `themes/*.toml` and Omarchy's
+  resolution and the native v2 `ThemeDocument` made from it), `load.ts` (reads and watches `style.toml`, `themes/*.toml` and Omarchy's
   theme directory), `context.tsx` (`StyleProvider`, `useStyle`, `StyleIssueToast`),
   `colors.ts` (`[colors]` overrides over any theme), `border.ts`, `icons.ts`, `icon.ts` (the Mi icon, the default
   splash, checked against `assets/icon/mi.svg`), `figlet.ts` (built-in block wordmark font). `run()` mounts it only with `TuiInput.style` (the CLI and the fixture),

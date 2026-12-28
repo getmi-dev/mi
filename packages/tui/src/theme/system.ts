@@ -1,5 +1,7 @@
 import { RGBA, type TerminalColors } from "@opentui/core"
+import type { ThemeDocument } from "@opencode/theme/tui"
 import { ansiToRgba, tint } from "./color"
+import { hueScale } from "../style/palette"
 
 export function terminalMode(colors: TerminalColors): "dark" | "light" | undefined {
   const bg = colors.defaultBackground
@@ -8,10 +10,14 @@ export function terminalMode(colors: TerminalColors): "dark" | "light" | undefin
   return 0.299 * r + 0.587 * g + 0.114 * b > 0.5 ? "light" : "dark"
 }
 
-export function generateSystem(colors: TerminalColors, mode: "dark" | "light") {
+function toHex(color: RGBA): string {
+  const [r, g, b] = color.toInts()
+  return `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`
+}
+
+export function generateSystem(colors: TerminalColors, mode: "dark" | "light"): ThemeDocument {
   const bg = RGBA.fromHex(colors.defaultBackground ?? colors.palette[0]!)
   const fg = RGBA.fromHex(colors.defaultForeground ?? colors.palette[7]!)
-  const transparent = RGBA.fromValues(bg.r, bg.g, bg.b, 0)
   const isDark = mode === "dark"
 
   const col = (index: number) => {
@@ -36,66 +42,176 @@ export function generateSystem(colors: TerminalColors, mode: "dark" | "light") {
   const diffAlpha = isDark ? 0.22 : 0.14
   const diffAddedBg = tint(bg, ansiColors.green, diffAlpha)
   const diffRemovedBg = tint(bg, ansiColors.red, diffAlpha)
-  const diffContextBg = grays[2]
+  const diffContextBg = grays[2]!
   const diffAddedLineNumberBg = tint(diffContextBg, ansiColors.green, diffAlpha)
   const diffRemovedLineNumberBg = tint(diffContextBg, ansiColors.red, diffAlpha)
 
-  return {
-    theme: {
-      primary: ansiColors.cyan,
-      secondary: ansiColors.magenta,
-      accent: ansiColors.cyan,
-      error: ansiColors.red,
-      warning: ansiColors.yellow,
-      success: ansiColors.green,
-      info: ansiColors.cyan,
-      text: fg,
-      textMuted,
-      selectedListItemText: bg,
-      background: transparent,
-      backgroundPanel: grays[2],
-      backgroundElement: grays[3],
-      backgroundMenu: grays[3],
-      borderSubtle: grays[6],
-      border: grays[7],
-      borderActive: grays[8],
-      diffAdded: ansiColors.green,
-      diffRemoved: ansiColors.red,
-      diffContext: grays[7],
-      diffHunkHeader: grays[7],
-      diffHighlightAdded: ansiColors.greenBright,
-      diffHighlightRemoved: ansiColors.redBright,
-      diffAddedBg,
-      diffRemovedBg,
-      diffContextBg,
-      diffLineNumber: textMuted,
-      diffAddedLineNumberBg,
-      diffRemovedLineNumberBg,
-      markdownText: fg,
-      markdownHeading: fg,
-      markdownLink: ansiColors.blue,
-      markdownLinkText: ansiColors.cyan,
-      markdownCode: ansiColors.green,
-      markdownBlockQuote: ansiColors.yellow,
-      markdownEmph: ansiColors.yellow,
-      markdownStrong: fg,
-      markdownHorizontalRule: grays[7],
-      markdownListItem: ansiColors.blue,
-      markdownListEnumeration: ansiColors.cyan,
-      markdownImage: ansiColors.blue,
-      markdownImageText: ansiColors.cyan,
-      markdownCodeBlock: fg,
-      syntaxComment: textMuted,
-      syntaxKeyword: ansiColors.magenta,
-      syntaxFunction: ansiColors.blue,
-      syntaxVariable: fg,
-      syntaxString: ansiColors.green,
-      syntaxNumber: ansiColors.yellow,
-      syntaxType: ansiColors.cyan,
-      syntaxOperator: ansiColors.cyan,
-      syntaxPunctuation: fg,
+  const bgHex = toHex(bg)
+  const fgHex = toHex(fg)
+  const cyanHex = toHex(ansiColors.cyan)
+  const magentaHex = toHex(ansiColors.magenta)
+  const redHex = toHex(ansiColors.red)
+  const yellowHex = toHex(ansiColors.yellow)
+  const greenHex = toHex(ansiColors.green)
+  const blueHex = toHex(ansiColors.blue)
+  const mutedHex = toHex(textMuted)
+
+  const neutral = {
+    "100": fgHex,
+    "200": mutedHex,
+    "300": toHex(grays[7]!),
+    "400": toHex(grays[7]!),
+    "500": toHex(grays[4]!),
+    "600": toHex(grays[3]!),
+    "700": toHex(grays[2]!),
+    "800": toHex(grays[1]!),
+    "900": bgHex,
+  }
+
+  const modeBlock = {
+    hue: {
+      gray: neutral,
+      cyan: hueScale(cyanHex, bgHex, fgHex),
+      purple: hueScale(magentaHex, bgHex, fgHex),
+      red: hueScale(redHex, bgHex, fgHex),
+      yellow: hueScale(yellowHex, bgHex, fgHex),
+      green: hueScale(greenHex, bgHex, fgHex),
+      blue: hueScale(blueHex, bgHex, fgHex),
+      accent: "$hue.cyan",
+      interactive: "$hue.cyan",
+      neutral: "$hue.gray",
     },
   }
+
+  return {
+    base: {
+      categorical: ["cyan", "purple", "green", "yellow", "blue", "red"],
+      text: {
+        base: "$hue.neutral.100",
+        muted: "$hue.neutral.200",
+        faint: "$hue.neutral.300",
+        action: {
+          primary: {
+            base: "$text.base",
+            $disabled: "$text.faint",
+            $focused: "$text.base",
+            $selected: "$hue.interactive.400",
+          },
+          secondary: {
+            base: "$text.muted",
+            $hovered: "$text.base",
+            $focused: "$hue.interactive.200",
+          },
+          destructive: {
+            base: bgHex,
+            $disabled: "$text.faint",
+          },
+        },
+        formfield: {
+          base: "$text.base",
+          $hovered: "$hue.interactive.400",
+          $focused: "$hue.interactive.400",
+          $pressed: "$hue.interactive.400",
+          $disabled: "$text.faint",
+          $selected: "$hue.interactive.400",
+        },
+        feedback: {
+          error: { base: redHex },
+          warning: { base: yellowHex },
+          success: { base: greenHex },
+          info: { base: cyanHex },
+        },
+      },
+      background: {
+        base: "transparent",
+        raised: {
+          base: "$hue.neutral.700",
+          high: "$hue.neutral.600",
+          max: "$hue.neutral.500",
+        },
+        action: {
+          primary: {
+            base: "transparent",
+            $hovered: "$hue.neutral.700",
+            $focused: "$hue.interactive.600",
+            $selected: "transparent",
+          },
+          secondary: { base: "transparent" },
+          destructive: { base: redHex },
+        },
+        formfield: { base: "$background.base" },
+        feedback: {
+          error: { base: "$background.base" },
+          warning: { base: "$background.base" },
+          success: { base: "$background.base" },
+          info: { base: "$background.base" },
+        },
+      },
+      border: { base: toHex(grays[7]!) },
+      scrollbar: { base: toHex(grays[8]!) },
+      diff: {
+        text: {
+          added: greenHex,
+          removed: redHex,
+          context: toHex(grays[7]!),
+          hunkHeader: toHex(grays[7]!),
+        },
+        background: {
+          added: toHex(diffAddedBg),
+          removed: toHex(diffRemovedBg),
+          context: toHex(diffContextBg),
+        },
+        highlight: {
+          added: toHex(ansiColors.greenBright),
+          removed: toHex(ansiColors.redBright),
+        },
+        lineNumber: {
+          text: mutedHex,
+          background: {
+            added: toHex(diffAddedLineNumberBg),
+            removed: toHex(diffRemovedLineNumberBg),
+          },
+        },
+      },
+      syntax: {
+        comment: mutedHex,
+        keyword: magentaHex,
+        function: blueHex,
+        variable: fgHex,
+        string: greenHex,
+        number: yellowHex,
+        type: cyanHex,
+        operator: cyanHex,
+        punctuation: fgHex,
+      },
+      markdown: {
+        text: fgHex,
+        heading: fgHex,
+        link: blueHex,
+        linkText: cyanHex,
+        code: greenHex,
+        blockQuote: yellowHex,
+        emphasis: yellowHex,
+        strong: fgHex,
+        horizontalRule: toHex(grays[7]!),
+        listItem: blueHex,
+        listEnumeration: cyanHex,
+        image: blueHex,
+        imageText: cyanHex,
+        codeBlock: fgHex,
+      },
+      "@dialog": {
+        background: {
+          base: "$background.raised.base",
+          action: {
+            primary: { $hovered: "$background.raised.max" },
+            secondary: { $hovered: "$background.raised.max" },
+          },
+        },
+      },
+    },
+    ...(isDark ? { dark: modeBlock } : { light: modeBlock }),
+  } as unknown as ThemeDocument
 }
 
 function generateGrayScale(bg: RGBA, isDark: boolean): Record<number, RGBA> {

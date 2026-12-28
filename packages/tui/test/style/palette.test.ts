@@ -40,11 +40,13 @@ describe("Omarchy palettes", () => {
 
   test("text, muted text and borders stay readable", () => {
     for (const name of ["tokyo-night", "catppuccin-latte", "legacy"]) {
-      const theme = readPaletteTheme(fixture(name)).source.theme as unknown as Record<string, string>
-      expect(contrast(theme.text!, theme.background!)).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(theme.textMuted!, theme.background!)).toBeGreaterThanOrEqual(4.5)
-      expect(contrast(theme.border!, theme.background!)).toBeGreaterThan(1.3)
-      expect(theme.diffAddedBg).not.toBe(theme.background)
+      const { palette, source } = readPaletteTheme(fixture(name))
+      const resolved = resolveThemeDocument(parseTheme(source, name), palette.mode)
+      const bg = hex(resolved.background.base)
+      expect(contrast(hex(resolved.text.base), bg)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(hex(resolved.text.muted), bg)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(hex(resolved.border.base), bg)).toBeGreaterThan(1.3)
+      expect(hex(resolved.diff.background.added)).not.toBe(bg)
     }
   })
 
@@ -77,9 +79,9 @@ describe("Omarchy palettes", () => {
     expect(paletteColor(base.palette, "nope")).toBeUndefined()
     expect(paletteColor(base.palette, "#xyz")).toBeUndefined()
     const accent = readPaletteTheme(fixture("tokyo-night"), "magenta")
-    const theme = accent.source.theme as unknown as Record<string, string>
-    expect(theme.primary).toBe("#ad8ee6")
-    expect(theme.markdownHeading).toBe("#ad8ee6")
+    const resolved = resolveThemeDocument(parseTheme(accent.source, "omarchy"), "dark")
+    expect(hex(resolved.text.action.primary.selected)).toBe("#ad8ee6")
+    expect(hex(resolved.markdown.heading)).toBe("#ad8ee6")
   })
 
   test("drops invalid non-background/foreground hex entries before fallback resolution", () => {

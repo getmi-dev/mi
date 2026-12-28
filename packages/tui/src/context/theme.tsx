@@ -469,7 +469,7 @@ function usablePalette(colors: TerminalColors | undefined): colors is TerminalCo
 }
 
 function loadTheme(source: ThemeDocumentSource, name: string, requested: "dark" | "light") {
-  const document = parseTheme(source, name, { newDesigns: true })
+  const document = parseTheme(source, name)
   const modes = themeModes(document)
   const mode = modes.includes(requested) ? requested : (modes[0] ?? requested)
   return { modes, mode, theme: resolveThemeDocument(document, mode) }
