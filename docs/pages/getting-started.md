@@ -13,7 +13,7 @@ description: Install Mi, sign in to a harness and run your first session.
 - `git` — used for turn snapshots and undo, worktrees, and file search.
 - At least one signed-in harness CLI — see [Supported harnesses](harnesses.md#supported-harnesses) for all 5 built-in harnesses and sign-in commands, or add any [custom ACP harness](harnesses.md#custom-acp-harnesses).
 
-Mi never signs in for you and never touches a harness's credentials. Run `/harnesses` inside Mi to check installation and sign-in status.
+Mi never signs in for you, stores, or proxies a harness's credentials. Run `/harnesses` inside Mi to check installation and sign-in status.
 
 ## Install
 

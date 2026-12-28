@@ -14,7 +14,7 @@ Mi renders syntax-highlighted edit diffs inline in the transcript and includes a
 File edits and permission prompts render inline with syntax highlighting in split or unified layout.
 
 - Configure layout (`diffs.view`: `auto`, `split`, or `unified`) and line wrapping (`diffs.wrap`: `word` or `none`) in [`config.json`](configuration.md#diffs) or `/settings`.
-- Toggle wrapping anytime via `app.toggle.diffwrap` in the command palette (<kbd>ctrl+p</kbd>).
+- Toggle wrapping anytime by searching **Diff wrapping** in the command palette (<kbd>ctrl+p</kbd>), or bind `app.toggle.diffwrap` to a key in [`config.json`](keybindings.md#app).
 - Click the `+add -del` counter in the [session status bar](interface.md#session-status-bar) to inspect all files modified during the session with per-file `+`/`-` line counts.
 
 ---

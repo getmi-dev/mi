@@ -98,7 +98,7 @@ Pass a directory, `--continue` / `--fork`, `--prompt`, or `--mode`, or run `mi i
 
 ## Harnesses
 
-Mi supports **5 built-in harnesses** (Claude Code, Codex, Antigravity, Copilot, OpenCode) plus **any custom ACP CLI**. Sign in with each harness's own CLI—Mi never reads or stores vendor credentials. Run `/harnesses` inside Mi to check status, and see [Harnesses](docs/pages/harnesses.md#supported-harnesses) for the full list, sign-in commands, capabilities, sandbox support, and custom ACP setup.
+Mi supports **5 built-in harnesses** (Claude Code, Codex, Antigravity, Copilot, OpenCode) plus **any custom ACP CLI**. Sign in with each harness's own CLI—Mi never signs in for you, stores, or proxies vendor credentials. Run `/harnesses` inside Mi to check status, and see [Harnesses](docs/pages/harnesses.md#supported-harnesses) for the full list, sign-in commands, capabilities, sandbox support, and custom ACP setup.
 
 ## Features
 
@@ -140,7 +140,7 @@ See all six layouts and every border, splash, icon, and prompt option in [Stylin
 
 ## Privacy & security
 
-Nothing is collected about you. The only network traffic is each harness talking directly to its own vendor or configured provider, grammars and UI assets are bundled at build time (zero runtime downloads or auto-updates), and Mi automatically applies harness telemetry opt-outs alongside local guardrails (loopback-only IPC and scoped `sudo`). See [Privacy & security](docs/pages/privacy.md) for the full compliance sheet and opt-out table.
+Nothing is collected about you. Network traffic goes only to each harness's own vendor or configured provider (including direct read-only `/usage` quota checks), grammars and UI assets are bundled at build time (zero runtime downloads or auto-updates), and Mi automatically applies harness telemetry opt-outs alongside local guardrails (loopback-only IPC and scoped `sudo`). See [Privacy & security](docs/pages/privacy.md) for the full compliance sheet and opt-out table.
 
 ## Documentation
 

@@ -4,6 +4,27 @@ All notable changes to Mi are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Mi follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Cross-harness shared skills & global instructions sync:** `mi skills` / `/skills` for syncing and toggling `~/.agents/skills` across installed harnesses, and `mi instructions` / `/instructions` for syncing shared `AGENTS.md` (with optional per-harness sidecars).
+- **Native Claude Code & Codex quota refresh:** `/usage` and the session status bar refresh 5-hour, weekly, and per-model rate limits natively for Claude Code and Codex.
+- **Sectioned draft-mode `/settings` form:** Replaced the flat settings list with a sectioned draft-mode form covering both `config.json` and `style.toml` with live preview and fuzzy search.
+- **`builtinTools` configuration:** Opt out of individual or all built-in Mi MCP tools (`subagent`, `switch_harness`, `session_read`, `sudo`) in `config.json`, with zero MCP server `instructions` sent.
+
+### Changed
+
+- **One-line session status bar:** Replaced the vertical left sidebar with an optional one-line horizontal status bar (`sidebar.inspector`: `auto`, `top`, `bottom`, or `off`, auto-hidden inside Herdr, Rex, and cmux) with clickable subagents, modified files, and todos.
+- **OpenCode via ACP & direct `MiClient`:** Migrated the OpenCode driver to `opencode acp`, removed the in-process HTTP/SSE `packages/bridge` facade and `@opencode/client`/`@opencode/util` dependencies, and upgraded all built-in themes and palettes to native v2.
+- **Hardened `sudo` & read-only sandbox:** Simplified `sudo` to native OS dialogs (`pkexec` / SecurityAgent) with mandatory one-shot TUI confirmation, and hid and blocked `sudo` whenever any OS sandbox (`workspace-write` or `read-only`) is active.
+- **Trimmed worktrees:** Scoped built-in worktrees to isolated subagent worktrees (`@worker`, `worktree: true`) plus `/worktrees` inspection and safe auto-cleanup.
+
+### Removed
+
+- Dropped built-in drivers for Cursor, Fx, Kiro, Muse Code, and Pi (all remain supported via custom ACP entries under `harnesses` in `config.json`).
+- Removed the built-in `/diff` PR-review viewer (keeping inline edit diffs and modified-files summary), video player / Picture-in-Picture (keeping the image viewer and on-the-fly conversion), Blind Secrets Vault, `/stats` / `mi stats`, `/improve` / `mi improve`, built-in Git/PR forge commands (`/commit`, `/pr`), bundled Mi skills, plugin runtime / `PanelHost` / `mi trust`, built-in session tabs, attention audio / desktop notifications (keeping OSC 7501 status reporting), editor context scraping (keeping `$EDITOR`), and redundant slash commands, prompt stash, and pinned session slots.
+
 ## [0.1.0] - 2026-12-24
 
 Initial public alpha release of Mi — one open-source terminal UI for every coding agent harness.

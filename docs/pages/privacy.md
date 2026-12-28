@@ -11,7 +11,7 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 
 ## Network & local IPC
 
-- **Direct vendor traffic only:** The only network traffic leaving your machine is each harness talking directly to its own vendor or configured provider (using your existing accounts, enterprise contracts, and API keys), and any explicit `gh`/`glab` CLI commands you run or authorize via skills.
+- **Direct vendor traffic only:** The only network traffic leaving your machine is each harness talking directly to its own vendor or configured provider (using your existing accounts, enterprise contracts, and API keys), Mi's optional read-only Claude Code quota check (`GET https://api.anthropic.com/api/oauth/usage` with `redirect: "manual"` to populate `/usage`), and any explicit `gh`/`glab` CLI commands you run or authorize via skills.
 - **Lazy harness launch:** A harness CLI runs only once you use it.
 - **Loopback IPC only:** Mi's background host binds to `127.0.0.1` behind a per-user `0600` token; the shared UI daemon listens on a user-only `0600` Unix socket in a `0700` directory.
 
@@ -20,7 +20,7 @@ Mi collects nothing about you. It is MIT open source, makes zero runtime downloa
 **If the harness is allowed, Mi should be allowed.** Mi drives each vendor's official local CLI or SDK without modifying binaries, proxying credentials, or injecting hidden prompts—so existing enterprise agreements, zero-data-retention terms, and regional endpoints stay in force. Across every harness listed in [Harnesses](harnesses.md), Mi enforces four invariants:
 
 1. **Unmodified vendor CLIs** driven over their official local interface.
-2. **Credentials stay in vendor CLIs** — Mi never reads, stores, or proxies vendor auth tokens.
+2. **Credentials stay in vendor CLIs** — Mi never signs in for you, stores, logs, or proxies vendor auth tokens. (To refresh Claude Code `/usage` limits without spawning a session, Mi reads Claude Code's local OAuth token read-only to call Anthropic's `/api/oauth/usage` endpoint directly with redirects disabled; for Codex `/usage`, Mi checks `$CODEX_HOME/auth.json` auth mode locally before asking `codex app-server`.)
 3. **Zero system prompt injection** — harnesses keep their native prompts, rules, and policies. Mi's built-in MCP server sends no `instructions` block and can be disabled completely with `"builtinTools": false` in `config.json`.
 4. **No standing approvals** — Mi answers permission requests with single-use `once` or `reject` choices only, so your rules stay in charge.
 

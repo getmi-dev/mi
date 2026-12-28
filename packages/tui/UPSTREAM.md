@@ -25,8 +25,9 @@ in-process HTTP/SSE `packages/bridge` facade have been removed. Only `@opencode/
   `opencode.update`, the `updater` input, the home update banner), the v1 migration overlay.
 - MCP management: `dialog-mcp.tsx`, `feature-plugins/sidebar/mcp.tsx`, `context/client-mcp.tsx` and its experiment,
   the `mcp.list` command, the MCP failure toasts.
-- Plugin runtime, slots, `PanelHost`, and `@opencode/plugin`: removed entirely. The surviving built-in UI pieces (`HomeFooter`, `PromptFooter`, `Sidebar*`, `notifications`) are plain SolidJS components/hooks wired directly.
-- Features Mi's core host has no counterpart for (the bridge does not serve them):
+- Plugin runtime, slots, `PanelHost`, and `@opencode/plugin`: removed entirely. The surviving built-in UI pieces (`HomeFooter`, `PromptFooter`) are plain SolidJS components wired directly.
+- Vertical sidebar (`routes/session/sidebar.tsx` and `Sidebar*`): replaced by the optional one-line horizontal session status bar (`component/horizontal-session-status.tsx`).
+- Features Mi's core host has no counterpart for:
   - `/btw` (`feature-plugins/prompt/btw.tsx`), the goal pill and dialog (`feature-plugins/prompt/goal.tsx`,
     `/api/rpc/opencode.goal`), and upstream's stats plugin (`feature-plugins/system/stats.tsx`, `stats-data.ts`).
   - Background tools and jobs: the `session.background` command (ctrl+b) and its "move running work to the
@@ -57,56 +58,54 @@ in-process HTTP/SSE `packages/bridge` facade have been removed. Only `@opencode/
 - Tests for all of the above.
 
 Kept on purpose, although they are OpenCode-specific: rich media (`component/media/*`, `context/media.tsx`), because the
-transcript, prompt and session route use it throughout; usage limits (`/usage`, the sidebar limit and the prompt's
-"$x left", fed by the bridge's `/api/experimental/usage/limits`); the client-side "auto accept" permission setting;
-the `opencode` theme names; `OPENCODE_*` environment variables.
+transcript, prompt and session route use it throughout; usage limits (`/usage`, the session status bar limit and the prompt's
+"$x left", fed by `MiClient`'s `usage.limits`); the client-side "auto accept" permission setting;
+the `opencode` theme names.
 
 ## Changed
 
 - `package.json`: renamed to `@mi-code/tui`, depends on `@mi-code/core` (`workspace:*`) and `@opencode/theme@2.5.1`; dropped `@opencode/client`, `@opencode/schema`, `@opencode/util`, `@opencode/core`, `@opencode/ui`, `@opencode/simulation`, `@opencode/latex`, `@opencode/merman`; added `dev:fixture`.
 - `app.tsx`: `TuiInput.client` injects `MiClient` directly (no HTTP `fetch`, no SSE stream, no `packages/bridge`).
 - Branding: `logo.ts` (the Mi icon from `style/icon.ts`), terminal titles, crash screen and its issue link, epilogue
-  (`mi -s`), sidebar onboarding copy, permission prompt, docs link, `.opencode` project directories are
-  `.mi` (`util/config-directories.ts`,
-  `plugin/discovery.ts`). Global directories come from the caller's `Global.Service`.
+  (`mi -s`), permission prompt, docs link, `.opencode` project directories are `.mi` (`util/config-directories.ts`).
+  Global directories come from the caller's `Global.Service`.
 - Root workspace: catalog versions pinned as upstream, `overrides` for OpenTUI, Effect and Solid, the
   `solid-js@1.9.17` patch in `/patches`.
 
 - Usage limits are harness plan limits (`util/usage-limits.ts`, `component/usage.tsx`): budgets are keyed by harness
   provider ID, and a budget covering all models applies to the harness named by its `id` or its `models`, with no
   OpenCode Console gating or free-model exception. Without a model price, the share left of the limit sets the
-  low/out level. `/usage` lists only the current model's harness. Budgets the bridge marks `unit: "percent"` read as
-  "N% left", and a `label`ed budget is one plan window ("Codex · Weekly"): a row of its own in `/usage` and a line in
-  the sidebar Limit section (`harnessBudget`, `formatLeft`, `formatUsed`).
+  low/out level. `/usage` lists only the current model's harness. Budgets `MiClient` marks `unit: "percent"` read as
+  "N% left", and a `label`ed budget is one plan window ("Codex · Weekly"): a row of its own in `/usage` and a segment in
+  the one-line session status bar (`harnessBudget`, `formatLeft`, `formatUsed`).
 - Providers are harnesses: the model picker's empty state names the harnesses, `hasConnectedProvider` counts
   `opencode` (Mi's OpenCode harness) like any provider, the prompt reads `Build · Model · Harness`
   (`component/prompt/metadata.tsx`), and "Connect a provider" reads "No harness ready".
-- A running shell tool shows `metadata.output`, the output so far the bridge streams (`Shell` in
+- A running shell tool shows `metadata.output`, the output so far streamed from `mi host` (`Shell` in
   `routes/session/index.tsx`).
 
 ## Added
 
 - `/sessions` lists each harness's own sessions that Mi doesn't have yet below Mi's, under the harness's name
-  (`util/native-sessions.ts`, the bridge's `mi.native` RPC); selecting one imports it and opens it.
+  (`util/native-sessions.ts`, `client.api.native.list` / `native.import`); selecting one imports it and opens it.
 - `dev/fixture.ts` (`bun run dev:fixture`): the TUI against a fake in-process client built on `test/fixture/tui-client.ts`.
 - Permission mode: `util/permission-mode.ts`, `component/dialog-permission-mode.tsx`, `local.permissionMode` in
   `context/local.tsx`, the `mode.switch` command (`/mode`, `<leader>s`) and
   the mode after the model in the prompt. An open session's mode is `SessionInfo.metadata.permissionMode`, changed
-  with `PATCH /api/session/:id` `{ metadata: { permissionMode } }`; a mode picked before the session exists goes
+  with `client.api.session.update` (`{ metadata: { permissionMode } }`); a mode picked before the session exists goes
   into the create request's `metadata`. Sessions reporting a legacy `runtimeMode` read as the mode it stands for.
-- Permission rules: `permissions` in the `config.json` schema (`config/index.tsx`), read by the bridge. "Always allow"
+- Permission rules: `permissions` in the `config.json` schema (`config/index.tsx`), enforced by `packages/core`. "Always allow"
   reads "for this session" (`util/permission.ts`), and a tool call whose `metadata.permission.effect` is `deny` shows
   as denied (`routes/session/index.tsx` `InlineTool`).
 - Harnesses dialog: `component/dialog-harness.tsx` and `util/harness.ts`. The `provider.connect` command (`/harnesses`,
   `/login`, `/connect`) lists harnesses with their status, checks idle harnesses, and shows CLI sign-in instructions.
-  The model picker checks idle harnesses with no loaded models and shows "Checking…". Calls go through OpenCode's
-  generic RPC route (`client.api.rpc.call`, RPC ID `mi.harness`); check updates arrive as `rpc.mi.harness.updated`.
+  The model picker checks idle harnesses with no loaded models and shows "Checking…". Calls go through `MiClient`
+  (`client.api.harness.list` / `harness.check`); check updates arrive as `harness.updated` events.
 - Slash commands: `util/slash-commands.ts` (the catalog and overrides) and `component/prompt/slash.ts` build the
   prompt's commands for the current harness. The autocomplete and the prompt's submit resolve `/name` through it,
   so a harness command Mi covers is hidden, a renamed one is sent under its own name, and a typed Mi command runs.
-  `commands` in the `config.json` schema; fallback commands `status.show` (`/status`, `app.tsx`),
-  `mode.plan` (`/plan`, `app.tsx`) and `session.context` (`/context`, `routes/session/index.tsx`). `/effort` has
-  no slash command for a model without reasoning effort levels.
+  `commands` in the `config.json` schema; fallback commands `status.show` (`/status`, `app.tsx`) and
+  `mode.plan` (`/plan`, `app.tsx`). `/effort` has no slash command for a model without reasoning effort levels.
 
 - Styling (`src/style/`, tests in `test/style/`): `style.toml` and Omarchy colors. `schema.ts` (options, defaults,
   presets, validation, the starter file), `toml.ts` (line lookup, in-place edits), `palette.ts` (Omarchy `colors.toml`
@@ -122,7 +121,7 @@ the `opencode` theme names; `OPENCODE_*` environment variables.
     file, gradients), `routes/home.tsx` (show, tagline, align), `component/prompt/index.tsx`
     (border, padding, focus color, placeholder, footer items, status), `component/prompt/metadata.tsx` (ordered
     items and separator), `component/prompt/footer.tsx` (usage and hints items), `ui/dialog.tsx` (frame,
-    padding), `ui/toast.tsx` (frame), `routes/session/sidebar.tsx` and `component/session-frame.tsx` (width, frame),
+    padding), `ui/toast.tsx` (frame), `component/horizontal-session-status.tsx` and `component/session-frame.tsx` (status bar, frame),
     `routes/session/index.tsx` (transcript padding, message spacing, user message style, tool block and diff
     borders, tool icons and color, tool output default, reasoning default, assistant label, timestamps),
     `routes/session/message-parts.tsx` (reasoning color), `routes/session/permission.tsx` and `form.tsx` (prompt

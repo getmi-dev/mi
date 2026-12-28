@@ -7,7 +7,7 @@ description: Give every harness the same MCP servers from one place, in OpenCode
 
 # MCP servers
 
-Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy mcp add`, Copilot's own config). To share a server across harnesses, add it once under `mcp` in `~/.config/mi/config.json`, in OpenCode's format.
+Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy mcp add`, and Copilot's or OpenCode's own config). To share a server across harnesses, add it once under `mcp` in `~/.config/mi/config.json`, in OpenCode's format.
 
 ```json
 {

@@ -48,8 +48,8 @@ Run `/agents` (alias `/subagents`, `<leader>a`) to start a new main session with
 
 | Preset | Default mode | Permissions / isolation | What it's for |
 |---|---|---|---|
-| `reviewer` | `plan` | Read-only (`edit` denied; only read-only `git` commands allowed) | Reviewing diffs, PRs, and code for bugs, edge cases, and security issues |
-| `scout` | `plan` | Read-only (`edit` denied; read/search, read-only `git`, `rg`/`ls`/`find`/`wc`) | Exploring code paths or digesting large logs into concise summaries |
+| `reviewer` | `plan` | Read-only (`edit` denied; read/search, read-only `git`, `cat`/`head`/`tail`/`nl`/`sed -n`/`rg`/`ls`/`find`/`wc`/`pwd`) | Reviewing diffs, PRs, and code for bugs, edge cases, and security issues |
+| `scout` | `plan` | Same read-only floor as `reviewer` | Exploring code paths or digesting large logs into concise summaries |
 | `worker` | `build` | Own Git worktree on a new branch when run as a subagent (`worktree: true`) | Focused implementation tasks (tests, refactors, docs) |
 
 ## Writing, overriding, and disabling presets
@@ -96,7 +96,7 @@ and missing tests ordered by severity with file and line numbers.
 | `model` | no | Default model ID on that harness. |
 | `effort` | no | Reasoning effort (`low`, `medium`, `high`, `max`…). |
 | `worktree` | no | `true` runs the preset in its own Git worktree on a new branch when delegated as a subagent (default `false`; ignored for main sessions). |
-| `permissions` | no | Extra Mi [permission rules](permissions.md) (same action-map format as `config.json`; can only tighten the session policy, never loosen user `deny` or `ask` rules). |
+| `permissions` | no | Extra Mi [permission rules](permissions.md) (same action-map format as `config.json`; can only tighten the session policy to `deny` or `ask`, never loosen the session mode or user rules). |
 
 The Markdown body is the agent's instructions (passed natively per harness—no symlinks or vendor agent files written).
 

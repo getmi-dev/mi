@@ -21,7 +21,7 @@ A harness is a vendor's own coding agent. Mi drives each harness's official loca
 | **Custom ACP** | Any ACP CLI | That CLI's own sign-in | No | Auto (`_session/steering`) / `steers` | Handoff / native (when advertised) | Local + HTTP (or HTTP only) |
 
 - **Undo / fork:** "Native" rewinds or forks the vendor session directly. "Handoff" starts a fresh vendor session with the kept transcript handed over cleanly (file restoration via `/undo` works identically on every harness).
-- **Mid-turn steering:** When a harness doesn't steer mid-turn ("Queued"), prompts sent while it works wait in Mi's queue for the next turn.
+- **Mid-turn steering:** When a harness doesn't steer mid-turn (for example, a custom ACP CLI without `_session/steering` or `steers: true`), prompts sent while it works wait in Mi's queue for the next turn.
 - **Modes & agents:** `build` and `plan` [modes](sessions.md#build-and-plan-modes) (<kbd>shift+tab</kbd> or `/plan`) and [agent presets](agents.md) (main sessions and subagents) work uniformly across every harness.
 
 ## Global instructions (`AGENTS.md`)
@@ -43,6 +43,7 @@ Only user-facing differences and caveats are listed below. For protocol and driv
 - Keeps your `claude` settings, `CLAUDE.md`, skills, and MCP servers. Your own Claude `deny` rules still apply alongside Mi's [permission rules](permissions.md).
 - Supports Mi's [`sandbox`](permissions.md#sandbox) setting (`workspace-write` / `read-only` enables the Claude Code OS sandbox).
 - Offers reasoning efforts (`low` to `max`) where supported.
+- `/usage` displays your 5-hour, weekly, and per-model quota limits (refreshed live during sessions and via Anthropic's `/api/oauth/usage` endpoint).
 - Also loads your account's claude.ai connectors unless `ENABLE_CLAUDEAI_MCP_SERVERS=false` is set.
 
 ### Codex

@@ -15,7 +15,7 @@ Every session runs in either `build` or `plan` mode. Toggle anytime with <kbd>sh
 
 Unlike asking "make a plan first" in chat, `plan` mode enforces planning at the harness level:
 
-- **Hard read-only fence:** Claude Code, OpenCode, and ACP harnesses switch into their native read-only / plan modes until you return to `build`.
+- **Hard read-only fence:** Claude Code, OpenCode, and ACP harnesses switch into their native read-only / plan modes until you return to `build` (for ACP harnesses without a native `plan` mode, Mi enforces a read-only permission floor directly).
 - **Native planning workflow:** Codex switches into its native planning mode, asking structured clarifying questions and emitting a plan before editing.
 - **Zero-cost flip:** Press <kbd>shift+tab</kbd> again to return to `build` in the exact same conversation.
 
@@ -23,7 +23,7 @@ Unlike asking "make a plan first" in chat, `plan` mode enforces planning at the 
 
 `/undo` restores files changed by the last turn from per-turn shadow Git snapshots (`~/.local/share/mi/snapshots`, respecting `.gitignore` without touching your repo's Git state) and returns the prompt to the composer. Your edits to other files stay untouched. `/redo` restores it, and clicking any earlier user message lets you revert to that point.
 
-Your next prompt commits the undo: the transcript truncates and the harness rewinds natively (or starts a fresh session with a transcript handoff where native rewind isn't supported; see [Harnesses](harnesses.md#supported-harnesses)). Mi never snapshots `/` or your home directory.
+Your next prompt (or `/compact`) commits the undo: the transcript truncates and the harness rewinds natively (or starts a fresh session with a transcript handoff where native rewind isn't supported; see [Harnesses](harnesses.md#supported-harnesses)). Mi never snapshots `/` or your home directory.
 
 ## Fork
 

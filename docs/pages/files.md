@@ -23,7 +23,7 @@ Mi uses XDG directories, each with a `mi/` subfolder:
 | Path | Purpose |
 |---|---|
 | `config/config.json` | [Configuration](configuration.md) |
-| `config/AGENTS.md` | Default shared global developer instructions (falls back to `~/.agents/AGENTS.md` or `instructions.source`), synced via [`mi instructions`](cli.md#mi-instructions) / `/instructions` |
+| `config/AGENTS.md` | Default shared global developer instructions (overridden by `instructions.source` in `config.json`; falls back to `~/.agents/AGENTS.md` when absent), synced via [`mi instructions`](cli.md#mi-instructions) / `/instructions` |
 | `~/.agents/skills/` | Default shared skills directory (`skills.source`), synced across harnesses via [`mi skills`](cli.md#mi-skills) / `/skills` |
 | `config/AGENTS.<harness>.md` | Optional per-harness global instruction sidecar appended to `config/AGENTS.md` |
 | `config/style.toml` | [Styling](styling.md), created on first run |
@@ -33,6 +33,7 @@ Mi uses XDG directories, each with a `mi/` subfolder:
 | `<project>/.mi/permissions.json` | Shared project [permission rules](permissions.md) |
 | `<project>/.mi/permissions.local.json` | Personal project [permission overrides](permissions.md) (gitignored) |
 | `<project>/.mi/agents/*.md` | Project [agent presets](agents.md#writing-overriding-and-disabling-presets) (main sessions & subagents) |
+| `<project>/.mi/themes/*.json` | Project [custom themes](themes.md#custom-themes) |
 
 ## Data & logs
 

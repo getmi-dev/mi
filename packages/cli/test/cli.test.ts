@@ -5,6 +5,7 @@ import path from "node:path"
 import { HostClient, resolveConfigFile } from "@mi-code/core"
 import { readRuntime } from "@mi-code/core/host"
 import {
+  buildTuiArgs,
   createConfigStore,
   formatLogLine,
   parseCliArgs,
@@ -60,14 +61,27 @@ describe("resolveSelfBinary", () => {
 })
 
 describe("parseCliArgs", () => {
-  test("parses --agent / -a alongside prompt and mode flags", () => {
-    expect(parseCliArgs(["-a", "reviewer", "-p", "check diff"]).values).toMatchObject({
+  test("parses --agent / -a alongside prompt and mode flags and forwards them into TUI args", () => {
+    const first = parseCliArgs(["-a", "reviewer", "-p", "check diff"]).values
+    expect(first).toMatchObject({
       agent: "reviewer",
       prompt: "check diff",
     })
-    expect(parseCliArgs(["--agent", "plan", "--mode", "ask"]).values).toMatchObject({
+    expect(buildTuiArgs(first, "full-access")).toMatchObject({
+      agent: "reviewer",
+      prompt: "check diff",
+      permissionMode: "full-access",
+    })
+    const second = parseCliArgs(["--agent", "plan", "--mode", "ask", "-c", "--fork"]).values
+    expect(second).toMatchObject({
       agent: "plan",
       mode: "ask",
+    })
+    expect(buildTuiArgs(second, "ask")).toMatchObject({
+      agent: "plan",
+      continue: true,
+      fork: true,
+      permissionMode: "ask",
     })
   })
 })

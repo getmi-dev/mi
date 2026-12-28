@@ -40,11 +40,11 @@ In `~/.config/mi/config.json`:
 | `model.cycle_recent` / `model.cycle_recent_reverse` | `f2` / `shift+f2` | Cycle recent models |
 | `mode.cycle` | `shift+tab` | Toggle `build` and `plan` mode |
 | `mode.switch` | `<leader>s` | Permission mode |
-| `agent.list` | `<leader>a` | Subagent presets |
+| `agent.list` | `<leader>a` | Agent presets |
 | `effort.cycle` | `ctrl+t` | Cycle reasoning effort |
 | `terminal.suspend` | `ctrl+z` | Suspend to the shell |
 
-Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `theme.switch`, `theme.switch_mode`, `provider.connect`, `usage.show`, `status.show`, `session.verbosity.cycle`, `mode.plan`, `effort.list`, `help.show`, `worktrees.open`, `model.cycle_favorite`.
+Unbound by default (bind them yourself): `app.settings`, `app.debug_info`, `app.toggle.diffwrap`, `theme.switch`, `theme.switch_mode`, `provider.connect`, `usage.show`, `status.show`, `session.copy`, `session.copy.id`, `session.fork`, `session.verbosity.cycle`, `mode.plan`, `effort.list`, `help.show`, `worktrees.open`, `model.cycle_favorite`.
 
 ## Sessions
 

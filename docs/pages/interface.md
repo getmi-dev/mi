@@ -51,5 +51,5 @@ Press <kbd>↓</kbd> with an empty prompt to open an inline subagent picker abov
 
 ## Usage limits & alerts
 
-- **Plan limits (`/usage`):** Inspect quota windows and per-model breakdowns; Mi refreshes limits after each turn and warns when approaching a cap.
+- **Plan limits (`/usage`):** Inspect quota windows and per-model breakdowns for harnesses that report plan limits (Claude Code and Codex); Mi refreshes limits on `/usage` open and during/after turns, and warns when approaching a cap.
 - **Terminal status & alerts (OSC 7501):** Mi reports working, idle, and blocked (permission or question) state via OSC 7501 so terminals and session multiplexers (Herdr, Rex, etc.) can handle notifications, badges, and alert sounds natively.
