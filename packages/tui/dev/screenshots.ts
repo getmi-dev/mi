@@ -73,7 +73,7 @@ const main: SessionInfo = {
 
 const second: SessionInfo = {
   id: "ses_demo_second",
-  title: "Compact left sidebar",
+  title: "Compact status bar",
   projectID: project.id,
   location: { directory },
   agent: "build",

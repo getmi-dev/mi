@@ -13,7 +13,7 @@ Mi is a terminal UI for coding agent harnesses, heavily inspired by [OpenCode](h
 > **Early alpha.** Mi is my daily driver and under active development — expect rough edges, breaking changes, and bugs along the way. If you run into something unexpected, please [open an issue](https://github.com/getmi-dev/mi/issues).
 
 <figure class="preset-shot">
-  <img src="assets/presets/opencode-working.svg" alt="Mi terminal session showing the session inspector sidebar with modified files and bottom-docked context meter beside the transcript, edit diff, and left-bar prompt composer">
+  <img src="assets/presets/opencode-working.svg" alt="Mi terminal session showing the one-line top session status bar with modified files and context meter above the transcript, edit diff, and left-bar prompt composer">
 </figure>
 
 - **Every harness, one interface.** All [5 built-in harnesses](harnesses.md#supported-harnesses) (Claude Code, Codex, Antigravity, Copilot, OpenCode) and [custom ACP harnesses](harnesses.md#custom-acp-harnesses) appear in one model picker.
