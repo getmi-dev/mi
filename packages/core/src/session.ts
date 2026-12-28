@@ -11,7 +11,7 @@ import type {
   SessionMessageAssistantTool,
   SessionMessageInfo,
   TokenUsageInfo,
-} from "@opencode/client"
+} from "./types"
 import type { StartAgent } from "./agents"
 import type { Checkpoints } from "./checkpoints"
 import { extractMiToolName, isMiTool, type MiTool } from "./delegation"

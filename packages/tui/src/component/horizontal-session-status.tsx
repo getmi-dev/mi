@@ -1,4 +1,4 @@
-import type { SessionInfo } from "@opencode/client"
+import type { SessionInfo } from "../client"
 import { createMemo, For, Show } from "solid-js"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"

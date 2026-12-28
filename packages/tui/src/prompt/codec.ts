@@ -1,6 +1,4 @@
-import { mediaHashFromUri, type PromptAttachment } from "@opencode/client"
-import type { Prompt, PromptInput } from "@opencode/schema"
-import { Skill } from "@opencode/schema/skill"
+import { mediaHashFromUri, type Prompt, type PromptAttachment, type PromptInput } from "../client"
 import type { Types } from "effect"
 
 export type EditablePromptInput = Types.DeepMutable<PromptInput.Prompt>
@@ -30,7 +28,7 @@ export function projectedPromptInput(input: ProjectedPrompt): EditablePromptInpu
       mention: agent.mention ? { ...agent.mention } : undefined,
     })),
     skills: input.skills?.map((skill) => ({
-      id: Skill.ID.make(skill.id),
+      id: skill.id,
       mention: skill.mention ? { ...skill.mention } : undefined,
     })),
   }

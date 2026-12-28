@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { PermissionRequest, SessionInfo } from "@opencode/client"
+import type { PermissionRequest, SessionInfo } from "../src/client"
 import { createAppFixture } from "./fixture/app"
 import { directory, json } from "./fixture/tui-client"
 

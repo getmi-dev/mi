@@ -1,31 +1,10 @@
-// Mi: harness status and refresh. The bridge answers `mi.harness` calls on OpenCode's generic RPC route and reports
-// check updates as `rpc.mi.harness.updated` events. Shapes mirror packages/bridge/src/routes/harness.ts.
-import type { OpenCodeClient } from "@opencode/client"
+// Mi: harness status and refresh over MiClient.
+import { HARNESS_UPDATED_EVENT, type HarnessStatusKind, type HarnessView, type MiClient } from "../client"
 
-export const HARNESS_UPDATED = "rpc.mi.harness.updated"
+export const HARNESS_UPDATED = HARNESS_UPDATED_EVENT
 
-/** "idle": Mi keeps the harness off until a session uses it; `idle` holds its last checked status. */
-export type HarnessStatus =
-  | "not-installed"
-  | "disabled"
-  | "signed-in"
-  | "signed-out"
-  | "error"
-  | "warning"
-  | "ready"
-  | "idle"
-
-export type Harness = {
-  id: string
-  name: string
-  status: HarnessStatus
-  signedIn?: boolean
-  account?: string
-  plan?: string
-  message?: string
-  models: number
-  idle?: { status: HarnessStatus; checkedAt: string | null; checking: boolean }
-}
+export type HarnessStatus = HarnessStatusKind
+export type Harness = HarnessView
 
 /** When an idle harness was checked: the time today, else the date. */
 function checkedTime(iso: string, now = new Date()) {
@@ -123,13 +102,11 @@ export function harnessRowDisplay(
 export const needsCheck = (harness: Harness) =>
   harness.status === "idle" && harness.models === 0 && !harness.idle?.checking && !harness.idle?.checkedAt
 
-export function harnessApi(api: OpenCodeClient) {
-  const call = async <T>(method: string, input: Record<string, unknown> = {}) =>
-    (await api.rpc.call({ rpcID: "mi.harness", method, input: input as never })).output as T
+export function harnessApi(api: Pick<MiClient, "harness">) {
   return {
-    list: () => call<{ harnesses: Harness[] }>("list").then((result) => result.harnesses),
+    list: () => api.harness.list(),
     /** Checks idle harnesses (one, or every installed one) in the background; changes arrive as harness/provider updates. */
-    refresh: (id?: string) => call<{ harnesses: Harness[] }>("refresh", id ? { id } : {}).then((result) => result.harnesses),
-    get: (id: string) => call<Harness>("get", { id }),
+    refresh: (id?: string) => api.harness.refresh(id),
+    get: (id: string) => api.harness.get(id),
   }
 }

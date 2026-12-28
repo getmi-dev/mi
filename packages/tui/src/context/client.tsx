@@ -1,17 +1,14 @@
-import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client"
-import { createClientConnection } from "@opencode/client/solid"
 import { createGlobalEmitter } from "@solid-primitives/event-bus"
 import { onCleanup } from "solid-js"
+import { createClientConnection, type MiClient, type MiEvent } from "../client"
 import { createSimpleContext } from "./helper"
 import { createMediaCache } from "../util/media"
 import { useLog } from "./log"
 
 type ManagedService = {
-  reconnect: (signal: AbortSignal) => Promise<{ api: OpenCodeClient; url?: string; headers?: Record<string, string> }>
+  reconnect: (signal: AbortSignal) => Promise<{ api: MiClient; url?: string; headers?: Record<string, string> }>
   restart: () => Promise<void>
 }
-
-type ClientEventMap = { [Type in OpenCodeEvent["type"]]: Extract<OpenCodeEvent, { type: Type }> }
 
 export const {
   use: useClient,
@@ -20,7 +17,7 @@ export const {
 } = createSimpleContext({
   name: "Client",
   init: (props: {
-    api: OpenCodeClient
+    api: MiClient
     url?: string
     headers?: Record<string, string>
     service?: ManagedService
@@ -28,7 +25,7 @@ export const {
   }) => {
     const log = useLog({ component: "client" })
     const service = props.service
-    const events = createGlobalEmitter<ClientEventMap>()
+    const events = createGlobalEmitter<Record<string, MiEvent>>()
     let api = props.api
     let url = props.url
     let headers = props.headers
@@ -66,7 +63,7 @@ export const {
         return headers
       },
       event: {
-        on: events.on,
+        on: events.on as <E extends MiEvent = MiEvent>(type: string, handler: (event: E) => void) => () => void,
         listen: events.listen,
       },
       connection,

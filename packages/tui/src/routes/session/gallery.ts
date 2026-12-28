@@ -1,4 +1,4 @@
-import type { LocationRef, SessionMessageInfo } from "@opencode/client"
+import type { LocationRef, SessionMessageInfo } from "../../client"
 import { createMemo, createSignal, mapArray, onCleanup, type Accessor, type Signal } from "solid-js"
 import { collectSessionMedia, type MediaItem, type MentionedFiles } from "../../component/media/model"
 import { keepMediaItems } from "../../component/media/strip"

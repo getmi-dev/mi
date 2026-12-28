@@ -53,16 +53,6 @@ interface InstructionsStatusReport {
   readonly managedBrokenOrDrifted: ReadonlyArray<InstructionTargetStatus>
 }
 
-interface InstructionSyncResult {
-  readonly actions: ReadonlyArray<{
-    readonly id: string
-    readonly action: string
-    readonly backupPath?: string
-    readonly reason?: string
-  }>
-  readonly status: InstructionsStatusReport
-}
-
 function shorten(filePath: string): string {
   const home = os.homedir()
   if (filePath === home) return "~"
@@ -109,8 +99,7 @@ export function DialogInstructions() {
     setBusy(true)
     setError("")
     try {
-      const res = await client.api.rpc.call({ rpcID: "mi.host", method: "instructions.status", input: {} as never })
-      const next = res.output as InstructionsStatusReport
+      const next = await client.api.instructions.status()
       setReport(next)
       const listLen = showAll()
         ? next.targets.length
@@ -127,12 +116,7 @@ export function DialogInstructions() {
     setBusy(true)
     setError("")
     try {
-      const res = await client.api.rpc.call({
-        rpcID: "mi.host",
-        method: "instructions.sync",
-        input: input as never,
-      })
-      const result = res.output as InstructionSyncResult
+      const result = await client.api.instructions.sync(input)
       setReport(result.status)
       const linked = result.actions.filter((a) => a.action === "linked" || a.action === "updated").length
       const skipped = result.actions.filter((a) => a.action === "skipped").length
@@ -162,12 +146,7 @@ export function DialogInstructions() {
     setBusy(true)
     setError("")
     try {
-      const res = await client.api.rpc.call({
-        rpcID: "mi.host",
-        method: "instructions.unlink",
-        input: { harnesses: [harness] } as never,
-      })
-      const result = res.output as InstructionSyncResult
+      const result = await client.api.instructions.unlink({ harnesses: [harness] })
       setReport(result.status)
       const removed = result.actions.some((a) => a.action === "unlinked")
       toast.show({
@@ -185,12 +164,10 @@ export function DialogInstructions() {
     setBusy(true)
     setError("")
     try {
-      const res = await client.api.rpc.call({
-        rpcID: "mi.host",
-        method: "instructions.adopt",
-        input: { from: target.id, backup: Boolean(report()?.sourceExists) } as never,
+      const adopted = await client.api.instructions.adopt({
+        from: target.id,
+        backup: Boolean(report()?.sourceExists),
       })
-      const adopted = res.output as { readonly sourcePath?: string } | undefined
       const destDisplay = adopted?.sourcePath
         ? shorten(adopted.sourcePath)
         : report()?.sourcePath

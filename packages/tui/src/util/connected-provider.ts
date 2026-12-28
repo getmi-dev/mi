@@ -1,15 +1,12 @@
-import type { IntegrationInfo, ModelInfo, ProviderInfo } from "@opencode/client"
+import type { ModelInfo, ProviderInfo } from "../client"
 
-// Any stored or detected connection, or a listed provider with models. Mi: providers are harnesses, so T3's
-// OpenCode harness (`opencode`) counts like any other; upstream skips OpenCode's keyless catalog.
+// Any listed provider (harness) with at least one active model.
 export function hasConnectedProvider(input: {
-  integrations: readonly Pick<IntegrationInfo, "connections">[]
+  integrations?: readonly { connections: readonly unknown[] }[]
   providers: readonly Pick<ProviderInfo, "id">[]
   models: readonly Pick<ModelInfo, "providerID" | "status">[]
 }) {
-  if (input.integrations.some((integration) => integration.connections.length > 0)) return true
+  if (input.integrations?.some((integration) => integration.connections.length > 0)) return true
   const providers = new Set(input.providers.map((provider) => provider.id))
-  return input.models.some(
-    (model) => model.status !== "deprecated" && providers.has(model.providerID),
-  )
+  return input.models.some((model) => model.status !== "deprecated" && providers.has(model.providerID))
 }

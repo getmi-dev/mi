@@ -1,7 +1,7 @@
 import { createEffect, createSignal, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
 import { useKeyboard, useRenderer } from "@opentui/solid"
-import { createSessionRetention } from "@opencode/client/solid"
+import { createSessionRetention } from "../client"
 import { withTimestampedFallback } from "@opencode/util/session-title-fallback"
 import { forgetDraft } from "../component/prompt/draft-stash"
 import { anchorKey, type AnchorTarget } from "../routes/session/anchors"

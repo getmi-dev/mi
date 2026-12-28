@@ -1,7 +1,7 @@
 // An MCP server asking the user for input (MCP elicitation), as an OpenCode form: its JSON schema's fields become
 // form fields, and the answers go back typed as the schema says. A request to open a link becomes a form that names
 // it and asks the user to confirm when they are done.
-import type { FormField, FormInfo } from "@opencode/client"
+import type { FormField, FormInfo } from "./types"
 
 export interface Elicitation {
   readonly server: string

@@ -1,7 +1,6 @@
 import { createMemo, createResource, createSignal, onCleanup, onMount, Show } from "solid-js"
 import path from "path"
-import type { SessionInfo } from "@opencode/client"
-import { Project } from "@opencode/schema/project"
+import type { SessionInfo } from "../client"
 import { TextAttributes, type RGBA } from "@opentui/core"
 import { DIALOG_LIST_INSET, useDialog } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
@@ -62,7 +61,7 @@ export function DialogSessionList() {
           client.api.session.list({
             ...(allProjects
               ? {}
-              : current.project.id === Project.ID.global
+              : current.project.id === "global"
                 ? { directory: current.directory }
                 : {
                     project: current.project.id,

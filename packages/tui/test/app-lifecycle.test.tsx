@@ -3,7 +3,7 @@ import { createTestRenderer } from "@opentui/core/testing"
 import { Effect, FileSystem } from "effect"
 import { Global } from "@opencode/util/global"
 import { Writable } from "node:stream"
-import { createEventStream, createFetch, directory, json } from "./fixture/tui-client"
+import { createApi, createEventStream, createFetch, directory, json } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"
 import { createAppFixture } from "./fixture/app"
 import { waitForHighlightedFrame } from "./fixture/frame"
@@ -55,7 +55,7 @@ test("SIGHUP clears title and disposes scoped resources once", async () => {
     const task = Effect.runPromise(
       run({
         app: { name: "test", version: "test", channel: "test" },
-        server: { endpoint: { url: server.url.toString() } },
+        client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
         config: { get: async () => ({}), update: async () => ({}) },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: () => {} }),
         args: {},
@@ -133,7 +133,7 @@ test("session lifecycle updates the terminal title and prints the epilogue after
     const task = Effect.runPromise(
       run({
         app: { name: "test", version: "test", channel: "test" },
-        server: { endpoint: { url: server.url.toString() } },
+        client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
         config: { get: async () => ({}), update: async () => ({}) },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: () => {} }),
         args: { sessionID: "dummy" },
@@ -208,7 +208,7 @@ test("session title generated while an untitled session is loading remains visib
     const task = Effect.runPromise(
       run({
         app: { name: "test", version: "test", channel: "test" },
-        server: { endpoint: { url: server.url.toString() } },
+        client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
         config: { get: async () => ({}), update: async () => ({}) },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: () => {} }),
         args: { sessionID: "dummy" },
@@ -604,7 +604,7 @@ test("session startup prompt is submitted exactly once", async () => {
     const task = Effect.runPromise(
       run({
         app: { name: "test", version: "test", channel: "test" },
-        server: { endpoint: { url: server.url.toString() } },
+        client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
         config: { get: async () => ({}), update: async () => ({}) },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: () => {} }),
         args: { sessionID: "dummy", prompt: "RESUME_READY" },
@@ -980,7 +980,7 @@ test.skipIf(process.platform === "win32").each(["manual", "select"] as const)(
       const task = Effect.runPromise(
         run({
           app: { name: "test", version: "test", channel: "test" },
-          server: { endpoint: { url: server.url.toString() } },
+          client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
           config: {
             get: async () => ({
               animations: false,

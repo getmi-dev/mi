@@ -1,4 +1,4 @@
-import { mediaHashFromUri, type LocationRef, type PromptAttachment, type SessionMessageInfo } from "@opencode/client"
+import { mediaHashFromUri, type LocationRef, type PromptAttachment, type SessionMessageInfo } from "../../client"
 import path from "node:path"
 import { deduplicateVisibleImages } from "../../prompt/attachment"
 import { toolDisplayContent } from "../../util/tool-display"

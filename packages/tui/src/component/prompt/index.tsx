@@ -44,7 +44,7 @@ import {
   takeDraft,
 } from "./draft-stash"
 import { usePromptRestore } from "../../prompt/restore"
-import { Skill } from "@opencode/schema/skill"
+import type { SessionInboxDelivery } from "../../client"
 import { computePromptTraits } from "../../prompt/traits"
 import { expandPastedTextPlaceholders, expandTrackedPastedText } from "../../prompt/part"
 import { DialogPromptHistory } from "./history-search"
@@ -80,7 +80,6 @@ import { styledCommands, useSlashCatalog, useSlashConflicts } from "./slash"
 import { useInteractivity } from "../../context/interactivity"
 import { abbreviateHome } from "../../runtime"
 import { ConnectedPromptFooter } from "./footer"
-import type { SessionInbox } from "@opencode/schema/session-inbox"
 import {
   deduplicatePromptImages,
   preserveMentionlessPromptAttachments,
@@ -311,7 +310,7 @@ export function Prompt(props: PromptProps) {
     const result = await client.api.session.interrupt({ sessionID, resume: true })
     // A repeated press finds the execution already stopping and reports nothing interrupted.
     if (!takeBack || !result.interrupted) return
-    await client.api.experimental.session.wait({ sessionID })
+    await client.api.session.wait({ sessionID })
     const messages = data.session.message.list(sessionID)
     const index = messages.findLastIndex((message) => message.type === "user")
     const message = messages[index]
@@ -522,14 +521,9 @@ export function Prompt(props: PromptProps) {
               return
             }
             const enabled = sub === "enable" ? true : sub === "disable" ? false : undefined
-            void client.api.rpc
-              .call({
-                rpcID: "mi.host",
-                method: "skills.toggle",
-                input: { name: targetName, ...(enabled !== undefined ? { enabled } : {}) } as never,
-              })
-              .then((res) => {
-                const out = res.output as { name: string; enabled: boolean }
+            void client.api.skills
+              .toggle({ name: targetName, ...(enabled !== undefined ? { enabled } : {}) })
+              .then((out) => {
                 toast.show({
                   variant: out.enabled ? "success" : "info",
                   message: `${out.enabled ? "Enabled" : "Disabled"} skill ${out.name}`,
@@ -555,7 +549,7 @@ export function Prompt(props: PromptProps) {
                 const start = input.cursorOffset
                 const end = start + measure(text)
                 input.insertText(text + " ")
-                const part = { id: Skill.ID.make(skill), mention: { start, end, text } }
+                const part = { id: skill, mention: { start, end, text } }
                 const extmarkId = input.extmarks.create({
                   start,
                   end,
@@ -1084,7 +1078,7 @@ export function Prompt(props: PromptProps) {
   }))
 
   let submitting = false
-  async function submit(delivery: SessionInbox.Delivery = "steer") {
+  async function submit(delivery: SessionInboxDelivery = "steer") {
     if (disabled()) return false
     // Prevent overlapping invocations (e.g. a double-pressed Enter, or the
     // input's native onSubmit racing another dispatch). Without this guard,
@@ -1101,7 +1095,7 @@ export function Prompt(props: PromptProps) {
     }
   }
 
-  async function submitInner(delivery: SessionInbox.Delivery) {
+  async function submitInner(delivery: SessionInboxDelivery) {
     // IME: double-defer may fire before onContentChange flushes the last
     // composed character (e.g. Korean hangul) to the store, so read
     // plainText directly and sync before any downstream reads.

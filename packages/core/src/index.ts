@@ -1,5 +1,6 @@
 export { HostClient, HostError, type HostClientOptions, type HostConnection } from "./client"
 export { TRANSCRIPT_EVENTS, eventSessionId } from "./protocol"
+export * from "./types"
 export type { CoreEvent } from "./diff"
 export type { HostEvent, HarnessEntry, CreateInput } from "./core"
 export type { Agent, CommandInfo, CommandSource, SkillOrigin, HarnessStatus, ModelInfo, UsageWindow, NativeSession } from "./driver"

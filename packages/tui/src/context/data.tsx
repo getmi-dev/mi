@@ -1,13 +1,11 @@
-import { createData } from "@opencode/client/solid"
-import { withMediaRefs, type LocationRef } from "@opencode/client"
 import { createEffect, on, onCleanup } from "solid-js"
 import { createStore } from "solid-js/store"
+import { createData, locationKey, type FormWithLocation, type LocationRef } from "../client"
 import { createSimpleContext } from "./helper"
 import { useClient } from "./client"
 import { useConfig } from "../config"
 
-export { locationKey } from "@opencode/client/solid"
-export type { FormWithLocation } from "@opencode/client/solid"
+export { locationKey, type FormWithLocation }
 
 export const { use: useData, provider: DataProvider, context: DataContext } = createSimpleContext({
   name: "Data",
@@ -16,16 +14,13 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
     const config = useConfig()
     const transcriptMedia = () => config.data.session?.imagePreview !== false
     const data = createData({
-      // Only the transcript store reads stored media as `media:<hash>` refs; other callers keep inline bytes.
-      api: () => withMediaRefs(client.api),
+      api: () => client.api,
       event: client.event,
       connection: client.connection,
       directory: props.directory,
-      // Live tool events carry screenshots as inline base64, which open tabs would otherwise hold for the whole run.
-      // Read per event, so toggling previews applies to new results without a restart.
       omitToolFileData: () => !transcriptMedia(),
     })
-    // Turning previews on brings back the screenshots dropped while they were off.
+
     createEffect(
       on(
         transcriptMedia,
@@ -35,10 +30,9 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
         { defer: true },
       ),
     )
-    // Mi scopes host/bridge transcript events to watched sessions, so sessions created outside
-    // this window (subagents, other windows, CLI) emit `session.created` without their transcript
-    // stream. Undo the optimistic `sync.complete` marks `@opencode/client` sets on `session.created`
-    // so opening the session fetches its transcript and registers a bridge watch.
+
+    // Mi scopes host transcript events to watched sessions, so sessions created outside this
+    // window (subagents, other windows, CLI) emit `session.created` without their transcript stream.
     onCleanup(
       client.event.on("session.created", (event) => {
         if (data.session.creating(event.data.sessionID)) return
@@ -46,6 +40,7 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
         data.session.pending.invalidate(event.data.sessionID)
       }),
     )
+
     const [generatingTitles, setGeneratingTitles] = createStore<Record<string, boolean | undefined>>({})
     return {
       ...data,
@@ -53,7 +48,7 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
         ...data.location,
         async sync(ref?: LocationRef) {
           await data.location.syncInfo(ref)
-          await Promise.all([data.location.sync(ref), data.location.config.sync(ref)])
+          await data.location.sync(ref)
         },
       },
       session: {
@@ -66,7 +61,6 @@ export const { use: useData, provider: DataProvider, context: DataContext } = cr
             await client.api.session
               .update({ sessionID, title: "" })
               .then(() => {
-                // The HTTP response can beat the renamed event. Keep pending until the new title is projected locally.
                 data.session.invalidate(sessionID)
                 return data.session.sync(sessionID)
               })

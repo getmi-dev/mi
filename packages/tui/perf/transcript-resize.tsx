@@ -7,7 +7,7 @@
 // row; "bottom" stays on the tail-first mount. Prints the wall time of each resize (the resize event
 // plus the frame that lays it out and paints it) and the transcript rows and renderables mounted.
 import { ScrollBoxRenderable, type Renderable } from "@opentui/core"
-import type { SessionMessageInfo } from "@opencode/client"
+import type { SessionMessageInfo } from "../src/client"
 import { createAppFixture } from "../test/fixture/app"
 import { waitForHighlightedFrame } from "../test/fixture/frame"
 import { tmpdir } from "../test/fixture/fixture"

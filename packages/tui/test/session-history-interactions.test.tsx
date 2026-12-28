@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { ScrollBoxRenderable, type Renderable } from "@opentui/core"
 import { TestRecorder } from "@opentui/core/testing"
-import type { SessionMessageInfo } from "@opencode/client"
+import type { SessionMessageInfo } from "../src/client"
 import { createAppFixture } from "./fixture/app"
 import { tmpdir } from "./fixture/fixture"
 import { directory, json } from "./fixture/tui-client"

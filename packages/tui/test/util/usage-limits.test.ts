@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test"
-import type { UsageLimitsBudget, UsageLimitsInfo } from "@opencode/client"
+import type { UsageLimitsBudget, UsageLimitsInfo } from "../../src/client"
 import {
   formatDollars,
   formatLeft,
@@ -101,7 +101,7 @@ describe("util.usage-limits", () => {
     const dollars = budget({ id: "codex", spent: 44, limit: 50 })
     expect(harnessBudget(window)).toEqual({ unit: "percent", label: "Codex · Weekly" })
     expect(harnessBudget(dollars)).toEqual({ unit: undefined, label: undefined })
-    expect(harnessBudget({ ...dollars, unit: "tokens", label: 3 } as UsageLimitsBudget)).toEqual({
+    expect(harnessBudget({ ...dollars, unit: "tokens", label: 3 } as unknown as UsageLimitsBudget)).toEqual({
       unit: undefined,
       label: undefined,
     })

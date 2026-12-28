@@ -1,47 +1,26 @@
-// Cross-layer integration tests: Bridge (HTTP + SSE) -> Core -> LiveSession -> real harness drivers
+// Cross-layer integration tests: Core -> LiveSession -> real harness drivers
 // across all three transport families (ACP over real stdio pipes, Codex JSON-RPC over real stdio pipes,
 // and OpenCode over a real loopback HTTP/SSE server).
 import { describe, expect, test } from "bun:test"
 import path from "node:path"
-import { OpenCode } from "@opencode/client"
-import { HostError, type CoreEvent, type HostConnection, type HostEvent } from "@mi-code/core"
-import { Core, NotFound } from "../../core/src/core"
-import type { Driver } from "../../core/src/driver"
-import { CodexDriver } from "../../core/src/drivers/codex"
-import { CustomAcpDriver } from "../../core/src/drivers/custom-acp"
-import { OpenCodeDriver } from "../../core/src/drivers/opencode"
-import { StdioRpc } from "../../core/src/drivers/stdio-rpc"
-import { methods } from "../../core/src/methods"
-import { tmpdir, waitUntil } from "../../core/test/fixture"
-import { Bridge } from "../src/bridge"
+import { createOpenCodeClient } from "../src/drivers/opencode-client"
+import { Core } from "../src/core"
+import type { CoreEvent } from "../src/diff"
+import type { Driver } from "../src/driver"
+import { CodexDriver } from "../src/drivers/codex"
+import { CustomAcpDriver } from "../src/drivers/custom-acp"
+import { OpenCodeDriver } from "../src/drivers/opencode"
+import { StdioRpc } from "../src/drivers/stdio-rpc"
+import { tmpdir, waitUntil } from "./fixture"
 
-function connectHost(core: Core): HostConnection {
-  const table = methods(core, { stop: () => {}, pid: process.pid, build: "test", clients: () => 1 }) as Record<
-    string,
-    (params: unknown) => unknown
-  >
-  const call = async (method: string, params?: unknown) => {
-    try {
-      return (await table[method]!(params ?? {})) ?? null
-    } catch (error) {
-      if (error instanceof NotFound) throw new HostError(error.message, 404, error.tag)
-      throw new HostError(error instanceof Error ? error.message : String(error), 400)
-    }
-  }
-  return {
-    call: call as HostConnection["call"],
-    onEvents: (listener: (events: ReadonlyArray<HostEvent>) => void) => core.subscribe(listener),
-    onReconnect: () => () => true,
-  }
-}
-
-async function withStack(drivers: ReadonlyArray<Driver>, run: (ctx: {
-  readonly project: string
-  readonly core: Core
-  readonly bridge: Bridge
-  readonly events: CoreEvent[]
-  call(method: string, pathname: string, body?: unknown): Promise<{ status: number; body: any }>
-}) => Promise<void>) {
+async function withStack(
+  drivers: ReadonlyArray<Driver>,
+  run: (ctx: {
+    readonly project: string
+    readonly core: Core
+    readonly events: CoreEvent[]
+  }) => Promise<void>,
+) {
   await using root = tmpdir("mi-int-root-")
   await using project = tmpdir("mi-int-proj-")
   const core = new Core({
@@ -51,30 +30,19 @@ async function withStack(drivers: ReadonlyArray<Driver>, run: (ctx: {
     drivers,
     flushMs: 0,
   })
-  const bridge = new Bridge({ host: connectHost(core), directory: project.path, dataDir: root.path, mode: "ask" })
   const events: CoreEvent[] = []
-  const origEmit = bridge.events.emit.bind(bridge.events)
-  bridge.events.emit = (event) => {
-    events.push(event)
-    origEmit(event)
-  }
-  const call = async (method: string, pathname: string, body?: unknown) => {
-    const response = await bridge.fetch(`http://mi.localhost${pathname}`, {
-      method,
-      ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
-    })
-    const text = await response.text()
-    return { status: response.status, body: text ? JSON.parse(text) : undefined }
-  }
+  const unsub = core.subscribe((batch) => {
+    for (const event of batch) events.push(event)
+  })
   try {
-    await run({ project: project.path, core, bridge, events, call })
+    await run({ project: project.path, core, events })
   } finally {
-    bridge.close()
+    unsub()
     await core.close()
   }
 }
 
-describe("Bridge -> Core -> real harness drivers", () => {
+describe("Core -> real harness drivers", () => {
   test("ACP driver over real stdio pipes: session -> prompt -> permission reply -> completed tool & reply", async () => {
     const acpChild = `
       process.stdout.write("ACP banner line\\n");
@@ -154,22 +122,21 @@ describe("Bridge -> Core -> real harness drivers", () => {
       { executable: () => process.execPath, killTimeoutMs: 50 },
     )
 
-    await withStack([driver], async ({ call, events }) => {
-      const created = await call("POST", "/api/session", { model: { providerID: "acp-int", id: "default" } })
-      expect(created.status).toBe(200)
-      const sid = created.body.data.id as string
+    await withStack([driver], async ({ project, core, events }) => {
+      const created = core.create({ directory: project, harness: "acp-int", model: "default", mode: "ask" })
+      const sid = created.id
 
-      expect((await call("POST", `/api/session/${sid}/prompt`, { id: "msg_1", text: "list files" })).status).toBe(200)
+      await core.prompt(sid, { id: "msg_1", text: "list files", files: [], delivery: "steer" })
       await waitUntil(() => events.some((e) => e.type === "permission.asked"))
-      const perms = (await call("GET", `/api/session/${sid}/permission`)).body.data as Array<{ id: string; action: string }>
+      const perms = core.permissions(sid)
       expect(perms).toMatchObject([{ action: "shell" }])
 
-      expect((await call("POST", `/api/session/${sid}/permission/${perms[0]!.id}/reply`, { decision: "once" })).status).toBe(204)
+      expect(core.session(sid).reply(perms[0]!.id, { decision: "once" })).toBe(true)
       await waitUntil(() => events.some((e) => e.type === "session.execution.succeeded"))
 
-      const messages = (await call("GET", `/api/session/${sid}/message`)).body.data
+      const messages = core.messages(sid)
       expect(messages).toHaveLength(2)
-      expect(messages[0]).toMatchObject({
+      expect(messages[1]).toMatchObject({
         type: "assistant",
         finish: "stop",
         content: [
@@ -246,21 +213,20 @@ describe("Bridge -> Core -> real harness drivers", () => {
         }),
     })
 
-    await withStack([driver], async ({ call, events }) => {
-      const created = await call("POST", "/api/session", { model: { providerID: "codex", id: "gpt-5.4" } })
-      expect(created.status).toBe(200)
-      const sid = created.body.data.id as string
+    await withStack([driver], async ({ project, core, events }) => {
+      const created = core.create({ directory: project, harness: "codex", model: "gpt-5.4", mode: "ask" })
+      const sid = created.id
 
-      expect((await call("POST", `/api/session/${sid}/prompt`, { id: "msg_1", text: "run echo" })).status).toBe(200)
+      await core.prompt(sid, { id: "msg_1", text: "run echo", files: [], delivery: "steer" })
       await waitUntil(() => events.some((e) => e.type === "permission.asked"))
-      const perms = (await call("GET", `/api/session/${sid}/permission`)).body.data as Array<{ id: string; action: string }>
+      const perms = core.permissions(sid)
       expect(perms).toMatchObject([{ action: "shell" }])
 
-      expect((await call("POST", `/api/session/${sid}/permission/${perms[0]!.id}/reply`, { decision: "once" })).status).toBe(204)
+      expect(core.session(sid).reply(perms[0]!.id, { decision: "once" })).toBe(true)
       await waitUntil(() => events.some((e) => e.type === "session.execution.succeeded"))
 
-      const messages = (await call("GET", `/api/session/${sid}/message`)).body.data
-      expect(messages[0]).toMatchObject({
+      const messages = core.messages(sid)
+      expect(messages[1]).toMatchObject({
         type: "assistant",
         finish: "stop",
         content: [
@@ -364,7 +330,7 @@ describe("Bridge -> Core -> real harness drivers", () => {
           return {
             url: baseUrl,
             password: "test",
-            client: OpenCode.make({ baseUrl }),
+            client: createOpenCodeClient({ baseUrl }),
             get running() {
               return running
             },
@@ -378,21 +344,20 @@ describe("Bridge -> Core -> real harness drivers", () => {
         },
       })
 
-      await withStack([driver], async ({ call, events }) => {
-        const created = await call("POST", "/api/session", { model: { providerID: "opencode", id: "anthropic/claude-sonnet-4-6" } })
-        expect(created.status).toBe(200)
-        const sid = created.body.data.id as string
+      await withStack([driver], async ({ project, core, events }) => {
+        const created = core.create({ directory: project, harness: "opencode", model: "anthropic/claude-sonnet-4-6", mode: "ask" })
+        const sid = created.id
 
-        expect((await call("POST", `/api/session/${sid}/prompt`, { id: "msg_1", text: "check" })).status).toBe(200)
+        await core.prompt(sid, { id: "msg_1", text: "check", files: [], delivery: "steer" })
         await waitUntil(() => events.some((e) => e.type === "permission.asked"))
-        const perms = (await call("GET", `/api/session/${sid}/permission`)).body.data as Array<{ id: string; action: string }>
+        const perms = core.permissions(sid)
         expect(perms).toHaveLength(1)
 
-        expect((await call("POST", `/api/session/${sid}/permission/${perms[0]!.id}/reply`, { decision: "once" })).status).toBe(204)
+        expect(core.session(sid).reply(perms[0]!.id, { decision: "once" })).toBe(true)
         await waitUntil(() => events.some((e) => e.type === "session.execution.succeeded"))
 
-        const messages = (await call("GET", `/api/session/${sid}/message`)).body.data
-        expect(messages[0]).toMatchObject({
+        const messages = core.messages(sid)
+        expect(messages[1]).toMatchObject({
           type: "assistant",
           finish: "stop",
           content: [{ type: "text", text: "oc:once" }],

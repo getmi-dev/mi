@@ -8,7 +8,6 @@ export function useConnected() {
   const location = useLocation()
   return createMemo(() =>
     hasConnectedProvider({
-      integrations: data.location.integration.list(location.ref) ?? [],
       providers: data.location.provider.list(location.ref) ?? [],
       models: data.location.model.list(location.ref) ?? [],
     }),

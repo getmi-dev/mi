@@ -1,4 +1,4 @@
-import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
+import type { SessionMessageAssistant, SessionMessageInfo } from "../../../client"
 import { groupEntries, mergeGroups, splitGroups, type GroupNode } from "./tree"
 
 export type PartRef = {
@@ -102,7 +102,7 @@ export function instructionPaths(message: SessionMessageInfo | undefined): strin
   const instruction = message.metadata?.instruction
   if (typeof instruction !== "object" || instruction === null || Array.isArray(instruction)) return []
   return Array.isArray(instruction.paths)
-    ? instruction.paths.filter((path): path is string => typeof path === "string")
+    ? instruction.paths.filter((path: unknown): path is string => typeof path === "string")
     : []
 }
 

@@ -1,4 +1,4 @@
-import { isFileNotFoundError, mediaHashFromUri, type LocationRef } from "@opencode/client"
+import { isFileNotFoundError, mediaHashFromUri, type LocationRef } from "../../client"
 import { stat } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"

@@ -6,9 +6,9 @@
 - Version: 2.5.1
 - Commit: `b8c9dafa77fadf69307244ac8c0f887a4558b43b`
 
-The TUI stays an OpenCode client. It talks to the Mi bridge through OpenCode's HTTP API and event stream, using
-the published `@opencode/{client,schema,theme,util}@2.5.1` packages. Keep the diff small; every change below is
-marked `Mi:` in a comment where it is not a plain deletion.
+The TUI talks directly to Mi's `HostConnection` through its own typed `MiClient` and SolidJS reactive data store
+(`src/client/`), using Mi's domain types from `@mi-code/core`. `@opencode/client`, `@opencode/schema`, and the
+in-process HTTP/SSE `packages/bridge` facade have been removed. Only `@opencode/{theme,util}@2.5.1` remain.
 
 ## Removed
 
@@ -35,7 +35,7 @@ marked `Mi:` in a comment where it is not a plain deletion.
     The composer keeps the subagents (`session.child.first`, `down`) tab.
   - Persistent terminal panes: `context/session-terminals.tsx`, `component/terminal-pane.tsx`,
     `routes/session/composer/terminals-tab.tsx`, `persistentPty` client wiring in `context/client.tsx`, and the
-    `/terminal` / `terminal.{toggle,select,close}` commands (`packages/bridge` reports `persistentPty: false`).
+    `/terminal` / `terminal.{toggle,select,close}` commands (`src/client/host.ts` reports `persistentPty: false`).
   - `/open` and multi-project switching (`component/dialog-open.tsx`), upstream `/reload` (`location.reload`;
     replaced by Mi's `app.reload` via `TuiInput.reload`), `/restart` (`service.restart`), `/status`
     (`component/dialog-status.tsx`, which only listed MCP servers; its `<leader>s` now opens the mode dialog).
@@ -63,16 +63,8 @@ the `opencode` theme names; `OPENCODE_*` environment variables.
 
 ## Changed
 
-- `package.json`: renamed to `@mi-code/tui`, `workspace:*` replaced by exact `@opencode/*@2.5.1`, dropped
-  `@opencode/core`, `@opencode/ui`, `@opencode/simulation`, `@opencode/latex`, `@opencode/merman`; added `dev:fixture`.
-  `tsconfig.json` has no project reference to `../core`.
-- `@opencode/core` helper vendored: `src/util/slug.ts` (from `core/src/util/slug.ts`).
-- Syntax grammars load from disk, never from the network: `routes/session/index.tsx` registers
-  `localParsers(parsers.parsers)` (`util/grammars.ts`), which maps the URLs in `parsers-config.ts` to the files
-  `scripts/grammars.ts` fetched and drops parsers without them. `parsers-config.ts` is unchanged; re-pin with
-  `bun scripts/grammars.ts --update` after merging upstream changes to it.
-- `app.tsx`: `TuiInput.server.fetch` injects the fetch used for every request and the event stream (the bridge runs
-  in-process). Defaults to `noTimeoutFetch`.
+- `package.json`: renamed to `@mi-code/tui`, depends on `@mi-code/core` (`workspace:*`) and `@opencode/{theme,util}@2.5.1`; dropped `@opencode/client`, `@opencode/schema`, `@opencode/core`, `@opencode/ui`, `@opencode/simulation`, `@opencode/latex`, `@opencode/merman`; added `dev:fixture`.
+- `app.tsx`: `TuiInput.client` injects `MiClient` directly (no HTTP `fetch`, no SSE stream, no `packages/bridge`).
 - Branding: `logo.ts` (the Mi icon from `style/icon.ts`), terminal titles, crash screen and its issue link, epilogue
   (`mi -s`), sidebar onboarding copy, permission prompt, docs link, `.opencode` project directories are
   `.mi` (`util/config-directories.ts`,

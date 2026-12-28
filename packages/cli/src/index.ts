@@ -1,14 +1,12 @@
 #!/usr/bin/env bun
 // mi [directory] [--session <id>] [--prompt <text>]
-// Runs the TUI at once; the bridge serves it the OpenCode API from Mi's host, which runs every session and which
-// this window attaches to (or launches) in the background.
+// Runs the TUI at once, talking directly to Mi's background host which runs every session.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 // Registers the Solid JSX transform before the TUI loads, so mi runs from any directory.
 // The compiled binary is transformed at build time and replaces this import with an empty module.
 import "@mi-code/tui/preload"
 import { Cause, Effect } from "effect"
-import { Bridge } from "@mi-code/bridge"
 import { HostClient, miDirs, resolveConfigFile, type Mode } from "@mi-code/core"
 import pkg from "../package.json"
 import { execReplace } from "./exec"
@@ -131,7 +129,7 @@ const windowEnv = Object.fromEntries(
 )
 
 const host = new HostClient({ dirs, build: resolveBuildId(isBuilt, pkg.version), command: hostCommand, log })
-const bridge = new Bridge({ host, directory, env: windowEnv, mode, version: pkg.version, dataDir: dirs.data, log })
+let client: { close?(): void; notify?(toast: { title?: string; message: string; variant: "info" | "success" | "warning" | "error" }): void } | undefined
 
 let reported = false
 const reportOnExit = (error: unknown) => {
@@ -145,7 +143,7 @@ const reportOnExit = (error: unknown) => {
 }
 
 const shutdown = () => {
-  bridge.close()
+  client?.close?.()
   host.close()
 }
 
@@ -257,13 +255,24 @@ async function relaunch(sessionID: string | undefined): Promise<never> {
 
 async function main() {
   process.chdir(directory)
+  const { createHostClient, run } = await import("@mi-code/tui")
+  const miClient = createHostClient({
+    host,
+    directory,
+    env: windowEnv,
+    mode,
+    version: pkg.version,
+    dataDir: dirs.data,
+    log,
+  })
+  client = miClient
   // In the background: requests wait for the connection, and the TUI renders meanwhile.
   const started = performance.now()
   void host.connect().then(
     () => log("host connected", { ms: Math.round(performance.now() - started) }),
     (error: unknown) => {
       log("host failed to start", { error: errorDetail(error) })
-      bridge.notify({ title: "Mi", message: error instanceof Error ? error.message : String(error), variant: "error" })
+      miClient.notify?.({ title: "Mi", message: error instanceof Error ? error.message : String(error), variant: "error" })
     },
   )
   const config = createConfigStore(configPath, log)
@@ -271,12 +280,11 @@ async function main() {
   await ensureEmbeddedGrammars(isBuilt, dirs.cache, log)
 
   let reload: { sessionID: string | undefined } | undefined
-  const { run } = await import("@mi-code/tui")
   const exit = await Effect.runPromiseExit(
     run({
       app: { name: "mi", version: pkg.version, channel: "latest" },
-      // Requests go through the in-process fetch; the URL only names the origin.
-      server: { endpoint: { url: "http://mi.localhost" }, fetch: bridge.fetch as typeof globalThis.fetch, local: true },
+      client: miClient,
+      local: true,
       config,
       // style.toml and themes/*.toml in the config directory; the theme lives there instead of config.json.
       style: true,

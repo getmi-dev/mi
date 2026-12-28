@@ -76,9 +76,7 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
   onMount(() => dialog.setSize("xlarge"))
 
   function runCleanup(input: { apply: boolean; manual?: boolean }) {
-    return client.api.rpc
-      .call({ rpcID: "mi.worktree", method: "cleanup", input: input as never })
-      .then((response) => response.output as WorktreeCleanup)
+    return client.api.worktree.cleanup(input)
   }
 
   function reportCleanup(result: WorktreeCleanup) {
@@ -154,9 +152,9 @@ export function DialogWorkspaces(props: DialogWorkspacesProps) {
     () => (props.fixture || props.initialRemoving ? undefined : props.projectID),
     async (_projectID, info): Promise<ReadonlyArray<WorktreeItem> | undefined> => {
       try {
-        const response = await client.api.rpc.call({ rpcID: "mi.worktree", method: "list", input: {} as never })
+        const list = await client.api.worktree.list()
         setLoadError(undefined)
-        return (response.output as WorktreeItem[]) ?? []
+        return list ?? []
       } catch (error) {
         setLoadError(error)
         return info.value

@@ -3,7 +3,7 @@ import { type Renderable, ScrollBoxRenderable } from "@opentui/core"
 import { createTestRenderer } from "@opentui/core/testing"
 import { Effect, FileSystem } from "effect"
 import { Global } from "@opencode/util/global"
-import { createEventStream, createFetch, directory, json } from "./fixture/tui-client"
+import { createApi, createEventStream, createFetch, directory, json } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"
 
 test.each([40])("shell completion notices do not navigate at width %s", async (width) => {
@@ -89,7 +89,7 @@ test.each([40])("shell completion notices do not navigate at width %s", async (w
   const task = Effect.runPromise(
     run({
       app: { name: "test", version: "test", channel: "test" },
-      server: { endpoint: { url: server.url.toString() } },
+      client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
       config: {
         get: async () => ({ animations: false, sidebar: { inspector: "off" } }),
         update: async () => ({}),
@@ -172,7 +172,7 @@ test.each([40])("subagent completion notices navigate to the child session at wi
   const task = Effect.runPromise(
     run({
       app: { name: "test", version: "test", channel: "test" },
-      server: { endpoint: { url: server.url.toString() } },
+      client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
       config: {
         get: async () => ({ animations: false, sidebar: { inspector: "off" } }),
         update: async () => ({}),

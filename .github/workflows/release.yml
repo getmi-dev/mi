@@ -28,7 +28,6 @@ jobs:
             const files = [
               "package.json",
               "packages/core/package.json",
-              "packages/bridge/package.json",
               "packages/tui/package.json",
               "packages/cli/package.json",
             ]

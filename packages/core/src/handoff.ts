@@ -2,7 +2,7 @@
 // the others did; the first prompt it gets starts with that part of the transcript, as text, newest kept when it is
 // long. This is the only text Mi ever adds to a prompt, and the transcript says when it happens. What it leaves out,
 // the harness can page back through with Mi's `session_read` tool (`readTranscript`).
-import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo } from "@opencode/client"
+import type { SessionMessageAssistant, SessionMessageAssistantTool, SessionMessageInfo } from "./types"
 
 /** About 16k tokens. */
 export const HANDOFF_CHARS = 64_000

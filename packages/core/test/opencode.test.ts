@@ -3,15 +3,14 @@ import { mkdtempSync, rmSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import {
-  OpenCode,
+  createOpenCodeClient,
   type CredentialEntry,
-  type FormInfo,
   type IntegrationInfo,
-  type ModelInfo as OpenCodeModelInfo,
-  type ProviderInfo,
-  type SessionInfo,
-  type SessionMessageInfo,
-} from "@opencode/client"
+  type OpenCodeModelInfo,
+  type OpenCodeProviderInfo as ProviderInfo,
+  type OpenCodeSessionInfo as SessionInfo,
+} from "../src/drivers/opencode-client"
+import type { FormInfo, SessionMessageInfo } from "../src/types"
 import { Core } from "../src/core"
 import { MI_TOOL_TIMEOUT_S } from "../src/delegation"
 import {
@@ -375,7 +374,7 @@ class FakeOpenCodeServer {
         const exited = new Promise<{ code: number | null; stderr: string }>((resolve) => {
           resolveExit = resolve
         })
-        const client = OpenCode.make({
+        const client = createOpenCodeClient({
           baseUrl: this.url,
           headers: { Authorization: basicAuthHeader(this.password) },
         })

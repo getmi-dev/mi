@@ -34,11 +34,10 @@ export function Home() {
   const forms = createMemo(() => data.session.form.list("global", currentLocation()) ?? [])
   const showHarnessHint = createMemo(() => {
     const loc = currentLocation()
-    const integrations = data.location.integration.list(loc)
     const providers = data.location.provider.list(loc)
     const models = data.location.model.list(loc)
-    if (!integrations || !providers || !models) return false
-    return !hasConnectedProvider({ integrations, providers, models })
+    if (!providers || !models) return false
+    return !hasConnectedProvider({ providers, models })
   })
   let sent = false
 

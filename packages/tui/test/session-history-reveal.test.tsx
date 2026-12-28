@@ -2,8 +2,8 @@ import { expect, test } from "bun:test"
 import { createTestRenderer, TestRecorder } from "@opentui/core/testing"
 import { Effect, FileSystem } from "effect"
 import { Global } from "@opencode/util/global"
-import type { SessionMessageInfo } from "@opencode/client"
-import { createEventStream, createFetch, directory, json } from "./fixture/tui-client"
+import type { SessionMessageInfo } from "../src/client"
+import { createApi, createEventStream, createFetch, directory, json } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"
 import { waitForHighlightedFrame } from "./fixture/frame"
 
@@ -72,7 +72,7 @@ test.each([
     const task = Effect.runPromise(
       run({
         app: { name: "test", version: "test", channel: "test" },
-        server: { endpoint: { url: server.url.toString() } },
+        client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
         config: { get: async () => ({ animations: false, sidebar: { inspector: "off" } }), update: async () => ({}) },
         args: { sessionID: session.id },
         terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
