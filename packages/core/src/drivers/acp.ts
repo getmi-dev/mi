@@ -396,6 +396,7 @@ export interface ElicitationRequest {
   readonly mode?: string
   readonly requestedSchema?: unknown
   readonly url?: string
+  readonly _meta?: Record<string, unknown>
 }
 
 export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements DriverSession {

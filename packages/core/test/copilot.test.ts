@@ -31,7 +31,7 @@ function sessionState() {
 const copilotEvent = (scripted: ScriptedAcpAgent, type: string, data: Record<string, unknown> = {}, agentId?: string) =>
   scripted.notify("_github.com/copilot/sessionEvent", { sessionId: scripted.sid, type, ...(agentId ? { agentId } : {}), data })
 
-function start(options: { resume?: string; agent?: "build" | "plan"; model?: string; mcpServers?: McpServer[]; failNew?: unknown; customAgent?: StartAgent } = {}) {
+function start(options: { resume?: string; agent?: "build" | "plan"; model?: string; mcpServers?: McpServer[]; failNew?: unknown; customAgent?: StartAgent; answers?: Record<string, unknown> } = {}) {
   const { runtime, connects, lastAgent } = makeAcpRuntime(
     () =>
       new ScriptedAcpAgent({
@@ -49,7 +49,7 @@ function start(options: { resume?: string; agent?: "build" | "plan"; model?: str
     "/bin/copilot",
   )
   const driver = new CopilotDriver(runtime)
-  const { host, events, kinds, permissions } = createTestHost()
+  const { host, events, kinds, permissions, forms } = createTestHost({ ...(options.answers ? { answers: options.answers } : {}) })
   const session = driver.start(
     {
       directory: "/p",
@@ -63,7 +63,7 @@ function start(options: { resume?: string; agent?: "build" | "plan"; model?: str
     },
     host,
   )
-  return { driver, session, events, kinds, permissions, connects, copilot: lastAgent }
+  return { driver, session, events, kinds, permissions, forms, connects, copilot: lastAgent }
 }
 
 describe("Copilot driver", () => {
@@ -313,5 +313,278 @@ describe("Copilot driver", () => {
     expect(status.models.map((model) => model.id)).toEqual(["gpt-5", "claude-sonnet-4.5"])
     expect(status.models[0]!.variants).toEqual(["low", "medium", "high"])
     expect(copilot().methods()).toContain("session/close")
+  })
+
+  test("ask_user elicitation allows custom answers, marks defaults as (Recommended) first, and records question answers", async () => {
+    const { session, events, forms, copilot } = start({
+      answers: {
+        db: "DuckDB",
+        features: ["tests", "CustomLint"],
+        cache: "false",
+        retries: "3",
+      },
+    })
+    await session.prompt({ id: "msg_1", text: "setup", files: [] })
+    await settle()
+    const scripted = copilot()
+    expect(scripted.requests[0]!.params.clientCapabilities._meta["github.com/copilot"].events).toContain("elicitation.requested")
+
+    const requestedSchema = {
+      type: "object",
+      properties: {
+        db: {
+          type: "string",
+          title: "Database engine",
+          description: "Choose the primary database",
+          oneOf: [
+            { const: "mysql", title: "MySQL" },
+            { const: "pg", title: "PostgreSQL" },
+            { const: "sqlite", title: "SQLite" },
+          ],
+          default: "pg",
+        },
+        features: {
+          type: "array",
+          title: "Features",
+          items: {
+            anyOf: [
+              { const: "ci", title: "CI" },
+              { const: "tests", title: "Unit tests" },
+            ],
+          },
+          default: ["tests"],
+        },
+        cache: {
+          type: "boolean",
+          title: "Enable caching?",
+          default: false,
+        },
+        retries: {
+          type: "integer",
+          title: "Max retries",
+          default: 2,
+        },
+      },
+    }
+
+    await copilotEvent(scripted, "tool.execution_start", { toolCallId: "q1", toolName: "ask_user" })
+    await scripted.update({
+      sessionUpdate: "tool_call",
+      toolCallId: "q1",
+      title: "Asking user",
+      kind: "other",
+      status: "in_progress",
+      rawInput: { message: "Pick your setup options.", requestedSchema },
+    })
+    await copilotEvent(scripted, "elicitation.requested", {
+      requestId: "el1",
+      toolCallId: "q1",
+      message: "Pick your setup options.",
+      mode: "form",
+      requestedSchema,
+    })
+
+    const reply = await scripted.elicit({
+      toolCallId: "q1",
+      mode: "form",
+      message: "Pick your setup options.",
+      requestedSchema,
+    })
+
+    expect(forms).toEqual([
+      {
+        title: "Copilot asks",
+        fields: [
+          {
+            key: "db",
+            title: "Database engine",
+            description: "Pick your setup options.\n\nChoose the primary database",
+            required: false,
+            type: "string",
+            options: [
+              { value: "pg", label: "PostgreSQL (Recommended)" },
+              { value: "mysql", label: "MySQL" },
+              { value: "sqlite", label: "SQLite" },
+            ],
+            custom: true,
+          },
+          {
+            key: "features",
+            title: "Features",
+            required: false,
+            type: "multiselect",
+            options: [
+              { value: "tests", label: "Unit tests (Recommended)" },
+              { value: "ci", label: "CI" },
+            ],
+            custom: true,
+            default: ["tests"],
+          },
+          {
+            key: "cache",
+            title: "Enable caching?",
+            required: false,
+            type: "string",
+            options: [
+              { value: "false", label: "No (Recommended)" },
+              { value: "true", label: "Yes" },
+            ],
+            custom: true,
+          },
+          {
+            key: "retries",
+            title: "Max retries",
+            required: false,
+            type: "string",
+            default: "2",
+          },
+        ],
+      },
+    ])
+    expect(reply).toEqual({
+      action: "accept",
+      content: { db: "DuckDB", features: ["tests", "CustomLint"], cache: false, retries: 3 },
+    })
+
+    await scripted.update({ sessionUpdate: "tool_call_update", toolCallId: "q1", status: "completed" })
+    scripted.finish()
+    await settle()
+    expect(events.find((event) => event.type === "tool.started")).toMatchObject({
+      call: {
+        name: "question",
+        input: {
+          questions: [
+            { question: "Choose the primary database" },
+            { question: "Features" },
+            { question: "Enable caching?" },
+            { question: "Max retries" },
+          ],
+        },
+      },
+    })
+    expect(events.find((event) => event.type === "tool.done")).toMatchObject({
+      id: "q1",
+      metadata: { answers: [["DuckDB"], ["Unit tests", "CustomLint"], ["No"], ["3"]] },
+    })
+  })
+
+  test("ask_user avoids double (Recommended) labels, passes freeform boolean/number answers as strings, and settles quietly", async () => {
+    const { session, events, forms, copilot } = start({
+      answers: { engine: "pg", ok: "Only on staging", limit: "unlimited" },
+    })
+    await session.prompt({ id: "msg_1", text: "go", files: [] })
+    await settle()
+    const scripted = copilot()
+
+    await copilotEvent(scripted, "tool.execution_start", { toolCallId: "q2", toolName: "ask_user" })
+    await scripted.update({
+      sessionUpdate: "tool_call",
+      toolCallId: "q2",
+      title: "Asking user",
+      kind: "other",
+      status: "in_progress",
+      rawInput: { message: "Confirm" },
+    })
+
+    // Works even when Copilot omits toolCallId on elicitation/create.
+    const reply = await scripted.elicit({
+      mode: "form",
+      message: "Confirm",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          engine: {
+            type: "string",
+            oneOf: [
+              { const: "mysql", title: "MySQL" },
+              { const: "pg", title: "PostgreSQL (Recommended)" },
+            ],
+            default: "pg",
+          },
+          ok: { type: "boolean", title: "Proceed?" },
+          limit: { type: "integer", title: "Limit" },
+        },
+      },
+    })
+
+    expect(forms[0]).toMatchObject({
+      fields: [
+        expect.objectContaining({
+          key: "engine",
+          options: [
+            { value: "pg", label: "PostgreSQL (Recommended)" },
+            { value: "mysql", label: "MySQL" },
+          ],
+          custom: true,
+        }),
+        expect.objectContaining({ key: "ok", custom: true }),
+        expect.objectContaining({ key: "limit", type: "string" }),
+      ],
+    })
+    expect(reply).toEqual({
+      action: "accept",
+      content: { engine: "pg", ok: "Only on staging", limit: "unlimited" },
+    })
+
+    // Left open at end_turn settles quietly without an Interrupted error.
+    scripted.finish("end_turn")
+    await settle()
+    const done = events.find((event) => event.type === "tool.done")
+    expect(done).toMatchObject({ id: "q2", output: "" })
+    expect(done && "error" in done ? done.error : undefined).toBeUndefined()
+  })
+
+  test("external MCP elicitations stay strict instead of using ask_user freeform handling", async () => {
+    const { session, forms, copilot } = start({ answers: { env: "prod" } })
+    await session.prompt({ id: "msg_1", text: "deploy", files: [] })
+    await settle()
+    const scripted = copilot()
+
+    await copilotEvent(scripted, "tool.execution_start", {
+      toolCallId: "m_elicit",
+      toolName: "github-deploy",
+      mcpServerName: "github",
+      mcpToolName: "deploy",
+    })
+    await copilotEvent(scripted, "elicitation.requested", {
+      requestId: "el_mcp",
+      toolCallId: "m_elicit",
+      elicitationSource: "github",
+      message: "Target environment",
+      mode: "form",
+    })
+
+    const reply = await scripted.elicit({
+      toolCallId: "m_elicit",
+      mode: "form",
+      message: "Target environment",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          env: { type: "string", enum: ["staging", "prod"], default: "staging" },
+        },
+        required: ["env"],
+      },
+    })
+
+    expect(forms[0]).toEqual({
+      title: "Copilot asks",
+      fields: [
+        {
+          key: "env",
+          title: "env",
+          description: "Target environment",
+          required: true,
+          type: "string",
+          options: [
+            { value: "staging", label: "staging" },
+            { value: "prod", label: "prod" },
+          ],
+          custom: false,
+          default: "staging",
+        },
+      ],
+    })
+    expect(reply).toEqual({ action: "accept", content: { env: "prod" } })
   })
 })
