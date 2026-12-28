@@ -90,7 +90,7 @@ describe("Mi's MCP server", () => {
     initGit(project)
     const { token } = await started()
     const init = await rpc(token, "initialize", { protocolVersion: "2025-06-18" })
-    expect(init.result).toEqual({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "mi", title: "Mi", version: "0.2.0" } })
+    expect(init.result).toEqual({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "mi", title: "Mi", version: "0.2.1" } })
     const { tools } = (await rpc(token, "tools/list")).result
     expect(tools.find((tool: { name: string }) => tool.name === "session_read").annotations.readOnlyHint).toBe(true)
     expect(tools.map((tool: { name: string }) => tool.name)).toEqual([

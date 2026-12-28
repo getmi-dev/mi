@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
+### Added
+
+- **`mi mcp` CLI bridge & blocked-MCP skill fallback:** Added `mi mcp list [server]`, `mi mcp describe <server> <tool>`, `mi mcp call <server> <tool> [json]` (or `--stdin`), and `mi mcp skill [print|install]`, plus session-scoped `MI_MCP_URL` export so agents can invoke Mi's built-in tools and configured MCP servers over the shell when MCP servers are blocked. Detects blocked/disabled MCP servers in Copilot, Claude Code, and `httpMcpOnly` custom ACP harnesses and prompts in the TUI (or via `/mcp-skill`) to generate and sync the `mi-mcp` skill.
+
+### Fixed
+
+- Allowed freeform answers in Copilot `ask_user` elicitation dialogs and surfaced recommended defaults first.
+
+### Packaging
+
+- Automated `getmi-dev/homebrew-tap` formula updates on published GitHub releases.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added
@@ -49,5 +63,6 @@ Initial public alpha release of Mi — one open-source terminal UI for every cod
 - **Analytics, mining & customization:** Local SQLite token/friction analytics (`/stats`, `mi stats`), read-only session mining (`/improve`, `mi improve`), 6 built-in layout presets (`opencode`, `claude`, `codex`, `pi`, `gemini`, `fx`), and 24 built-in themes hot-reloaded from `~/.config/mi/style.toml`.
 - **Standalone release packaging & docs site:** Prebuilt tarballs for Linux and macOS (`x64` and `arm64`) with bundled syntax grammars, plus static documentation at [getmi.dev](https://getmi.dev).
 
+[0.2.1]: https://github.com/getmi-dev/mi/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/getmi-dev/mi/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/getmi-dev/mi/releases/tag/v0.1.0

@@ -14,7 +14,7 @@ export const MI_MCP_URL_ENV = "MI_MCP_URL"
 export const MCP_FALLBACK_SKILL_NAME = "mi-mcp"
 
 const PROTOCOL_VERSION = "2025-11-25"
-const CLIENT_INFO = { name: "mi-cli", version: "0.2.0" }
+const CLIENT_INFO = { name: "mi-cli", version: "0.2.1" }
 const DEFAULT_TIMEOUT_MS = 60_000
 const MAX_LIST_PAGES = 50
 

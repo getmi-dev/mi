@@ -156,7 +156,7 @@ async function answer(message: RpcMessage, delegation: Delegation, signal: Abort
       return reply({
         protocolVersion: typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
         capabilities: { tools: {} },
-        serverInfo: { name: MI_SERVER, title: "Mi", version: "0.2.0" },
+        serverInfo: { name: MI_SERVER, title: "Mi", version: "0.2.1" },
       })
     }
     case "ping":
