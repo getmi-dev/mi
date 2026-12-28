@@ -310,7 +310,7 @@ export interface MiClient {
     list(input?: { location?: LocationRef }): Promise<{ location: LocationRef; data: SkillInfo[] }>
   }
   usage: {
-    limits(input?: { location?: LocationRef }): Promise<{ location: LocationRef; data: UsageLimitsInfo | null }>
+    limits(input?: { location?: LocationRef; refresh?: boolean }): Promise<{ location: LocationRef; data: UsageLimitsInfo | null }>
   }
   harness: {
     list(): Promise<HarnessView[]>

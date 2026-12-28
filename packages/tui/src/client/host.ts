@@ -149,6 +149,8 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
   const warnedAgents = new Set<string>()
   const inflightChecks = new Map<string, Promise<void>>()
   let harnessList: Promise<ReadonlyArray<HarnessEntry>> | undefined
+  let inflightLimits: Promise<ReadonlyArray<HarnessEntry>> | undefined
+  let limitsRefreshedOnBoot = false
   let harnessId: string | undefined
   let sequence = 0
 
@@ -242,6 +244,21 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
   function invalidateHarnesses() {
     harnessList = undefined
     shared?.invalidateHarnesses()
+  }
+
+  function refreshLimits(force = false): Promise<ReadonlyArray<HarnessEntry>> {
+    if (!force && inflightLimits) return inflightLimits
+    const pending = host
+      .call("harness.limits", { ...(force ? { force: true } : {}) })
+      .then((updated) => {
+        invalidateHarnesses()
+        return updated
+      })
+      .finally(() => {
+        if (inflightLimits === pending) inflightLimits = undefined
+      })
+    inflightLimits = pending
+    return pending
   }
 
   async function currentHarness() {
@@ -586,7 +603,16 @@ export function createHostClient(options: HostClientAdapterOptions): MiClient {
     usage: {
       async limits(input) {
         const dir = requestedDirectory(input?.location)
-        return { location: { directory: dir }, data: Catalog.usageLimits(await harnesses()) }
+        if (input?.refresh) {
+          const list = await refreshLimits().catch(() => harnesses())
+          return { location: { directory: dir }, data: Catalog.usageLimits(list) }
+        }
+        const list = await harnesses()
+        if (!limitsRefreshedOnBoot) {
+          limitsRefreshedOnBoot = true
+          void refreshLimits().catch(() => {})
+        }
+        return { location: { directory: dir }, data: Catalog.usageLimits(list) }
       },
     },
 

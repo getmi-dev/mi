@@ -263,6 +263,8 @@ export interface Driver {
    */
   readonly capabilities?: { readonly rewind?: boolean; readonly forkAt?: boolean }
   status(options?: { readonly refresh?: boolean }): Promise<HarnessStatus>
+  /** Lightweight rate-limit refresh without a full harness probe. Returns `undefined` when unavailable so cached limits stay. */
+  limits?(options?: { readonly force?: boolean }): Promise<ReadonlyArray<UsageWindow> | undefined>
   /** What Mi knows without starting the harness (whether it is installed, its bundled models), before a check. */
   known(): HarnessStatus
   start(input: StartInput, host: DriverHost): DriverSession
