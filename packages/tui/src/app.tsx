@@ -1107,6 +1107,15 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
         category: "System",
       },
       {
+        name: "mi.mcp_skill",
+        title: "Generate MCP CLI fallback skill",
+        slash: { name: "mcp-skill" },
+        run: () => {
+          void installMcpCliSkill()
+        },
+        category: "System",
+      },
+      {
         name: "app.debug_info",
         title: "View debug info",
         run: () => {
@@ -1409,6 +1418,69 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
     event.on("tui.command.execute", (evt, { directory }) => {
       if (directory !== (location.current?.directory ?? data.location.default().directory)) return
       keymap.dispatch(evt.data.command)
+    }),
+  )
+
+  const promptedBlockedMcp = new Set<string>()
+
+  async function installMcpCliSkill(blockedServers?: ReadonlyArray<string>) {
+    if (!client.api.mcp) return
+    try {
+      const result = await client.api.mcp.installSkill({ ...(blockedServers?.length ? { blockedServers } : {}), sync: true })
+      const harnesses = result.syncedHarnesses.length > 0 ? ` (${result.syncedHarnesses.join(", ")})` : ""
+      toast.show({
+        variant: "success",
+        title: `Installed ${result.name} skill`,
+        message: `Saved ${result.path}${harnesses}.`,
+        duration: 7000,
+      })
+    } catch (error) {
+      toast.show({
+        variant: "error",
+        title: "Could not install mi-mcp skill",
+        message: error instanceof Error ? error.message : String(error),
+        duration: 6000,
+      })
+    }
+  }
+
+  onCleanup(
+    event.on("mcp.blocked", (evt, { directory }) => {
+      const current = location.current?.directory
+      if (directory !== current && directory !== data.location.default().directory) return
+      const payload = evt.data as { sessionID?: string; harness?: string; servers?: string[]; reason?: string }
+      const servers = Array.isArray(payload.servers) ? payload.servers.filter((s): s is string => typeof s === "string") : []
+      if (servers.length === 0) return
+      if (route.data.type === "session" && payload.sessionID && route.data.sessionID !== payload.sessionID) return
+      const key = `${payload.sessionID ?? ""}:${payload.harness ?? ""}:${[...servers].sort().join(",")}`
+      if (promptedBlockedMcp.has(key)) return
+      promptedBlockedMcp.add(key)
+
+      void client.api.skills
+        .status()
+        .then((status) => status.skills.some((skill) => skill.name === "mi-mcp" && skill.enabled))
+        .catch(() => false)
+        .then((alreadyEnabled) => {
+          const list = servers.join(", ")
+          if (alreadyEnabled) {
+            toast.show({
+              variant: "warning",
+              title: "MCP servers blocked",
+              message: `${list} blocked. \`mi-mcp\` CLI fallback skill is already enabled.`,
+              duration: 7000,
+            })
+            return
+          }
+          const detail = payload.reason ? `${payload.reason}\n\n` : ""
+          dialog.replace(() => (
+            <DialogConfirm
+              title="MCP servers blocked"
+              message={`${detail}Blocked servers: ${list}\n\nGenerate and sync the \`mi-mcp\` skill so agents can call Mi and configured MCP servers via \`mi mcp\` over the shell?`}
+              label={{ confirm: "Generate skill", cancel: "Dismiss" }}
+              onConfirm={() => void installMcpCliSkill(servers)}
+            />
+          ))
+        })
     }),
   )
 

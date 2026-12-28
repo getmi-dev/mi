@@ -529,7 +529,9 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
     const local = servers.filter((server) => server.type === "local").map((server) => server.name)
     if (local.length && !this.warnedMcp) {
       this.warnedMcp = true
-      this.host.emit({ type: "notice", level: "warning", text: `${this.name} takes only HTTP MCP servers; not added: ${local.join(", ")}` })
+      const reason = `${this.name} takes only HTTP MCP servers`
+      this.host.emit({ type: "notice", level: "warning", text: `${reason}; not added: ${local.join(", ")}` })
+      this.host.emit({ type: "mcp.blocked", servers: local, reason })
     }
     return acpMcp(servers.filter((server) => server.type === "remote"))
   }

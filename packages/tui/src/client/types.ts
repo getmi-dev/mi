@@ -10,6 +10,7 @@ import type {
   FormValue,
   HarnessStatusKind,
   HarnessView,
+  InstallMcpSkillResult,
   InstructionAdoptResult,
   InstructionsStatusReport,
   InstructionSyncResult,
@@ -96,6 +97,7 @@ export type {
   FormValue,
   HarnessStatusKind,
   HarnessView,
+  InstallMcpSkillResult,
   InstructionAdoptResult,
   InstructionsStatusReport,
   InstructionSyncResult,
@@ -347,6 +349,9 @@ export interface MiClient {
     toggle(input: { name: string; enabled?: boolean }): Promise<SkillToggleResult>
     adopt(input: { from: string; force?: boolean; backup?: boolean; move?: boolean }): Promise<SkillAdoptResult[]>
     unlink(input?: { harnesses?: ReadonlyArray<string>; dryRun?: boolean }): Promise<SkillSyncResult>
+  }
+  mcp?: {
+    installSkill(input?: { blockedServers?: ReadonlyArray<string>; sync?: boolean }): Promise<InstallMcpSkillResult>
   }
   shell: {
     list?(input?: { location?: LocationRef }): Promise<{ location: LocationRef; data: ShellInfo[] }>

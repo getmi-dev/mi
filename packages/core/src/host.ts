@@ -8,6 +8,7 @@ import path from "node:path"
 import type { ServerWebSocket } from "bun"
 import { Core, NotFound } from "./core"
 import { miDirs, resolveConfigFile } from "./dirs"
+import { MI_MCP_URL_ENV } from "./mcp-client"
 import { methods } from "./methods"
 import { PROTOCOL, TRANSCRIPT_EVENTS, eventSessionId, readRuntime, runtimeFile, type HostRuntime, type Reply, type Request } from "./protocol"
 
@@ -42,6 +43,8 @@ function formatRpcDebugParams(method: string, params: unknown): string {
 }
 
 export async function runHost(options: { build: string }) {
+  // Never leak a parent session's MCP URL into the shared host or child sessions.
+  delete process.env[MI_MCP_URL_ENV]
   const dirs = miDirs()
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
   const logFile = path.join(dirs.state, "host.log")

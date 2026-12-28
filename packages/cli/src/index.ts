@@ -51,6 +51,7 @@ if (values.help) {
   console.log(`mi [directory] [options]
 mi instructions [cmd] Sync global AGENTS.md across installed harnesses (mi instructions --help)
 mi skills [cmd]      Sync and toggle shared skills (~/.agents/skills) across harnesses (mi skills --help)
+mi mcp [cmd]         List, inspect, and call MCP servers over the CLI (mi mcp --help)
 mi host              Run the shared background host (normally started automatically). A directory named host: mi ./host
 
 One terminal UI for Claude Code, Codex and other coding agent harnesses.

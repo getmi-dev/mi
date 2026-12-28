@@ -43,6 +43,9 @@ if (process.argv[2] === "host") {
 } else if (process.argv[2] === "skills") {
   const { runSkills } = await import("./skills")
   process.exit(runSkills(process.argv.slice(3)))
+} else if (process.argv[2] === "mcp") {
+  const { runMcp } = await import("./mcp")
+  process.exit(await runMcp(process.argv.slice(3)))
 } else {
   await import("./index")
 }

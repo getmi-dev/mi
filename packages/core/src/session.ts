@@ -21,6 +21,7 @@ import type { Attachment, CommandInfo, Driver, DriverEvent, DriverHost, DriverSe
 import { countEntries, renderHandoff, transcriptMessages } from "./handoff"
 import { newId } from "./ids"
 import type { McpServer } from "./mcp"
+import { MI_MCP_URL_ENV } from "./mcp-client"
 import {
   blockedMessage,
   describe,
@@ -868,6 +869,8 @@ export class LiveSession {
     if (agent && !customAgent)
       this.apply({ type: "notice", level: "warning", text: `Agent ${agent} was not found; ${driver.name} runs without it` }, record.harness)
     const { servers: mcpServers, enabledMiTools, miMcp } = await this.deps.mcpServers()
+    const builtInMiServer = mcpServers.find((server): server is Extract<McpServer, { type: "remote" }> => server.type === "remote" && server.builtInMi === true)
+    const sessionEnv = miMcp && builtInMiServer ? { [MI_MCP_URL_ENV]: builtInMiServer.url } : undefined
     const access = record.mode === "full-access" ? "full" : "project"
     const sandbox = await this.deps.sandbox?.(access)
     const rules = await this.deps.rules(record.directory)
@@ -896,6 +899,7 @@ export class LiveSession {
         ...(native?.cost !== undefined ? { resumeCost: native.cost } : {}),
         ...(native?.rewindTo ? { resumeAt: native.rewindTo } : {}),
         mcpServers,
+        ...(sessionEnv ? { env: sessionEnv } : {}),
         ...(customAgent ? { customAgent } : {}),
       },
       host,
@@ -1204,6 +1208,19 @@ export class LiveSession {
         this.endStep("tool-calls")
         this.push({ id: newId("msg"), type: "system", text: event.text, description: event.text, time: { created: Date.now() } } as SessionMessageInfo)
         return
+      case "mcp.blocked": {
+        const servers = [...new Set(event.servers.filter(Boolean))]
+        if (servers.length === 0) return
+        const reason = event.reason?.trim()
+        this.deps.emit([
+          {
+            type: "mcp.blocked",
+            data: { sessionID: this.id, harness, servers, ...(reason ? { reason } : {}) },
+            location: { directory: this.record.directory },
+          },
+        ])
+        return
+      }
       case "commands":
         this.deps.commands(harness, event.commands)
         return

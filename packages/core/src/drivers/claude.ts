@@ -247,6 +247,7 @@ class ClaudeSession implements DriverSession {
   private agent: Agent
   /** Applies once, to the first query: a rewind resumes the conversation as it was then. */
   private resumeAt: string | undefined
+  private warnedBlockedMcp = false
   /** Streamed blocks of the current model message, by index, until the complete message arrives. */
   private blocks = new Map<number, StreamBlock>()
   private messageId = ""
@@ -759,6 +760,22 @@ class ClaudeSession implements DriverSession {
 
   private system(message: Extract<SDKMessage, { type: "system" }>) {
     switch (message.subtype) {
+      case "init": {
+        if (this.warnedBlockedMcp || !this.input.mcpServers?.length || !Array.isArray(message.mcp_servers)) return
+        const wanted = new Set(this.input.mcpServers.map((server) => server.name))
+        const blocked = message.mcp_servers
+          .filter((server) => wanted.has(server.name) && (server.status === "disabled" || server.status === "blocked"))
+          .map((server) => server.name)
+        if (blocked.length > 0) {
+          this.warnedBlockedMcp = true
+          this.host.emit({
+            type: "mcp.blocked",
+            servers: [...new Set(blocked)],
+            reason: "MCP servers disabled or blocked in Claude Code",
+          })
+        }
+        return
+      }
       case "status":
         if (message.status === "compacting") return this.host.emit({ type: "compaction", status: "started" })
         if (message.compact_result === "failed")
