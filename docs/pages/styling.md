@@ -28,13 +28,13 @@ Each preset sets a distinct layout and visual style. Override any section below 
 <p>OpenCode's panel look: one-line top status bar with workspace, files, and context usage, centered Mi icon splash, raised panel surfaces, left accent bars on the prompt and tool blocks, and metadata inside the prompt.</p>
 <div class="preset-shots">
 <figure class="preset-shot"><figcaption class="preset-cap"><span>opencode</span><span>start / splash</span></figcaption><img src="assets/presets/opencode-splash.svg" alt="Mi opencode preset start screen with centered icon splash and left-bar prompt" loading="lazy"></figure>
-<figure class="preset-shot"><figcaption class="preset-cap"><span>opencode</span><span>working session</span></figcaption><img src="assets/presets/opencode-working.svg" alt="Mi opencode preset working session with left sidebar, left-bar tool blocks and diff" loading="lazy"></figure>
+<figure class="preset-shot"><figcaption class="preset-cap"><span>opencode</span><span>working session</span></figcaption><img src="assets/presets/opencode-working.svg" alt="Mi opencode preset working session with one-line top status bar, left-bar tool blocks and diff" loading="lazy"></figure>
 </div>
 </section>
 
 <section class="preset-card" id="preset-claude">
 <div class="preset-head"><h3>claude</h3><code>preset = "claude"</code></div>
-<p>Claude Code's single-column flow: no sidebar, compact left-aligned header, horizontal <code>───</code> rules around a transparent <code>❯</code> prompt, <code>●</code> bulleted tool calls, shaded user messages, and model metadata beneath the bottom rule.</p>
+<p>Claude Code's single-column flow: no status bar, compact left-aligned header, horizontal <code>───</code> rules around a transparent <code>❯</code> prompt, <code>●</code> bulleted tool calls, shaded user messages, and model metadata beneath the bottom rule.</p>
 <div class="preset-shots">
 <figure class="preset-shot"><figcaption class="preset-cap"><span>claude</span><span>start / splash</span></figcaption><img src="assets/presets/claude-splash.svg" alt="Mi claude preset start screen with compact header and ruled prompt" loading="lazy"></figure>
 <figure class="preset-shot"><figcaption class="preset-cap"><span>claude</span><span>working session</span></figcaption><img src="assets/presets/claude-working.svg" alt="Mi claude preset working session with bulleted tools and ruled prompt" loading="lazy"></figure>
@@ -52,7 +52,7 @@ Each preset sets a distinct layout and visual style. Override any section below 
 
 <section class="preset-card" id="preset-pi">
 <div class="preset-head"><h3>pi</h3><code>preset = "pi"</code></div>
-<p>Pi's minimal editor layout: no sidebar, no splash, compact spacing, accent <code>───</code> horizontal rules around a flat prompt with no inner metadata clutter, plain inline tool blocks, and a single pinned status bar showing repo, model, context and cost.</p>
+<p>Pi's minimal editor layout: no status bar, no splash, compact spacing, accent <code>───</code> horizontal rules around a flat prompt with no inner metadata clutter, plain inline tool blocks, and a single pinned status bar showing repo, model, context and cost.</p>
 <div class="preset-shots">
 <figure class="preset-shot"><figcaption class="preset-cap"><span>pi</span><span>start / splash</span></figcaption><img src="assets/presets/pi-splash.svg" alt="Mi pi preset start screen with no splash, bottom ruled editor and single-line status bar" loading="lazy"></figure>
 <figure class="preset-shot"><figcaption class="preset-cap"><span>pi</span><span>working session</span></figcaption><img src="assets/presets/pi-working.svg" alt="Mi pi preset working session with compact transcript, ruled editor and pinned status bar" loading="lazy"></figure>
@@ -70,7 +70,7 @@ Each preset sets a distinct layout and visual style. Override any section below 
 
 <section class="preset-card" id="preset-fx">
 <div class="preset-head"><h3>fx</h3><code>preset = "fx"</code></div>
-<p>Vercel <code>fx</code>'s raw Unix CLI look: no sidebar, no splash, no borders, transparent flat surfaces, ASCII glyphs, bare <code>&gt;</code> prompt, plain inline tool output, and a quiet one-line repo and model strip.</p>
+<p>Vercel <code>fx</code>'s raw Unix CLI look: no status bar, no splash, no borders, transparent flat surfaces, ASCII glyphs, bare <code>&gt;</code> prompt, plain inline tool output, and a quiet one-line repo and model strip.</p>
 <div class="preset-shots">
 <figure class="preset-shot"><figcaption class="preset-cap"><span>fx</span><span>start / splash</span></figcaption><img src="assets/presets/fx-splash.svg" alt="Mi fx preset start screen with bare prompt and zero borders" loading="lazy"></figure>
 <figure class="preset-shot"><figcaption class="preset-cap"><span>fx</span><span>working session</span></figcaption><img src="assets/presets/fx-working.svg" alt="Mi fx preset working session with borderless plain transcript and bare prompt" loading="lazy"></figure>
