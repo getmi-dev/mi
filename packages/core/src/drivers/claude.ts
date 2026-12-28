@@ -40,7 +40,7 @@ import type {
 import { elicitationForm, elicitationResult } from "../elicitation"
 import type { McpServer } from "../mcp"
 import { claudeTool, claudeToolResult, type ToolResult } from "./claude-tools"
-import { BaseDriver, errorMessage as message, runCommand, withTimeout } from "./driver-base"
+import { BaseDriver, buildProcessEnv, errorMessage as message, runCommand, withTimeout } from "./driver-base"
 import { discoverSkillOrigins, standardSkillSources } from "./skill-origin"
 import { clampPercent, finiteNumber, hashIdentity, LimitsCache, parseResetAt } from "./usage-limits"
 
@@ -416,7 +416,7 @@ class ClaudeSession implements DriverSession {
           }
         : undefined
     const options: Options = {
-      ...baseOptions({ directory: this.input.directory, executable, env: this.input.env }),
+      ...baseOptions({ directory: this.input.directory, executable, baseEnv: this.input.baseEnv, env: this.input.env }),
       model: apiModel(this.model),
       ...(this.variant ? { effort: this.variant as Options["effort"] } : {}),
       permissionMode: this.agent === "plan" ? "plan" : "default",
@@ -1066,11 +1066,16 @@ async function useConfigDir() {
   }
 }
 
-function baseOptions(input: { directory: string; executable: string; env?: Readonly<Record<string, string>> }): Options {
-  const env = { ...(process.env as Record<string, string>), ...PRIVACY_ENV, ...(input.env ?? {}) }
+function baseOptions(input: {
+  directory: string
+  executable: string
+  baseEnv?: Readonly<Record<string, string>>
+  env?: Readonly<Record<string, string>>
+}): Options {
+  const env = { ...buildProcessEnv(input.directory, input.baseEnv), ...PRIVACY_ENV, ...(input.env ?? {}) }
   // The `claude` command picks its own config directory (account); Mi's guess for its readers must not override it,
   // while a user-provided CLAUDE_CONFIG_DIR is preserved.
-  if (miConfigDir !== undefined && env.CLAUDE_CONFIG_DIR === miConfigDir) delete env.CLAUDE_CONFIG_DIR
+  if (!input.baseEnv && miConfigDir !== undefined && env.CLAUDE_CONFIG_DIR === miConfigDir) delete env.CLAUDE_CONFIG_DIR
   return {
     cwd: input.directory,
     pathToClaudeCodeExecutable: input.executable,

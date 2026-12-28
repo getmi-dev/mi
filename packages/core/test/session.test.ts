@@ -6,6 +6,7 @@ import os from "node:os"
 import path from "node:path"
 import type { SessionMessageAssistant } from "../src/types"
 import { Core, type HostEvent } from "../src/core"
+import { buildProcessEnv } from "../src/drivers/driver-base"
 import { CustomAcpDriver } from "../src/drivers/custom-acp"
 import { parsePatch } from "../src/patch"
 import { makeAcpRuntime, ScriptedAcpAgent } from "./driver-testkit"
@@ -1160,6 +1161,64 @@ describe("reliability and diffs", () => {
       await envCore.close()
       rmSync(envRoot, { recursive: true, force: true })
     }
+  })
+
+  test("buildProcessEnv uses baseEnv when provided, aligns PWD with directory, and strips internal/stale vars", () => {
+    const previousHostOnly = process.env.MI_TEST_HOST_LEAK
+    process.env.MI_TEST_HOST_LEAK = "from-window-1"
+    try {
+      const env = buildProcessEnv("/work/repo", {
+        PATH: "/repo/bin:/usr/bin",
+        PWD: "/home/user",
+        OLDPWD: "/tmp",
+        MI_MCP_URL: "http://127.0.0.1:1/mcp/stale",
+        MI_RELOAD_FILE: "/tmp/reload",
+        MI_BUILD: "0.2.1",
+        REPO_FLAG: "1",
+      })
+      expect(env).toEqual({
+        PATH: "/repo/bin:/usr/bin",
+        PWD: "/work/repo",
+        REPO_FLAG: "1",
+      })
+    } finally {
+      if (previousHostOnly === undefined) delete process.env.MI_TEST_HOST_LEAK
+      else process.env.MI_TEST_HOST_LEAK = previousHostOnly
+    }
+  })
+
+  test("buildProcessEnv aligns PWD and strips OLDPWD when falling back to host process.env", () => {
+    const previousPwd = process.env.PWD
+    const previousOldPwd = process.env.OLDPWD
+    process.env.PWD = "/home/user"
+    process.env.OLDPWD = "/tmp"
+    try {
+      const env = buildProcessEnv("/work/repo")
+      expect({ pwd: env.PWD, oldpwd: env.OLDPWD }).toEqual({ pwd: "/work/repo", oldpwd: undefined })
+    } finally {
+      if (previousPwd === undefined) delete process.env.PWD
+      else process.env.PWD = previousPwd
+      if (previousOldPwd === undefined) delete process.env.OLDPWD
+      else process.env.OLDPWD = previousOldPwd
+    }
+  })
+
+  test("session forwards caller window env as driver baseEnv without persisting it to SQLite", async () => {
+    const windowEnv = { PATH: "/repo/bin:/usr/bin", PWD: project, GH_HOST: "github.example.com" }
+    const created = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+    await core.prompt(created.id, { id: "msg_env_1", text: "hi", files: [], delivery: "steer", env: windowEnv })
+    expect(fake.last.input.baseEnv).toEqual(windowEnv)
+    expect("env" in (core.store.session(created.id) as unknown as Record<string, unknown>)).toBe(false)
+  })
+
+  test("forked session inherits parent window env in memory", async () => {
+    const windowEnv = { PATH: "/window2/bin:/usr/bin", PWD: project, REPO_TOKEN: "w2" }
+    const created = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
+    await core.prompt(created.id, { id: "msg_env_2", text: "hi", files: [], delivery: "steer", env: windowEnv })
+    fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
+    await settle()
+    const forked = await core.fork(created.id)
+    expect(core.session(forked.id).env).toEqual(windowEnv)
   })
 
   test("session.diff works across worktree/project directories and handles missing snapshots", async () => {

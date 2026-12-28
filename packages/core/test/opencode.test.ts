@@ -361,4 +361,81 @@ describe("OpenCodeDriver (ACP)", () => {
     const s2 = await new OpenCodeDriver(runtime).status({ refresh: true })
     expect(s2).toMatchObject({ installed: true, signedIn: false, models: [], problem: OPENCODE_SIGN_IN })
   })
+
+  test("merges OPENCODE_CONFIG_CONTENT from window baseEnv instead of host process.env", async () => {
+    const { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await import("node:fs")
+    const os = await import("node:os")
+    const path = await import("node:path")
+    const root = mkdtempSync(path.join(os.tmpdir(), "mi-opencode-env-"))
+    const repoDir = path.join(root, "repo")
+    const outFile = path.join(root, "captured.json")
+    const helperJs = path.join(root, "capture.mjs")
+    const script = path.join(root, "fake-opencode.sh")
+    const prevHostCfg = process.env.OPENCODE_CONFIG_CONTENT
+    process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ model: "host/window1" })
+    try {
+      mkdirSync(repoDir, { recursive: true })
+      writeFileSync(
+        helperJs,
+        [
+          `import { writeFileSync } from "node:fs";`,
+          `writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({`,
+          `  PWD: process.env.PWD,`,
+          `  cfg: JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? "{}"),`,
+          `}));`,
+          `process.exit(0);`,
+        ].join("\n"),
+      )
+      writeFileSync(script, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(helperJs)}\n`)
+      chmodSync(script, 0o755)
+      const driver = new OpenCodeDriver({ executable: () => script, killTimeoutMs: 50 })
+      const { host } = createTestHost()
+      const session = driver.start(
+        {
+          directory: repoDir,
+          model: "default",
+          agent: "build",
+          access: "project",
+          baseEnv: {
+            PATH: process.env.PATH ?? "/usr/bin:/bin",
+            OPENCODE_CONFIG_CONTENT: JSON.stringify({ model: "repo/window2" }),
+          },
+        },
+        host,
+      )
+      await session.prompt({ id: "msg_1", text: "hi", files: [] }).catch(() => {})
+      await session.close()
+      expect(JSON.parse(readFileSync(outFile, "utf8"))).toEqual({
+        PWD: repoDir,
+        cfg: {
+          model: "repo/window2",
+          permission: { "*": "ask", todowrite: "allow", question: "allow" },
+        },
+      })
+
+      // When window baseEnv omits OPENCODE_CONFIG_CONTENT, host process.env must not leak into it.
+      const cleanSession = driver.start(
+        {
+          directory: repoDir,
+          model: "default",
+          agent: "build",
+          access: "project",
+          baseEnv: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
+        },
+        host,
+      )
+      await cleanSession.prompt({ id: "msg_2", text: "hi", files: [] }).catch(() => {})
+      await cleanSession.close()
+      expect(JSON.parse(readFileSync(outFile, "utf8"))).toEqual({
+        PWD: repoDir,
+        cfg: {
+          permission: { "*": "ask", todowrite: "allow", question: "allow" },
+        },
+      })
+    } finally {
+      if (prevHostCfg === undefined) delete process.env.OPENCODE_CONFIG_CONTENT
+      else process.env.OPENCODE_CONFIG_CONTENT = prevHostCfg
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

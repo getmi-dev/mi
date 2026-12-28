@@ -5,6 +5,26 @@ import type { Driver, DriverHost, DriverSession, HarnessStatus, ModelInfo, Start
 
 export const DEFAULT_PROBE_TIMEOUT_MS = 20_000
 
+/** Internal Mi daemon/session variables and stale shell state that must not leak into child processes. */
+const STRIPPED_PROCESS_ENV = ["MI_MCP_URL", "MI_RELOAD_FILE", "MI_BUILD", "OLDPWD"] as const
+
+/**
+ * Builds the base environment for a child process running in `directory`.
+ * Uses the caller-provided window `baseEnv` when present (avoiding leaked env from whichever window
+ * originally started the shared host), strips Mi-internal vars and stale `OLDPWD`, and aligns `PWD`
+ * with `directory` so tools/harnesses inspecting `$PWD` match `process.cwd()`.
+ */
+export function buildProcessEnv(directory: string, baseEnv?: Readonly<Record<string, string>>): Record<string, string> {
+  const source = baseEnv ?? process.env
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(source)) {
+    if (typeof value === "string") out[key] = value
+  }
+  for (const key of STRIPPED_PROCESS_ENV) delete out[key]
+  out.PWD = directory
+  return out
+}
+
 export interface ExecutableRuntime {
   readonly executable: () => string | undefined
 }

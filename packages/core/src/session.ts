@@ -18,6 +18,7 @@ import { extractMiToolName, isMiTool, type MiTool } from "./delegation"
 import { diffSession, type CoreEvent } from "./diff"
 import { projectId } from "./dirs"
 import type { Attachment, CommandInfo, Driver, DriverEvent, DriverHost, DriverSession, PermissionAnswer, ToolCall, UsageWindow } from "./driver"
+import { buildProcessEnv } from "./drivers/driver-base"
 import { countEntries, renderHandoff, transcriptMessages } from "./handoff"
 import { newId } from "./ids"
 import type { McpServer } from "./mcp"
@@ -84,6 +85,8 @@ export interface PromptInput {
   /** The files as the transcript shows them. */
   readonly shown?: ReadonlyArray<unknown>
   readonly delivery: "steer" | "queue"
+  /** Launching window's shell environment (kept in memory only; never persisted to SQLite). */
+  readonly env?: Readonly<Record<string, string>>
 }
 
 /** How Mi's rules settled a tool call; kept on the tool part's metadata. */
@@ -253,6 +256,8 @@ export class LiveSession {
   private turnWaiters: Array<(result: TurnResult) => void> = []
   /** Callers waiting for an active `!` shell command to finish. */
   private shellWaiters: Array<() => void> = []
+  /** Launching window's shell environment (in memory only, so harnesses inherit it instead of host process.env). */
+  private windowEnv: Readonly<Record<string, string>> | undefined
 
   constructor(
     readonly record: SessionRecord,
@@ -273,6 +278,14 @@ export class LiveSession {
 
   get busy() {
     return this.turn !== undefined || this.shellProc !== undefined
+  }
+
+  get env(): Readonly<Record<string, string>> | undefined {
+    return this.windowEnv
+  }
+
+  setWindowEnv(env: Readonly<Record<string, string>> | undefined) {
+    if (env) this.windowEnv = { ...env }
   }
 
   // ── View ─────────────────────────────────────────────────────────────────────────────────
@@ -450,10 +463,12 @@ export class LiveSession {
 
   private async promptNow(input: PromptInput) {
     this.halted = false
+    if (input.env) this.setWindowEnv(input.env)
     if (this.record.revert) await this.commitRevertNow()
     if (this.turn) {
       const delivery = input.delivery === "steer" && !this.driver ? "queue" : input.delivery
-      const entry = { ...input, delivery, time: Date.now() }
+      const { env: _, ...rest } = input
+      const entry = { ...rest, delivery, time: Date.now() }
       this.queued.push(entry)
       this.changed()
       // Steered prompts go to the harness now; it reads them at its next step.
@@ -606,7 +621,7 @@ export class LiveSession {
     let exit: number | undefined
     let proc: ChildProcess | undefined
     try {
-      const spawnEnv: NodeJS.ProcessEnv = env ? { ...env } : { ...process.env }
+      const spawnEnv = buildProcessEnv(this.record.directory, env ?? this.windowEnv)
       proc = spawn(spawnEnv.SHELL || process.env.SHELL || "sh", ["-c", command], {
         cwd: this.record.directory,
         env: spawnEnv,
@@ -657,8 +672,9 @@ export class LiveSession {
     this.addContext(`The following shell command was executed by the user:\n\nCommand:\n${command}\n\nOutput:\n${tail}`)
   }
 
-  compact(id: string) {
+  compact(id: string, env?: Readonly<Record<string, string>>) {
     return this.serial(async () => {
+      if (env) this.setWindowEnv(env)
       if (this.turn) throw new Error("Wait for the session to finish before compacting")
       if (this.record.revert) await this.commitRevertNow()
       await this.startTurn({ id, text: "/compact", files: [], delivery: "queue" }, "compact")
@@ -899,6 +915,7 @@ export class LiveSession {
         ...(native?.cost !== undefined ? { resumeCost: native.cost } : {}),
         ...(native?.rewindTo ? { resumeAt: native.rewindTo } : {}),
         mcpServers,
+        ...(this.windowEnv ? { baseEnv: this.windowEnv } : {}),
         ...(sessionEnv ? { env: sessionEnv } : {}),
         ...(customAgent ? { customAgent } : {}),
       },

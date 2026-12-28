@@ -1,6 +1,9 @@
 // The Copilot driver against a scripted ACP agent: settings and modes, permissions, no steering, reopening with
 // session/load, Copilot's session events (subagent routing, MCP tool names, background tasks, idle), and status.
 import { describe, expect, test } from "bun:test"
+import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import { RequestError } from "@agentclientprotocol/sdk"
 import type { StartAgent } from "../src/agents"
 import { CopilotDriver, copilotLocalMcpConfig, copilotTool } from "../src/drivers/copilot"
@@ -611,5 +614,80 @@ describe("Copilot driver", () => {
       type: "mcp.blocked",
       servers: ["browse", "grounded-docs", "mi"],
     })
+  })
+
+  test("spawned Copilot subprocess gets session directory as cwd and PWD and uses window baseEnv instead of host env", async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "mi-copilot-env-"))
+    const repoDir = path.join(root, "repo")
+    const outFile = path.join(root, "captured.json")
+    const helperJs = path.join(root, "capture.mjs")
+    const script = path.join(root, "fake-copilot.sh")
+    const prevHostOnly = process.env.MI_TEST_HOST_ONLY
+    const prevHostPwd = process.env.PWD
+    const prevHostOldPwd = process.env.OLDPWD
+    process.env.MI_TEST_HOST_ONLY = "from-home-window"
+    process.env.PWD = os.homedir()
+    process.env.OLDPWD = "/stale/oldpwd"
+    try {
+      const { mkdirSync, readFileSync } = await import("node:fs")
+      mkdirSync(repoDir, { recursive: true })
+      writeFileSync(
+        helperJs,
+        [
+          `import { writeFileSync } from "node:fs";`,
+          `writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({`,
+          `  cwd: process.cwd(),`,
+          `  PWD: process.env.PWD,`,
+          `  OLDPWD: process.env.OLDPWD ?? null,`,
+          `  MI_TEST_HOST_ONLY: process.env.MI_TEST_HOST_ONLY ?? null,`,
+          `  WINDOW_VAR: process.env.WINDOW_VAR ?? null,`,
+          `  MI_MCP_URL: process.env.MI_MCP_URL ?? null,`,
+          `}));`,
+          `process.exit(0);`,
+        ].join("\n"),
+      )
+      writeFileSync(script, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(helperJs)}\n`)
+      chmodSync(script, 0o755)
+      const driver = new CopilotDriver({ executable: () => script, killTimeoutMs: 50 })
+      const { host } = createTestHost()
+      const session = driver.start(
+        {
+          directory: repoDir,
+          model: "default",
+          agent: "build",
+          access: "project",
+          baseEnv: {
+            PATH: process.env.PATH ?? "/usr/bin:/bin",
+            HOME: process.env.HOME ?? os.homedir(),
+            PWD: os.homedir(),
+            OLDPWD: "/window-old",
+            MI_MCP_URL: "http://127.0.0.1:9999/mcp/leaked",
+            WINDOW_VAR: "repo-window",
+          },
+          env: { MI_MCP_URL: "http://127.0.0.1:1234/mcp/session-token" },
+        },
+        host,
+      )
+      await session.prompt({ id: "msg_1", text: "hi", files: [] }).catch(() => {})
+      await session.close()
+      const captured = JSON.parse(readFileSync(outFile, "utf8")) as Record<string, string | null>
+      const actual: Record<string, string | null> = { ...captured, cwd: realpathSync(captured.cwd!) }
+      expect(actual).toEqual({
+        cwd: realpathSync(repoDir),
+        PWD: repoDir,
+        OLDPWD: null,
+        MI_TEST_HOST_ONLY: null,
+        WINDOW_VAR: "repo-window",
+        MI_MCP_URL: "http://127.0.0.1:1234/mcp/session-token",
+      })
+    } finally {
+      if (prevHostOnly === undefined) delete process.env.MI_TEST_HOST_ONLY
+      else process.env.MI_TEST_HOST_ONLY = prevHostOnly
+      if (prevHostPwd === undefined) delete process.env.PWD
+      else process.env.PWD = prevHostPwd
+      if (prevHostOldPwd === undefined) delete process.env.OLDPWD
+      else process.env.OLDPWD = prevHostOldPwd
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

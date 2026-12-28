@@ -676,6 +676,7 @@ export class Core {
       title: `Fork of ${source.record.title}`,
     })
     const fork = this.session(info.id)
+    if (source.env) fork.setWindowEnv(source.env)
     fork.record.natives = natives
     fork.record.approved = [...source.record.approved]
     fork.messages = messages
@@ -1141,6 +1142,7 @@ export class Core {
       ...(input.description ? { description: input.description } : {}),
     })
     const child = this.session(info.id)
+    if (parent.env) child.setWindowEnv(parent.env)
     const result = await child.run({ id: newId("msg"), text: input.prompt, files: [], delivery: "queue" }, signal)
     const label = preset ? `${preset.name} (${harness})` : harness
     const where = tree ? ` (its worktree: ${tree.directory}, on branch ${tree.branch})` : ""

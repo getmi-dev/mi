@@ -55,9 +55,11 @@ export class OpenCodeDriver extends AcpDriver {
     return ["acp"]
   }
 
-  protected override env() {
+  protected override env(baseEnv?: Readonly<Record<string, string>>) {
     return {
-      OPENCODE_CONFIG_CONTENT: mergeOpenCodePermissionConfig(process.env.OPENCODE_CONFIG_CONTENT),
+      OPENCODE_CONFIG_CONTENT: mergeOpenCodePermissionConfig(
+        baseEnv ? baseEnv.OPENCODE_CONFIG_CONTENT : process.env.OPENCODE_CONFIG_CONTENT,
+      ),
     }
   }
 

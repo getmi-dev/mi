@@ -54,7 +54,7 @@ import { elicitationForm, elicitationResult } from "../elicitation"
 import type { McpServer } from "../mcp"
 import type { ResolvedSandbox } from "../permissions"
 import { acpToolResult, mergeTool, record, sessionRefOf, type AcpToolResult, type AcpToolState } from "./acp-tools"
-import { BaseDriver, DEFAULT_PROBE_TIMEOUT_MS, errorMessage, withTimeout } from "./driver-base"
+import { BaseDriver, buildProcessEnv, DEFAULT_PROBE_TIMEOUT_MS, errorMessage, withTimeout } from "./driver-base"
 import { discoverSkillOrigins, standardSkillSources, type SkillDirSource } from "./skill-origin"
 
 export { withTimeout }
@@ -99,6 +99,7 @@ export interface ArgsInput {
 export interface ConnectInput extends ArgsInput {
   readonly directory: string
   readonly display: boolean
+  readonly baseEnv?: Readonly<Record<string, string>>
   readonly env?: Readonly<Record<string, string>>
 }
 
@@ -132,7 +133,7 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
   /** The harness's command line after its executable. */
   abstract args(input?: ArgsInput): string[]
   /** Environment overrides for the harness process. */
-  protected env(): Record<string, string> {
+  protected env(_baseEnv?: Readonly<Record<string, string>>): Record<string, string> {
     return {}
   }
   /** Optional subscription plan/tier reported in `session/new`, surfaced in `/harnesses`. */
@@ -350,7 +351,8 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
 
   connect(app: ClientApp, input: ConnectInput): Link {
     if (this.runtime.connect) return this.runtime.connect(app, input)
-    const env: Record<string, string> = { ...(process.env as Record<string, string>), DO_NOT_TRACK: "1", ...this.env(), ...(input.env ?? {}) }
+    const base = buildProcessEnv(input.directory, input.baseEnv)
+    const env: Record<string, string> = { ...base, DO_NOT_TRACK: "1", ...this.env(base), ...(input.env ?? {}) }
     // Without a display a harness can't open a browser to sign in; it says so instead.
     if (!input.display) {
       for (const key of ["DISPLAY", "WAYLAND_DISPLAY", "BROWSER"]) delete env[key]
@@ -993,6 +995,7 @@ export abstract class AcpSession<D extends AcpDriver = AcpDriver> implements Dri
     const link = this.driver.connect(app, {
       directory: this.input.directory,
       display: true,
+      ...(this.input.baseEnv ? { baseEnv: this.input.baseEnv } : {}),
       ...(this.input.env ? { env: this.input.env } : {}),
       ...(this.input.mcpServers?.length ? { mcpServers: this.input.mcpServers } : {}),
       ...(this.sandbox ? { sandbox: this.sandbox } : {}),
