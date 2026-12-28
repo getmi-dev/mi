@@ -39,7 +39,7 @@ Mi drives each vendor's official coding harness directly on your machine, so eve
 Track live context meters, todos, modified files, and subagents in the optional one-line session status bar (`top`, `bottom`, `off`, or `auto`-hidden inside terminal multiplexers via `sidebar.inspector`). Delegate work across harnesses in plain words—like having Claude Code ask Codex to review a diff, then apply the fix inline.
 
 <p align="center">
-  <img src="assets/readme/working.png" alt="Mi working session showing the left sidebar, a Codex subagent review, inline syntax-highlighted edit diff, and prompt composer" width="100%" />
+  <img src="assets/readme/working.png" alt="Mi working session showing a Codex subagent review, inline syntax-highlighted edit diff, and prompt composer" width="100%" />
 </p>
 
 ### Switch models and harnesses mid-session
@@ -105,7 +105,7 @@ Mi supports **5 built-in harnesses** (Claude Code, Codex, Antigravity, Copilot, 
 - **Persistent sessions & file-restoring undo:** Turns keep running in a local background host if you close the terminal. `/undo` restores modified files via per-turn snapshots without touching your other edits, and `/sessions` imports existing harness sessions.
 - **Inline diffs & rich media:** Syntax-highlighted inline edit diffs in the transcript (split or unified), plus inline image thumbnails and a fullscreen terminal image viewer.
 - **Agents, subagents & handoff:** Use built-in presets (`reviewer`, `scout`, `worker`) or Markdown presets in `~/.config/mi/agents/` and `.mi/agents/` with optional harness, model, effort, worktree, and permission settings — start them as interactive main sessions (`/agents`, `mi --agent <name>`) or delegate them as isolated subagents (`@name`).
-- **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code and Codex.
+- **Unified permission rules & OS sandboxes:** Define `allow` / `ask` / `deny` rules once in `~/.config/mi/config.json` and `.mi/permissions.json`. User `deny` rules always win, Mi never grants standing approvals, and OS sandboxes work on Claude Code, Codex, and Copilot.
 - **Isolated subagent worktrees:** Run background subagents in their own tracked Git worktrees (`@worker`), inspect status, and safely auto-clean merged branches with `/worktrees`.
 - **Shared MCP servers:** Configure an MCP server once under `mcp` in `config.json` to share it across harnesses.
 - **Shared skills & instructions:** Sync shared skills (`~/.agents/skills`) and global `AGENTS.md` across harnesses via `/skills` / `mi skills` and `/instructions` / `mi instructions`.

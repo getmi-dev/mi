@@ -197,30 +197,6 @@ test("running work is active but not counted, and failed tools are counted", () 
   expect(summary).toEqual({ label: "1 read, 1 tool", active: true })
 })
 
-test("execute counts its finished nested calls instead of itself", () => {
-  const message = assistant("a", [])
-  const execute: SessionMessageAssistantTool = {
-    ...tool("x", "execute"),
-    state: {
-      status: "completed",
-      input: {},
-      content: [{ type: "text", text: "done" }],
-      metadata: {
-        toolCalls: [
-          { tool: "read", status: "completed" },
-          { tool: "read", status: "interrupted" },
-          { tool: "custom.lookup", status: "error" },
-          { tool: "custom.slow", status: "running" },
-        ],
-      },
-    },
-  }
-  expect(activitySummary([{ message, part: execute }], 0)).toEqual({
-    label: "2 reads, 1 tool",
-    active: false,
-  })
-})
-
 test("activity summary counts distinct instruction files and skips redacted thoughts", () => {
   const messages: SessionMessageInfo[] = [
     assistant("a", [
@@ -280,28 +256,5 @@ test("busy labels depend only on the tool and whether it is still being prepared
   expect(busyLabel(streaming)).toBe("Preparing command…")
   expect(busyLabel(tool("s", "shell", "running"))).toBe("Running command…")
   expect(busyLabel(tool("r", "read", "running"))).toBe("Running read…")
-  expect(busyLabel(tool("x", "execute", "running"))).toBe("Running code…")
   expect(busyLabel({ type: "reasoning", text: "", time: { created: 1 } })).toBe("Thinking…")
-})
-
-test("a finished execute with no nested calls counts as one tool", () => {
-  const message = assistant("a", [])
-  expect(activitySummary([{ message, part: tool("x", "execute") }], 0).label).toBe("1 tool")
-})
-
-test("a running script's changes fold into its activity at low and show under it at medium and high", () => {
-  const script: SessionMessageAssistantTool = {
-    ...tool("x", "execute", "running"),
-    state: {
-      status: "running",
-      input: {},
-      metadata: { toolCalls: [{ tool: "patch", status: "completed" }], files: [{ file: "a.ts", status: "modified" }] },
-    },
-  }
-  const open = { ...assistant("a", [tool("r1", "read"), script]), time: { created: 1 } }
-  const shape = (verbosity: "low" | "medium" | "high") =>
-    reduceSessionRows([open], new Set(), false, verbosity).map((row) => (row.type === "group" ? row.kind : row.type))
-  expect(shape("low")).toEqual(["activity"])
-  expect(shape("medium")).toEqual(["exploration", "part"])
-  expect(shape("high")).toEqual(["exploration", "part"])
 })

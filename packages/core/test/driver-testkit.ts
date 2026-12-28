@@ -67,6 +67,7 @@ export interface ScriptedAcpOptions {
   readonly version?: string
   readonly sessionId?: string
   readonly capabilities?: Record<string, unknown>
+  readonly initMeta?: Record<string, unknown>
   readonly authMethods?: ReadonlyArray<Record<string, unknown>>
   readonly signedIn?: boolean
   readonly failNew?: unknown
@@ -77,6 +78,7 @@ export interface ScriptedAcpOptions {
   readonly onSetModel?: (params: { sessionId: string; modelId: string }) => Record<string, unknown>
   readonly onListSessions?: (params: unknown) => Record<string, unknown>
   readonly onFork?: (params: unknown) => Record<string, unknown>
+  readonly onSteering?: (params: unknown) => Record<string, unknown>
   readonly onPrompt?: (params: unknown) => Promise<{ stopReason: string }> | undefined
   readonly onRequest?: (method: string, params: unknown) => Promise<unknown> | unknown
 }
@@ -140,6 +142,7 @@ export class ScriptedAcpAgent {
           agentInfo: { name: this.options.name ?? "acp", version: this.options.version ?? "1.0.0" },
           agentCapabilities: this.options.capabilities ?? { loadSession: true, promptCapabilities: { image: true }, sessionCapabilities: { list: {}, close: {} } },
           ...(this.options.authMethods ? { authMethods: this.options.authMethods } : {}),
+          ...(this.options.initMeta ? { _meta: this.options.initMeta } : {}),
         } as never
       })
       .onRequest("authenticate", async ({ params }) => {
@@ -185,6 +188,8 @@ export class ScriptedAcpAgent {
       .onRequest("*", async ({ method, params }) => {
         record(method, params)
         if (method === "session/fork") return (this.options.onFork?.(params) ?? { sessionId: `${sid}-fork` }) as never
+        if (method === "session/delete") return {} as never
+        if (method === "_session/steering") return (this.options.onSteering?.(params) ?? { outcome: "injected" }) as never
         if (method === "session/set_model") return (this.options.onSetModel?.(params as never) ?? {}) as never
         if (this.options.onRequest) return (await this.options.onRequest(method, params)) as never
         throw new RequestError(-32601, `Method not found: ${method}`)

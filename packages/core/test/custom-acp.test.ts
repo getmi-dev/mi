@@ -407,6 +407,32 @@ describe("CustomAcpDriver", () => {
     expect(defaultModel.lastAgent().methods()).not.toContain("session/set_config_option")
   })
 
+  test("custom ACP supports native session/fork and _session/steering when advertised by the agent", async () => {
+    const started = startCustom({
+      config: { steers: false },
+      agentOptions: {
+        capabilities: { loadSession: true, sessionCapabilities: { fork: {}, list: {}, close: {} } },
+        initMeta: { steering: { supported: true } },
+      },
+    })
+    await started.session.prompt({ id: "msg_1", text: "go", files: [] })
+    await settle()
+    await started.session.prompt({ id: "msg_2", text: "steer", files: [] })
+    await settle()
+    expect(started.lastAgent().requests.find((r) => r.method === "_session/steering")?.params).toEqual({
+      sessionId: "s1",
+      prompt: [{ type: "text", text: "steer" }],
+    })
+    expect(started.events).toContainEqual({ type: "prompt.delivered", promptId: "msg_2" })
+    started.lastAgent().finish()
+    await settle()
+
+    expect(await started.driver.fork({ directory: "/p", id: "s1" })).toBe("s1-fork")
+
+    const noFork = startCustom({ agentOptions: { capabilities: { loadSession: true, sessionCapabilities: { list: {} } } } })
+    await expect(noFork.driver.fork({ directory: "/p", id: "s1" })).rejects.toThrow(/does not advertise ACP session\/fork/)
+  })
+
   test("Core loads, live-reloads, and removes custom ACP harnesses from config.json without shadowing built-ins", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "mi-core-custom-acp-"))
     const configFile = path.join(dir, "config.json")

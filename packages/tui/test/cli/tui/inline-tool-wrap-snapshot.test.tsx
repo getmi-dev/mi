@@ -3,7 +3,6 @@ import { For } from "solid-js"
 import { testRender, type JSX } from "@opentui/solid"
 import {
   InlineToolRow,
-  executeCallSummary,
   genericToolSummary,
   parseApplyPatchFiles,
   parseDiagnostics,
@@ -182,22 +181,6 @@ describe("TUI inline tool wrapping", () => {
     expect(parseQuestions([{}, { question: 1 }, { question: "Continue?" }])).toEqual([{ question: "Continue?" }])
     expect(parseQuestionAnswers([null, ["yes", 1], "no"])).toEqual([[], ["yes"], []])
     expect(parseQuestionAnswers({})).toBeUndefined()
-  })
-
-  test("summarizes execute calls on one line", () => {
-    expect(
-      executeCallSummary({
-        tool: "session.prompt",
-        status: "completed",
-        input: { sessionID: "ses_example", notify: true },
-      }),
-    ).toBe("session.prompt [sessionID=ses_example, notify=true]")
-    expect(executeCallSummary({ tool: "session.get", status: "error", input: { nested: { hidden: true } } })).toBe(
-      "session.get",
-    )
-    expect(
-      executeCallSummary({ tool: "session.prompt", status: "completed", input: { text: "first line\nsecond line" } }),
-    ).toBe("session.prompt [text=first line second line]")
   })
 
   test("summarizes generic tool arguments on one line", () => {

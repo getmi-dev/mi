@@ -138,9 +138,9 @@ Each driver in `packages/core/src/drivers/` enforces single-use permission gatin
 | `claude.ts` | Claude Agent SDK streaming `query()`; flag-settings ask rule + `canUseTool` | Inline `agents` presets; `resumeSessionAt` rewind; `forkSession`; SDK `mcpServers` |
 | `codex.ts` | `codex app-server` (JSON-RPC); `untrusted` approval policy | `collaborationMode` plan; `developerInstructions` presets; `turn/steer`, `thread/revert`, `thread/fork`; `mcp_servers.<name>` overrides |
 | `antigravity.ts` | `agy acp` (ACP); default ask mode (`allow_once` / `reject_once`) | `session/resume` reopen; `session/fork`; mid-turn steering |
-| `copilot.ts` | `copilot --acp` (ACP); `agent` mode (never `autopilot`) | HTTP-only `mcpServers`; queued prompts |
-| `opencode.ts` | Private `opencode serve` (v2 HTTP/SSE) + ephemeral `OPENCODE_PASSWORD` | `*: ask` session rules (`once`/`reject`); inline `OPENCODE_CONFIG_CONTENT`; `session.revert`, `session.fork` |
-| `custom-acp.ts` | Any ACP command from `config.json` (`harnesses.<id>`) | Configurable `buildMode`, `reopen`, `steers`, `alwaysSetModel`, `httpMcpOnly`, `authMethodId` |
+| `copilot.ts` | `copilot --acp` (ACP); `agent` mode (never `autopilot`) | `--sandbox` + `--add-dir`; local MCP via `--additional-mcp-config`, HTTP via ACP; `_session/steering`; subagent/compaction events |
+| `opencode.ts` | `opencode acp` (ACP); `OPENCODE_CONFIG_CONTENT` `*: ask` (`allow_once` / `reject_once`) | `_session/steering`, `session/resume`, `session/fork`, `opencode/session/child_update` |
+| `custom-acp.ts` | Any ACP command from `config.json` (`harnesses.<id>`) | Auto `_session/steering` & `session/fork` when advertised; configurable `buildMode`, `reopen`, `steers`, `alwaysSetModel`, `httpMcpOnly`, `authMethodId` |
 
 ## Internals
 

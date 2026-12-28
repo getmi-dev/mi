@@ -121,6 +121,11 @@ export class CustomAcpDriver extends AcpDriver {
     if (this.config.authMethodId) await agent.request("authenticate", { methodId: this.config.authMethodId })
   }
 
+  async fork(input: { directory: string; id: string }) {
+    if (!this.supportsFork) throw new Error(`${this.name} does not advertise ACP session/fork`)
+    return this.forkSession(input)
+  }
+
   start(input: StartInput, host: DriverHost): DriverSession {
     return new CustomAcpSession(input, host, this)
   }

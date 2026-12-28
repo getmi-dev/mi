@@ -68,7 +68,6 @@ Environment:
   MI_MODE            Permission mode of new sessions (like --mode)
   MI_HOME            Keep all data, config, state and cache under this directory
   MI_DEBUG           Print stack traces on errors
-  MI_OMARCHY_THEME_DIR  Omarchy theme directory to follow (default ~/.local/state/omarchy/current/theme)
 
 Style: ~/.config/mi/style.toml (written on first run, reloads on save), presets in ~/.config/mi/presets/, themes in ~/.config/mi/themes/
 Permissions: "permissions" in ~/.config/mi/config.json, then .mi/permissions.json and .mi/permissions.local.json

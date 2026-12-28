@@ -17,18 +17,6 @@ const session = {
   tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
   time: { created: 0, updated: 0 },
 }
-const execute = {
-  type: "tool",
-  id: "call_execute",
-  name: "execute",
-  time: { created: 1, completed: 2 },
-  state: {
-    status: "completed",
-    input: { code: "return 1" },
-    content: [{ type: "text", text: '{"ok":true}' }],
-    metadata: {},
-  },
-}
 const messages = Array.from({ length: 30 }, (_, i) => {
   const turn = String(i).padStart(2, "0")
   return [
@@ -40,7 +28,7 @@ const messages = Array.from({ length: 30 }, (_, i) => {
       model: { providerID: "fixture", id: "fixture" },
       finish: "stop",
       time: { created: i * 10 + 1, completed: i * 10 + 2 },
-      content: i === 0 ? [execute] : [{ type: "text", text: `Turn ${turn} answer` }],
+      content: [{ type: "text", text: `Turn ${turn} answer` }],
     },
   ]
 })
@@ -112,11 +100,4 @@ test("message actions dialog survives a resync that drops its message", async ()
   const frame = await openDialogThenResync("Turn 00 prompt", "Search actions")
   expect(frame).not.toContain("Stale read")
   expect(frame).toContain("Search actions")
-}, 20000)
-
-test("execute dialog keeps its last state after a resync drops its message", async () => {
-  const frame = await openDialogThenResync("execute", "copy code")
-  expect(frame).not.toContain("Stale read")
-  expect(frame).toContain("return 1")
-  expect(frame).toContain("Completed")
 }, 20000)

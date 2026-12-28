@@ -12,9 +12,10 @@
 // subagents run in the background: their tool calls come on the parent stream with prefixed IDs, and their replies
 // and results only in agy's brain transcripts, which Mi tails.
 import os from "node:os"
-import type { RequestPermissionRequest, RequestPermissionResponse, SessionNotification } from "@agentclientprotocol/sdk"
+import type { NewSessionResponse, RequestPermissionRequest, RequestPermissionResponse, SessionNotification } from "@agentclientprotocol/sdk"
 import type { DriverEvent, DriverHost, DriverSession, StartInput, ToolCall } from "../driver"
-import { AcpDriver, AcpSession, PROBE_TIMEOUT_MS, withTimeout, type AcpRuntime, type AcpSubagent, type AgentConnection, type ElicitationRequest, type ToolUpdate } from "./acp"
+import { AcpDriver, AcpSession, withTimeout, type AcpRuntime, type AcpSubagent, type AgentConnection, type ElicitationRequest, type ToolUpdate } from "./acp"
+import { pick, record } from "./acp-tools"
 import {
   defaultBrainDir,
   isSubagentsRestartNotice,
@@ -110,21 +111,16 @@ export class AntigravityDriver extends AcpDriver<AntigravityRuntime> {
     return { subagents: {}, ...(input.session ? { elicitation: { form: {}, url: {} } } : {}) }
   }
 
+  protected override sessionPlan(session: NewSessionResponse): string | undefined {
+    return pick(record(record(session._meta).antigravity).tier, ["name"])
+  }
+
   start(input: StartInput, host: DriverHost): DriverSession {
     return new AntigravitySession(input, host, this)
   }
 
   async fork(input: { directory: string; id: string }) {
-    await this.ensureReady()
-    return this.withAgent(input.directory, true, async (agent) => {
-      await withTimeout(this.authenticate(agent), PROBE_TIMEOUT_MS, "agy authenticate timed out")
-      const forked = await withTimeout(
-        agent.request<{ sessionId: string }>("session/fork", { sessionId: input.id, cwd: input.directory, mcpServers: [] }),
-        PROBE_TIMEOUT_MS,
-        "agy session/fork timed out",
-      )
-      return forked.sessionId
-    })
+    return this.forkSession(input)
   }
 
   protected override async canList() {

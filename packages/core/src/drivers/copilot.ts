@@ -5,13 +5,17 @@
 //
 // Copilot specifics (1.0.1xx, as T3 Code found them): mode IDs are URLs ending in `#agent`, `#plan`, `#autopilot`;
 // `session/new` reports a default model it may not run, so Mi always sets the model; sessions reopen with
-// `session/load`, which replays history; a prompt can't steer a running turn; Mi's stdio MCP servers are refused (HTTP
-// only); and a client that lists events under `_meta["github.com/copilot"]` gets them as `github.com/copilot/
-// sessionEvent` notifications. Those tell which subagent (task) a streamed chunk or tool call belongs to, which
-// tool an MCP call is, when a background task ends, and when a compaction finished or the agent went idle.
+// `session/load`, which replays history; running turns steer via `_session/steering` when advertised; ACP
+// `session/new` accepts HTTP MCP servers while local stdio servers are injected via `--additional-mcp-config`;
+// `--sandbox` enables Copilot's MXC OS sandbox when Mi's sandbox is active; and a client that lists events under
+// `_meta["github.com/copilot"]` gets them as `github.com/copilot/sessionEvent` notifications. Those tell which
+// subagent (task) a streamed chunk or tool call belongs to, which tool an MCP call is, when a background task ends,
+// and when a compaction finished or the agent went idle.
 import type { ClientApp, SessionNotification } from "@agentclientprotocol/sdk"
 import type { DriverHost, DriverSession, StartInput, ToolCall } from "../driver"
-import { AcpDriver, AcpSession, type AcpRuntime, type ToolUpdate } from "./acp"
+import type { McpServer } from "../mcp"
+import type { ResolvedSandbox } from "../permissions"
+import { acpMcp, AcpDriver, AcpSession, type AcpRuntime, type ArgsInput, type ToolUpdate } from "./acp"
 import { acpToolResult, kindTool, namedTool, pick, record, taskTool, toolCall, type AcpToolState } from "./acp-tools"
 
 const SIGN_IN = "GitHub Copilot is not signed in. Run `copilot login`, then try again."
@@ -41,6 +45,23 @@ export interface CopilotToolIdentity {
   readonly tool?: string
 }
 
+/** Formats Mi's local stdio MCP servers for Copilot CLI's `--additional-mcp-config` flag. */
+export function copilotLocalMcpConfig(servers?: ReadonlyArray<McpServer>): string | undefined {
+  const local = (servers ?? []).filter((server): server is Extract<McpServer, { type: "local" }> => server.type === "local")
+  if (local.length === 0) return undefined
+  const mcpServers: Record<string, unknown> = {}
+  for (const server of local) {
+    mcpServers[server.name] = {
+      type: "local",
+      command: server.command,
+      args: server.args,
+      ...(Object.keys(server.env).length ? { env: server.env } : {}),
+      tools: ["*"],
+    }
+  }
+  return JSON.stringify({ mcpServers })
+}
+
 export class CopilotDriver extends AcpDriver {
   readonly id = "copilot"
   readonly name = "Copilot"
@@ -53,8 +74,15 @@ export class CopilotDriver extends AcpDriver {
     super(runtime)
   }
 
-  args() {
-    return ["--acp", "--no-auto-update", "--disable-client-telemetry"]
+  args(input?: ArgsInput) {
+    const out = ["--acp", "--no-auto-update", "--disable-client-telemetry"]
+    if (input?.sandbox && input.sandbox.mode !== "off") {
+      out.push("--sandbox")
+      for (const dir of input.sandbox.writable) out.push("--add-dir", dir)
+    }
+    const localMcp = copilotLocalMcpConfig(input?.mcpServers)
+    if (localMcp) out.push("--additional-mcp-config", localMcp)
+    return out
   }
 
   mapTool(state: AcpToolState, mcpServers?: ReadonlyArray<string>): ToolCall {
@@ -72,7 +100,9 @@ export class CopilotDriver extends AcpDriver {
   }
 
   override clientCapabilities(input: { session: boolean }) {
-    return input.session ? { elicitation: { form: {} }, _meta: { [META]: { events: EVENTS } } } : {}
+    return input.session
+      ? { elicitation: { form: {} }, _meta: { [META]: { interactive: true, events: EVENTS } } }
+      : { _meta: { [META]: { interactive: true } } }
   }
 
   start(input: StartInput, host: DriverHost): DriverSession {
@@ -84,12 +114,26 @@ class CopilotSession extends AcpSession<CopilotDriver> {
   protected override readonly reopen = "load"
   protected override readonly buildMode = "agent"
   protected override readonly alwaysSetModel = true
-  protected override readonly httpMcpOnly = true
   /** The last streamed delta event, matched to the ACP chunk that follows it. */
   private delta: { kind: "agent_message_chunk" | "agent_thought_chunk"; text: string; task?: string } | undefined
   /** Copilot's subagent IDs → the task tool call that started them (Mi's subagent ID). */
   private readonly taskByAgent = new Map<string, string>()
   private readonly identities = new Map<string, CopilotToolIdentity>()
+
+  /** Remote HTTP MCP servers go through ACP; local stdio servers are injected via `--additional-mcp-config`. */
+  protected override sessionMcp() {
+    return acpMcp((this.input.mcpServers ?? []).filter((server) => server.type === "remote"))
+  }
+
+  protected override sandboxChanged(prev: ResolvedSandbox | undefined, next: ResolvedSandbox | undefined): boolean {
+    const prevActive = Boolean(prev && prev.mode !== "off")
+    const nextActive = Boolean(next && next.mode !== "off")
+    if (prevActive !== nextActive) return true
+    if (!nextActive) return false
+    const a = prev?.writable ?? []
+    const b = next?.writable ?? []
+    return a.length !== b.length || a.some((value, index) => value !== b[index])
+  }
 
   protected override mapTool(state: AcpToolState) {
     return copilotTool(state, this.mcpServerNames, this.identities.get(state.toolCallId))
