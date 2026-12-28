@@ -1,5 +1,5 @@
 import { ImageRenderable, InputRenderable } from "@opentui/core"
-import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
+import type { SessionMessageAssistant, SessionMessageInfo } from "../src/client"
 import { expect, test } from "bun:test"
 import { collectSessionMedia, mediaName, viewerMedia } from "../src/component/media/model"
 import type { Config } from "../src/config"

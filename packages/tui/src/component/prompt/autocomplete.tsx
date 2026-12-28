@@ -37,8 +37,7 @@ import { Keymap } from "../../context/keymap"
 import { useSlashCatalog } from "./slash"
 import type { SkillOrigin } from "../../util/slash-commands"
 import { mentionTriggerIndex, slashTriggerIndex } from "../../prompt/display"
-import type { FileSystemEntry } from "@opencode/client"
-import { Skill } from "@opencode/schema/skill"
+import type { FileSystemEntry } from "../../client"
 import { stringWidth } from "../../util/string-width"
 import { parseFileLineRange, stripFileLineRange } from "../../prompt/parse"
 import { moveSelection, reconcileSelectionWindow, revealSelectionOffset } from "../../ui/select-controller"
@@ -285,9 +284,7 @@ export function Autocomplete(props: {
       if (!input.visible || input.visible === "command")
         return { options: [], failed: false, mode: input.visible, query: input.query, resolved: true }
       const { lineRange, base } = parseFileLineRange(input.query ?? "")
-      const requestLocation = {
-        directory: input.location?.directory,
-      }
+      const requestLocation = input.location?.directory ? { directory: input.location.directory } : undefined
       const width = props.anchor().width - 4
       const result = await client.api.file.find({ query: base, limit: 20, location: requestLocation }).then(
         (result) => result,
@@ -383,7 +380,7 @@ export function Autocomplete(props: {
         onSelect: () => {
           insertPart(skill.id, {
             type: "skill",
-            value: { id: Skill.ID.make(skill.id), mention: { start: 0, end: 0, text: "" } },
+            value: { id: skill.id, mention: { start: 0, end: 0, text: "" } },
           })
         },
       }

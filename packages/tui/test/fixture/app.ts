@@ -6,7 +6,7 @@ import type { TuiInput } from "../../src/app"
 import type { Config } from "../../src/config"
 import type { MemoryStyleOptions } from "../../src/style/context"
 import { tmpdir } from "./fixture"
-import { createEventStream, createFetch, type FetchHandler } from "./tui-client"
+import { createApi, createEventStream, createFetch, type FetchHandler } from "./tui-client"
 
 export async function createAppFixture(
   input: {
@@ -46,11 +46,13 @@ export async function createAppFixture(
   // Tests use the default mi theme unless they choose otherwise.
   let config: Config.Info = structuredClone(input.config ?? { animations: false })
   const style: MemoryStyleOptions = { theme: "mi", ...input.style }
-  const server = Bun.serve({ port: 0, fetch: (request) => calls.fetch(request) })
+  const client = createApi(calls.fetch as typeof globalThis.fetch)
   const task = Effect.runPromise(
     run({
       app: { name: "test", version: "test", channel: "test" },
-      server: { endpoint: { url: server.url.toString() }, ...(input.local === undefined ? {} : { local: input.local }) },
+      client,
+      url: "http://test",
+      ...(input.local === undefined ? {} : { local: input.local }),
       config: {
         get: async () => config,
         update: async (mutate) => {
@@ -88,7 +90,6 @@ export async function createAppFixture(
       if (!setup.renderer.isDestroyed) setup.renderer.destroy()
       await task
     } finally {
-      await server.stop()
       await root[Symbol.asyncDispose]()
     }
   }

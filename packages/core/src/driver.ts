@@ -2,7 +2,7 @@
 // harness's own sessions, sends prompts, and reports what happens as DriverEvents in Mi's terms. It adds nothing to
 // the harness's prompts; its only tools are the MCP servers in StartInput. Permissions and questions go back to the
 // core through DriverHost.
-import type { FormInfo, TokenUsageInfo } from "@opencode/client"
+import type { FormInfo, TokenUsageInfo } from "./types"
 import type { StartAgent } from "./agents"
 import type { McpServer } from "./mcp"
 import type { ResolvedSandbox } from "./permissions"

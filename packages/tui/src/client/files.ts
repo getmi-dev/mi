@@ -1,13 +1,12 @@
-// File lookups behind `@` mentions and the file browser.
+// File lookups behind `@` mentions and file reading.
 import { realpathSync } from "node:fs"
 import { readdir } from "node:fs/promises"
 import path from "node:path"
-import { isInside } from "./context"
-import { badRequest, HttpError } from "./http"
+import { MiClientError, type FileSystemEntry } from "./types"
 
-export interface FileEntry {
-  readonly path: string
-  readonly type: "file" | "directory"
+export function isInside(root: string, target: string): boolean {
+  const relative = path.relative(path.resolve(root), path.resolve(target))
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
 }
 
 const LIST_TTL_MS = 10_000
@@ -81,19 +80,19 @@ export class Files {
     return pending
   }
 
-  async find(query: string, type: "file" | "directory" | undefined, limit: number): Promise<FileEntry[]> {
+  async find(query: string, type: "file" | "directory" | undefined, limit: number): Promise<FileSystemEntry[]> {
     if (limit <= 0) return []
     const { files, filesLower, dirs, dirsLower } = await this.all()
     const needle = query.toLowerCase()
-    const matches: (FileEntry & { score: number })[] = []
-    const results: FileEntry[] = []
+    const matches: (FileSystemEntry & { score: number })[] = []
+    const results: FileSystemEntry[] = []
 
     function keepBest() {
       matches.sort((a, b) => b.score - a.score || a.path.length - b.path.length)
       if (matches.length > limit) matches.length = limit
     }
 
-    function search(paths: string[], lower: string[], kind: FileEntry["type"]) {
+    function search(paths: string[], lower: string[], kind: FileSystemEntry["type"]) {
       for (let i = 0; i < paths.length; i++) {
         const entryPath = paths[i]!
         if (!needle) {
@@ -104,7 +103,6 @@ export class Files {
         const points = score(lower[i]!, needle)
         if (!points) continue
         matches.push({ path: entryPath, type: kind, score: points })
-        // A discarded match can never re-enter the top results as more paths arrive.
         if (matches.length === 2 * limit) keepBest()
       }
     }
@@ -113,15 +111,15 @@ export class Files {
     if (type !== "directory") search(files, filesLower, "file")
     if (!needle) return results
     keepBest()
-    return matches.map(({ path, type }) => ({ path, type }))
+    return matches.map(({ path: p, type: t }) => ({ path: p, type: t }))
   }
 
   /**
    * Lists a directory. Relative paths are resolved strictly inside `root` (rejecting traversal and escaping symlinks);
    * explicit absolute paths are resolved as given.
    */
-  async list(relative = ""): Promise<FileEntry[]> {
-    if (relative.includes("\0")) throw badRequest("Invalid directory path")
+  async list(relative = ""): Promise<FileSystemEntry[]> {
+    if (relative.includes("\0")) throw new MiClientError("BadRequestError", "Invalid directory path")
     const absolute = path.isAbsolute(relative)
     const dir = absolute ? path.resolve(relative) : this.resolve(relative)
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => [])
@@ -143,27 +141,27 @@ export class Files {
 
   /** An absolute canonical path strictly inside the root; rejects traversal and escaping symlinks. */
   resolve(relative: string): string {
-    if (relative.includes("\0")) throw badRequest("Invalid file path")
+    if (relative.includes("\0")) throw new MiClientError("BadRequestError", "Invalid file path")
     const root = path.resolve(this.root)
     const resolved = path.resolve(root, relative)
-    if (!isInside(root, resolved)) throw badRequest("Path escapes root directory")
+    if (!isInside(root, resolved)) throw new MiClientError("BadRequestError", "Path escapes root directory")
     const realRoot = this.canonicalRoot()
     try {
       const real = realpathSync(resolved)
-      if (!isInside(realRoot, real)) throw badRequest("Path escapes root directory")
+      if (!isInside(realRoot, real)) throw new MiClientError("BadRequestError", "Path escapes root directory")
       return real
     } catch (error) {
-      if (error instanceof HttpError) throw error
-      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw badRequest("Invalid file path")
-      // Check nearest existing ancestor so missing targets through an escaping symlink are rejected too.
+      if (error instanceof MiClientError) throw error
+      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT")
+        throw new MiClientError("BadRequestError", "Invalid file path")
       let ancestor = path.dirname(resolved)
       while (true) {
         try {
           const realAncestor = realpathSync(ancestor)
-          if (!isInside(realRoot, realAncestor)) throw badRequest("Path escapes root directory")
+          if (!isInside(realRoot, realAncestor)) throw new MiClientError("BadRequestError", "Path escapes root directory")
           break
         } catch (inner) {
-          if (inner instanceof HttpError) throw inner
+          if (inner instanceof MiClientError) throw inner
           const parent = path.dirname(ancestor)
           if (parent === ancestor) break
           ancestor = parent
@@ -186,7 +184,6 @@ function directories(files: string[]) {
   return [...set].sort()
 }
 
-/** Subsequence match, favouring matches in the file name and contiguous runs. */
 function score(haystack: string, needle: string) {
   let index = 0
   let points = 0

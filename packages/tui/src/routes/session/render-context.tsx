@@ -1,7 +1,6 @@
 import { createContext, useContext } from "solid-js"
 import type { Renderable } from "@opentui/core"
-import type { ModelInfo } from "@opencode/client"
-import type { SessionInbox } from "@opencode/schema/session-inbox"
+import type { ModelInfo, SessionInboxDelivery } from "../../client"
 import type { useConfig } from "../../config"
 import type { ThinkingMode } from "../../context/thinking"
 import type { MediaItem } from "../../component/media/model"
@@ -36,7 +35,7 @@ export const context = createContext<{
   legacyTurns: () => boolean
   config: ReturnType<typeof useConfig>["data"]
   mutatePending: (action: PendingAction, inboxID: string) => Promise<boolean>
-  pendingDelivery: (inboxID: string) => SessionInbox.Delivery | undefined
+  pendingDelivery: (inboxID: string) => SessionInboxDelivery | undefined
   find: {
     /** Set while Find is open with a query. */
     pattern: () => RegExp | undefined

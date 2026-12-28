@@ -22,7 +22,7 @@ import { PassThrough, Writable } from "node:stream"
 import type { Socket } from "bun"
 import "@mi-code/tui/preload"
 import { Cause, Effect } from "effect"
-import { Bridge, BridgeSharedCache } from "@mi-code/bridge"
+import { createHostClient, MiClientSharedCache } from "@mi-code/tui"
 import {
   HostClient,
   TRANSCRIPT_EVENTS,
@@ -514,7 +514,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
   let tui: typeof import("@mi-code/tui")
   let configPath: string
   let sharedConfig: ReturnType<typeof createConfigStore>
-  const sharedBridgeCache = new BridgeSharedCache()
+  const sharedClientCache = new MiClientSharedCache()
   const build = resolveBuildId(isBuilt, pkg.version)
   const windows = new Map<number, AttachedWindow>()
   let nextWindowId = 1
@@ -534,7 +534,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
       const current = JSON.parse(readFileSync(runtimeFile, "utf8")) as UiRuntime
       if (current.pid === process.pid) rmSync(runtimeFile, { force: true })
     } catch {}
-    sharedBridgeCache.dispose()
+    sharedClientCache.dispose()
     mux?.close()
     process.exit(0)
   }
@@ -667,14 +667,14 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
         refreshDisplayEnv(hello.env)
 
         const { connection, dispose: disposeHostScope } = mux.createWindowConnection()
-        const bridge = new Bridge({
+        const miClient = createHostClient({
           host: connection,
           directory,
           env: hello.env,
           mode,
           version: pkg.version,
           dataDir: dirs.data,
-          shared: sharedBridgeCache,
+          shared: sharedClientCache,
           log,
         })
 
@@ -729,11 +729,8 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
                     exitOutput = out
                   },
                 },
-                server: {
-                  endpoint: { url: "http://mi.localhost" },
-                  fetch: bridge.fetch as typeof globalThis.fetch,
-                  local: true,
-                },
+                client: miClient,
+                local: true,
                 config: sharedConfig,
                 style: true,
                 args: {
@@ -778,7 +775,7 @@ export async function runUiDaemon(options?: UiDaemonOptions) {
           }
         } finally {
           signalTrack()
-          bridge.close()
+          miClient.close?.()
           disposeHostScope()
           stdin.end()
           stdout.end()

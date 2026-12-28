@@ -7,12 +7,10 @@ function setup(get: (input: { hash: string }) => Promise<Uint8Array>, maxBytes?:
   const calls: string[] = []
   const cache = createMediaCache(
     () => ({
-      experimental: {
-        media: {
-          get: (input: { hash: string }) => {
-            calls.push(input.hash)
-            return get(input)
-          },
+      media: {
+        get: (input: { hash: string }) => {
+          calls.push(input.hash)
+          return get(input)
         },
       },
     }),

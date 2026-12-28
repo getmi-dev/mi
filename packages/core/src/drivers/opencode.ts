@@ -7,30 +7,32 @@ import { randomBytes } from "node:crypto"
 import os from "node:os"
 import { fileURLToPath } from "node:url"
 import {
-  OpenCode,
+  createOpenCodeClient,
   isAgentNotFoundError,
   isFormAlreadySettledError,
   isFormNotFoundError,
   isPermissionNotFoundError,
   isUnauthorizedError,
-  type CommandInfo as OpenCodeCommandInfo,
   type CredentialEntry,
-  type FormInfo,
   type IntegrationInfo,
-  type ModelInfo as OpenCodeModelInfo,
   type OpenCodeClient,
   type OpenCodeEvent,
-  type PermissionRequest,
+  type OpenCodeModelInfo,
+  type OpenCodeProviderInfo as ProviderInfo,
+  type OpenCodeSessionInfo as SessionInfo,
+  type OpenCodeUsageLimitsInfo as UsageLimitsInfo,
   type PermissionRule,
-  type ProviderInfo,
-  type SessionFormReplyInput,
-  type SessionInfo,
-  type SessionMessageInfo,
-  type SkillInfo,
-  type TokenUsageInfo,
-  type ToolContent1,
-  type UsageLimitsInfo,
-} from "@opencode/client"
+} from "./opencode-client"
+import type {
+  CatalogCommandInfo as OpenCodeCommandInfo,
+  FormInfo,
+  PermissionRequest,
+  SessionFormReplyInput,
+  SessionMessageInfo,
+  SkillInfo,
+  TokenUsageInfo,
+  ToolContent as ToolContent1,
+} from "../types"
 import type {
   Access,
   Agent,
@@ -1326,7 +1328,7 @@ async function spawnOpenCodeServer(options: OpenCodeConnectOptions): Promise<Ope
   let url: string
   try {
     url = await withTimeout(urlReady, SERVER_START_TIMEOUT_MS, "Timed out waiting for OpenCode server to start")
-    const client = OpenCode.make({ baseUrl: url, headers: { Authorization: basicAuthHeader(password) } })
+    const client = createOpenCodeClient({ baseUrl: url, headers: { Authorization: basicAuthHeader(password) } })
     await withTimeout(client.server.info(), SERVER_INFO_TIMEOUT_MS, "Timed out verifying OpenCode server")
     return {
       url,
@@ -1684,7 +1686,7 @@ export function openCodePermissionToolCall(
 }
 
 function sanitizeFormAnswer(answers: Record<string, unknown>): SessionFormReplyInput["answer"] {
-  const result: Record<string, string | number | boolean | ReadonlyArray<string>> = {}
+  const result: Record<string, string | number | boolean | string[]> = {}
   for (const [key, value] of Object.entries(answers)) {
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       result[key] = value

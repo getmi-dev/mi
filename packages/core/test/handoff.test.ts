@@ -1,6 +1,6 @@
 // The handoff block and session_read's pages of the transcript.
 import { describe, expect, test } from "bun:test"
-import type { SessionMessageInfo } from "@opencode/client"
+import type { SessionMessageInfo } from "../src/types"
 import { countEntries, readTranscript, renderHandoff } from "../src/handoff"
 
 const user = (text: string) => ({ id: `u-${text}`, type: "user", text, time: { created: 0 } }) as SessionMessageInfo

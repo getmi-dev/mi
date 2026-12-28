@@ -1,4 +1,4 @@
-import type { SessionInboxEnqueued, SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
+import type { MiEvent, SessionMessageAssistant, SessionMessageInfo } from "../../client"
 import { createEffect, on, onCleanup, type Accessor } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
 import { useConfig } from "../../config"
@@ -279,7 +279,7 @@ export function createSessionRows(
   const message = (event: { id: string; data: { sessionID: string } }) => {
     if (event.data.sessionID === sessionID()) appendMessage(event.id.replace(/^evt_/, "msg_"))
   }
-  const input = (event: SessionInboxEnqueued) => {
+  const input = (event: MiEvent) => {
     if (
       event.data.sessionID === sessionID() &&
       (event.data.item.type === "user" ||

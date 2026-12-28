@@ -17,10 +17,10 @@ import type {
   SessionInfo,
   SessionMessageAssistant,
   SessionMessageInfo,
-} from "@opencode/client"
+} from "../src/client"
 import { run } from "../src/app"
 import type { Config } from "../src/config"
-import { createEventStream, createFetch, json } from "../test/fixture/tui-client"
+import { createApi, createEventStream, createFetch, json } from "../test/fixture/tui-client"
 import type { Harness } from "../src/util/harness"
 
 const directory = "/tmp/mi/demo"
@@ -340,7 +340,8 @@ let config: Config.Info = process.env.MI_FIXTURE_CONFIG ? JSON.parse(process.env
 const exit = await Effect.runPromiseExit(
   run({
     app: { name: "mi", version: "fixture", channel: "fixture" },
-    server: { endpoint: { url: "http://mi.fixture" }, fetch: calls.fetch as typeof globalThis.fetch },
+    client: createApi(calls.fetch as typeof globalThis.fetch, "http://mi.fixture"),
+    url: "http://mi.fixture",
     config: {
       get: async () => config,
       update: async (mutate) => {

@@ -31,8 +31,7 @@
     }
   },
   "dependencies": {
-    "@opencode/client": "2.5.1",
-    "@opencode/schema": "2.5.1",
+    "@mi-code/core": "workspace:*",
     "@opencode/theme": "2.5.1",
     "@opencode/util": "2.5.1",
     "@opentui/core": "catalog:",

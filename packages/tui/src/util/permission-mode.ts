@@ -1,7 +1,7 @@
 // Mi: a session's permission mode decides what happens to actions no permission rule matches (rules in
 // config.json `permissions` and `.mi/permissions.json` always win). The bridge keeps it in
 // `SessionInfo.metadata.permissionMode` and applies `metadata.permissionMode` on session create and update.
-import type { SessionInfo } from "@opencode/client"
+import type { SessionInfo } from "../client"
 
 export const PermissionModes = [
   { id: "ask", title: "Ask", label: "ask", description: "Ask before commands, edits and web access; reads in the project are free" },

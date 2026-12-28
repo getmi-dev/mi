@@ -18,7 +18,7 @@ import type {
 
 let claudeSdk: Promise<typeof import("@anthropic-ai/claude-agent-sdk")> | undefined
 const loadClaudeSdk = () => (claudeSdk ??= import("@anthropic-ai/claude-agent-sdk"))
-import type { TokenUsageInfo } from "@opencode/client"
+import type { TokenUsageInfo } from "../types"
 import type {
   Agent,
   CommandInfo,

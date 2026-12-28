@@ -5,7 +5,7 @@ import type {
   SessionMessageAssistant,
   SessionMessageAssistantReasoning,
   SessionMessageAssistantText,
-} from "@opencode/client"
+} from "../../client"
 import { viewerMedia, type MediaItem } from "../../component/media/model"
 import { MediaStrip } from "../../component/media/strip"
 import { useConfig } from "../../config"

@@ -1,4 +1,4 @@
-import type { FileDiffInfo } from "@opencode/client"
+import type { FileDiffInfo } from "../client"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, For, Show } from "solid-js"
 import { useConfig } from "../config"

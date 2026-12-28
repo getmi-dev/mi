@@ -1,10 +1,8 @@
 import { render, useRenderer, useTerminalDimensions } from "@opentui/solid"
 import "./component/spinner-renderable"
 import { Effect, Latch } from "effect"
-import { Service, type Endpoint } from "@opencode/client/effect/service"
-import { OpenCode } from "@opencode/client"
 import { Global } from "@opencode/util/global"
-import { noTimeoutFetch } from "@opencode/util/no-timeout-fetch"
+import type { MiClient } from "./client"
 import { ClipboardProvider, useClipboard } from "./context/clipboard"
 import { LogProvider, type LogSink } from "./context/log"
 import { DialogConfirm } from "./ui/dialog-confirm"
@@ -161,18 +159,16 @@ export type TuiInput = {
   cwd?: string
   /** Mi: custom terminal streams/signals when hosted inside the shared `mi ui` daemon. */
   terminal?: TuiTerminalHost
-  server: {
-    endpoint: Endpoint
-    /**
-     * Mi: the fetch every API request and the event stream go through. The in-process bridge passes its own
-     * handler here, so no socket is needed; `endpoint.url` then only names the origin. Defaults to network fetch.
-     */
-    fetch?: typeof globalThis.fetch
-    local?: boolean
-    service?: {
-      reconnect: (signal: AbortSignal) => Promise<Endpoint>
-      restart: () => Promise<void>
-    }
+  /** Mi: direct in-process client backed by `HostConnection` (or a test stub). */
+  client: MiClient
+  /** Whether the backend runs on this local machine (enables local `file://` media/path opens). */
+  local?: boolean
+  /** Optional origin URL used for local-attachment checks in tests. */
+  url?: string
+  /** Optional managed service reconnect/restart callbacks. */
+  service?: {
+    reconnect: (signal: AbortSignal) => Promise<{ api: MiClient; url?: string; headers?: Record<string, string> }>
+    restart: () => Promise<void>
   }
   args: Args
   config: Config.Interface
@@ -209,31 +205,14 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
     terminalSuspend: canSuspend,
     environment: envVars,
   })
-  const headers = Service.headers(input.server.endpoint)
-  const fetch = input.server.fetch ?? noTimeoutFetch
-  const options = {
-    baseUrl: input.server.endpoint.url,
-    headers,
-    fetch,
-  }
-  const api = OpenCode.make(options)
+  const api = input.client
   const location = yield* Effect.tryPromise(() => api.file.list({ location: { directory: cwd } })).pipe(
     Effect.map((response) => response.location),
     Effect.catch(() => Effect.tryPromise(() => api.location.get())),
   )
   const directory = location.directory
   const handoff = input.terminalHandoff ? yield* Effect.promise(input.terminalHandoff) : undefined
-  const managed = input.server.service
-  const service = managed
-    ? {
-        reconnect: async (signal: AbortSignal) => {
-          const endpoint = await managed.reconnect(signal)
-          const next = { baseUrl: endpoint.url, headers: Service.headers(endpoint), fetch }
-          return { api: OpenCode.make(next), url: endpoint.url, headers: next.headers }
-        },
-        restart: managed.restart,
-      }
-    : undefined
+  const service = input.service
   const exit = {
     session: undefined as SessionEpilogue | undefined,
     updatedVersion: undefined as string | undefined,
@@ -464,7 +443,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                               value={{
                                 platform: process.platform,
                                 variables: input.environment,
-                                localServer: input.server.local,
+                                localServer: input.local,
                               }}
                             >
                               <TuiStartupProvider value={{ skipInitialLoading: false }}>
@@ -485,8 +464,7 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
                                           <RouteProvider>
                                             <ClientProvider
                                               api={api}
-                                              url={input.server.endpoint.url}
-                                              headers={headers}
+                                              url={input.url}
                                               service={service}
                                               reconnectDelay={input.reconnectDelay}
                                             >
@@ -810,22 +788,8 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   // Global instructions/skills drift check.
   onMount(() => {
     void Promise.all([
-      client.api.rpc
-        .call({ rpcID: "mi.host", method: "instructions.status", input: {} as never })
-        .then(
-          (res) =>
-            res.output as { managedBrokenOrDrifted?: ReadonlyArray<{ id: string; state: string }> } | undefined,
-        )
-        .catch(() => undefined),
-      client.api.rpc
-        .call({ rpcID: "mi.host", method: "skills.status", input: {} as never })
-        .then(
-          (res) =>
-            res.output as
-              | { managedBrokenOrDrifted?: ReadonlyArray<{ target: string; skill: string }> }
-              | undefined,
-        )
-        .catch(() => undefined),
+      client.api.instructions.status().catch(() => undefined),
+      client.api.skills.status().catch(() => undefined),
     ]).then(([instStatus, skillStatus]) => {
       const instIssues = instStatus?.managedBrokenOrDrifted ?? []
       const skillIssues = skillStatus?.managedBrokenOrDrifted ?? []
@@ -1252,14 +1216,9 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
             })
           const unsubscribe = client.event.on("server.connected", () => markReconnected?.())
           try {
-            const probeHost = () =>
-              client.api.rpc
-                .call({ rpcID: "mi.host", method: "info", input: {} as never })
-                .then((response) => response.output as { pid?: number })
+            const probeHost = () => client.api.host.info()
             const before = await probeHost().catch(() => undefined)
-            const result = await client.api.rpc
-              .call({ rpcID: "mi.host", method: "restart", input: {} as never })
-              .then((response) => response.output as { restarting: boolean })
+            const result = await client.api.host.restart()
             if (!result.restarting) {
               toast.show({ title: "Not restarted", message: "A session is working. Restart once it's done.", variant: "warning" })
               return
@@ -1497,7 +1456,7 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
   onCleanup(
     event.on("session.deleted", (evt) => {
       if (route.data.type === "session" && route.data.sessionID === evt.data.sessionID) {
-        const title = active?.id === evt.data.sessionID ? active.title : undefined
+        const title = active?.id === evt.data.sessionID ? active?.title : undefined
         route.navigate({ type: "home" })
         toast.show({
           variant: "info",

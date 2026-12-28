@@ -1,4 +1,4 @@
-import { mediaHashFromUri, type OpenCodeClient } from "@opencode/client"
+import { mediaHashFromUri, type MiClient } from "../client"
 
 export type MediaCache = ReturnType<typeof createMediaCache>
 
@@ -10,7 +10,7 @@ const DEFAULT_MAX_CACHE_BYTES = 32 * 1024 * 1024
  * does not retain raw payloads indefinitely.
  */
 export function createMediaCache(
-  api: () => { experimental: { media: Pick<OpenCodeClient["experimental"]["media"], "get"> } },
+  api: () => Pick<MiClient, "media">,
   options?: { maxBytes?: number },
 ) {
   const maxBytes = options?.maxBytes ?? DEFAULT_MAX_CACHE_BYTES
@@ -58,7 +58,7 @@ export function createMediaCache(
       const pending =
         inflight.get(hash) ??
         api()
-          .experimental.media.get({ hash })
+          .media.get({ hash })
           .then((result) => {
             insert(hash, result)
             return result

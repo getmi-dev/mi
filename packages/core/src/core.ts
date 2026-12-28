@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
-import type { SessionInfo, SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
+import type { SessionInfo, SessionMessageAssistant, SessionMessageInfo } from "./types"
 import { BUILT_IN_AGENTS, loadAgents, parseSubagentsConfig, projectAgentsDir, type CustomAgent, type StartAgent } from "./agents"
 import { Checkpoints } from "./checkpoints"
 import type { CoreEvent } from "./diff"

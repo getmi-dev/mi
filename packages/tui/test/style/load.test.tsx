@@ -1,3 +1,4 @@
+import { createApi } from "../fixture/tui-client"
 /** @jsxImportSource @opentui/solid */
 import { describe, expect, test } from "bun:test"
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
@@ -554,7 +555,7 @@ describe("StyleProvider", () => {
     const task = Effect.runPromise(
       run({
         app: { name: "test", version: "test", channel: "test" },
-        server: { endpoint: { url: server.url.toString() } },
+        client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
         config: {
           get: async () => config,
           update: async (mutate) => {

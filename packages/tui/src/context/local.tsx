@@ -200,8 +200,8 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       const configuredModel = createMemo(() => {
         const entry = data.location.config
           .list(location.ref)
-          ?.findLast((entry) => entry.type === "document" && entry.info.model !== undefined)
-        const configured = entry?.type === "document" ? entry.info.model : undefined
+          ?.findLast((entry) => entry.type === "document" && entry.info?.model !== undefined)
+        const configured = entry?.type === "document" ? entry.info?.model : undefined
         if (!configured) return
         return typeof configured === "string"
           ? { ...parse(configured), variant: undefined }

@@ -1,4 +1,4 @@
-import type { PromptInput, PromptMention } from "@opencode/schema"
+import type { PromptInput, PromptMention } from "../client"
 import { measureEditText, type WidthMethod } from "@opentui/core"
 import type { EditablePromptInput } from "./codec"
 import { expandTrackedPastedText } from "./part"

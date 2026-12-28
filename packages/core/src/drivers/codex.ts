@@ -6,7 +6,7 @@
 // session has full access.
 import os from "node:os"
 import path from "node:path"
-import type { TokenUsageInfo } from "@opencode/client"
+import type { TokenUsageInfo } from "../types"
 import type { InitializeResponse } from "./codex-protocol/InitializeResponse"
 import type { ReasoningEffort } from "./codex-protocol/ReasoningEffort"
 import type { GetAccountResponse } from "./codex-protocol/v2/GetAccountResponse"

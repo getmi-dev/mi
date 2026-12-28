@@ -1,5 +1,5 @@
 // Splits a unified Git patch into OpenCode's per-file diffs.
-import type { FileDiffInfo } from "@opencode/client"
+import type { FileDiffInfo } from "./types"
 
 export function parsePatch(patch: string): FileDiffInfo[] {
   const files: FileDiffInfo[] = []

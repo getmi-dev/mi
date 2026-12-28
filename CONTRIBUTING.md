@@ -35,9 +35,8 @@ For architecture notes, driver protocols, and live harness smoke scripts (`packa
 
 | Path | Role |
 |---|---|
-| `packages/core` | Sessions, harness drivers, permission rules, snapshots, handoff, and `mi host` |
-| `packages/bridge` | OpenCode API facade connecting the TUI to the host |
-| `packages/tui` | Terminal UI, forked from OpenCode's TUI (see `packages/tui/UPSTREAM.md`) |
+| `packages/core` | Sessions, harness drivers, permission rules, snapshots, handoff, shared types, and `mi host` |
+| `packages/tui` | Terminal UI, direct host client, and SolidJS session store (see `packages/tui/UPSTREAM.md`) |
 | `packages/cli` | The `mi` CLI entrypoint, native Zig thin client, and shared UI daemon |
 | `docs` | Static documentation site ([getmi.dev](https://getmi.dev)) |
 | `scripts` | Setup, grammar pinning, release build, and local install scripts |

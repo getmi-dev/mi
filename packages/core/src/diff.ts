@@ -6,7 +6,7 @@ import type {
   SessionMessageAssistant,
   SessionMessageAssistantTool,
   SessionMessageInfo,
-} from "@opencode/client"
+} from "./types"
 import type { SessionView } from "./view"
 
 export interface CoreEvent {

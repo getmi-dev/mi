@@ -4,7 +4,7 @@ import path from "node:path"
 import { TextAttributes } from "@opentui/core"
 import { useKeyboard, useRenderer } from "@opentui/solid"
 import { createMemo, createResource, createSignal, For, Match, onMount, Show, Switch } from "solid-js"
-import type { LocationRef } from "@opencode/client"
+import type { LocationRef } from "../client"
 import { useClient } from "../context/client"
 import { useData } from "../context/data"
 import { useTuiTerminalEnvironment } from "../context/runtime"
@@ -61,17 +61,6 @@ interface SkillsStatusReport {
   readonly driftCount: number
   readonly staleCount: number
   readonly pendingCount: number
-}
-
-interface SkillSyncResult {
-  readonly actions: ReadonlyArray<{ readonly target: string; readonly skill: string; readonly action: string; readonly reason?: string }>
-  readonly status: SkillsStatusReport
-}
-
-interface SkillToggleResult {
-  readonly name: string
-  readonly enabled: boolean
-  readonly status: SkillsStatusReport
 }
 
 function shorten(filePath: string): string {
@@ -139,8 +128,7 @@ export function DialogSkill(props: DialogSkillProps) {
     setBusy(true)
     setManageError("")
     try {
-      const res = await client.api.rpc.call({ rpcID: "mi.host", method: "skills.status", input: {} as never })
-      setReport(res.output as SkillsStatusReport)
+      setReport(await client.api.skills.status())
     } catch (err) {
       setManageError(errorMessage(err))
     } finally {
@@ -164,12 +152,7 @@ export function DialogSkill(props: DialogSkillProps) {
     setBusy(true)
     setManageError("")
     try {
-      const res = await client.api.rpc.call({
-        rpcID: "mi.host",
-        method: "skills.toggle",
-        input: { name: entry.name } as never,
-      })
-      const result = res.output as SkillToggleResult
+      const result = await client.api.skills.toggle({ name: entry.name })
       setReport(result.status)
       toast.show({
         variant: result.enabled ? "success" : "info",
@@ -188,12 +171,7 @@ export function DialogSkill(props: DialogSkillProps) {
     setBusy(true)
     setManageError("")
     try {
-      const res = await client.api.rpc.call({
-        rpcID: "mi.host",
-        method: "skills.sync",
-        input: input as never,
-      })
-      const result = res.output as SkillSyncResult
+      const result = await client.api.skills.sync(input)
       setReport(result.status)
       const changed = result.actions.filter((a) => a.action === "linked" || a.action === "updated" || a.action === "pruned").length
       const skipped = result.actions.filter((a) => a.action === "skipped").length
@@ -225,12 +203,7 @@ export function DialogSkill(props: DialogSkillProps) {
     setBusy(true)
     setManageError("")
     try {
-      const res = await client.api.rpc.call({
-        rpcID: "mi.host",
-        method: "skills.adopt",
-        input: { from: harness.id, backup: true } as never,
-      })
-      const adopted = res.output as ReadonlyArray<{ name: string; status: SkillsStatusReport }>
+      const adopted = await client.api.skills.adopt({ from: harness.id, backup: true })
       if (adopted.length > 0) setReport(adopted[adopted.length - 1]!.status)
       toast.show({
         variant: "success",
@@ -250,12 +223,7 @@ export function DialogSkill(props: DialogSkillProps) {
     setBusy(true)
     setManageError("")
     try {
-      const res = await client.api.rpc.call({
-        rpcID: "mi.host",
-        method: "skills.unlink",
-        input: { harnesses: [harness.id] } as never,
-      })
-      const result = res.output as SkillSyncResult
+      const result = await client.api.skills.unlink({ harnesses: [harness.id] })
       setReport(result.status)
       const removed = result.actions.filter((a) => a.action === "unlinked").length
       toast.show({

@@ -1,7 +1,7 @@
-import type { PromptInput } from "@opencode/schema"
+import type { PromptInput } from "../client"
 
 type PromptFile = PromptInput.FileAttachment
-type PromptFileIdentity = Pick<PromptFile, "uri" | "name" | "description">
+type PromptFileIdentity = { readonly uri: string; readonly name?: string; readonly description?: string }
 type ProjectedFile = Readonly<
   {
     mime: string

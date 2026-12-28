@@ -14,11 +14,11 @@ import type {
   SessionInfo,
   SessionMessageAssistant,
   SessionMessageInfo,
-} from "@opencode/client"
+} from "../src/client"
 import { run } from "../src/app"
 import type { Config } from "../src/config"
 import { PRESETS, type BuiltinPreset } from "../src/style/schema"
-import { createEventStream, createFetch, json } from "../test/fixture/tui-client"
+import { createApi, createEventStream, createFetch, json } from "../test/fixture/tui-client"
 
 const REPO_ROOT = path.resolve(import.meta.dir, "../../..")
 const OUT_DIR = path.join(REPO_ROOT, "docs/assets/presets")
@@ -200,12 +200,13 @@ async function capturePreset(preset: BuiltinPreset, view: "splash" | "working"):
     sidebar: { inspector: "top" },
     session: { verbosity: "high", grouping: "none" },
   }
-  const server = Bun.serve({ port: 0, fetch: (request) => calls.fetch(request) })
+  const client = createApi(calls.fetch as typeof globalThis.fetch)
 
   const task = Effect.runPromise(
     run({
       app: { name: "mi", version: "0.1.0", channel: "release" },
-      server: { endpoint: { url: server.url.toString() }, local: true },
+      client,
+      local: true,
       config: {
         get: async () => config,
         update: async (mutate) => {
@@ -256,7 +257,6 @@ async function capturePreset(preset: BuiltinPreset, view: "splash" | "working"):
       if (!setup.renderer.isDestroyed) setup.renderer.destroy()
       await task
     } finally {
-      await server.stop()
       await rm(root, { recursive: true, force: true })
     }
   }

@@ -11,7 +11,7 @@ import {
 } from "@opentui/core"
 import { openUrl } from "@opencode/util/open"
 import { useTheme } from "../../context/theme"
-import type { FormAnswer, FormField, FormValue } from "@opencode/client"
+import type { FormAnswer, FormField, FormValue } from "../../client"
 import { useData, type FormWithLocation } from "../../context/data"
 import { useClipboard } from "../../context/clipboard"
 import { promptFrame } from "./permission"

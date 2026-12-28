@@ -3,7 +3,7 @@
 import { Database } from "bun:sqlite"
 import { mkdirSync } from "node:fs"
 import path from "node:path"
-import type { SessionMessageInfo, TokenUsageInfo } from "@opencode/client"
+import type { SessionMessageInfo, TokenUsageInfo } from "./types"
 import type { Mode, Rule } from "./permissions"
 import type { WorktreeRecord } from "./worktrees"
 

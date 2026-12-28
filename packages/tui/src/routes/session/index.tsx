@@ -37,7 +37,7 @@ import {
   type SessionInfo,
   type ModelInfo,
   type PermissionRequest,
-} from "@opencode/client"
+} from "../../client"
 import { useLocal } from "../../context/local"
 import { Locale } from "../../util/locale"
 import { FilePath } from "../../ui/file-path"
@@ -1261,7 +1261,7 @@ export function Session(props: {
           : (async () => {
               const restored = await restorePrompt(message)
               await client.api.session.interrupt({ sessionID })
-              await client.api.experimental.session.wait({ sessionID })
+              await client.api.session.wait({ sessionID })
               await client.api.session.revert.stage({ sessionID, messageID: message.id })
               appendToSessionPrompt(sessionID, restored, renderer.widthMethod)
             })()
@@ -1459,7 +1459,7 @@ export function Session(props: {
         try {
           const sessionData = session()
           if (!sessionData) return
-          const transcript = await client.api.experimental.session.export({ sessionID: sessionData.id })
+          const transcript = await client.api.session.export({ sessionID: sessionData.id })
           const content = formatSessionTranscript(transcript.info, transcript.messages, true)
           await clipboard.write(content)
           toast.show({ message: "Session transcript copied to clipboard!", variant: "success" })

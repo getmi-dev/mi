@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import type { SessionMessageAssistant, SessionMessageInfo } from "@opencode/client"
+import type { SessionMessageAssistant, SessionMessageInfo } from "../../../src/client"
 import { ManualClock } from "@opentui/core/testing"
 import FastCheck from "fast-check"
 import { createRoot, createSignal } from "solid-js"

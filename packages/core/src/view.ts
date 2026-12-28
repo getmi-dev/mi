@@ -7,7 +7,7 @@ import type {
   SessionMessageInfo,
   ShellInfo,
   TokenUsageInfo,
-} from "@opencode/client"
+} from "./types"
 
 export interface SessionView {
   readonly info: SessionInfo

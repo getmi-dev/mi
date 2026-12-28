@@ -2,8 +2,8 @@ import { expect, test } from "bun:test"
 import { createTestRenderer } from "@opentui/core/testing"
 import { Effect, FileSystem } from "effect"
 import { Global } from "@opencode/util/global"
-import type { SessionMessageInfo } from "@opencode/client"
-import { createEventStream, createFetch, directory, json } from "./fixture/tui-client"
+import type { SessionMessageInfo } from "../src/client"
+import { createApi, createEventStream, createFetch, directory, json } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"
 
 const session = {
@@ -69,7 +69,7 @@ test("a call the user stopped shows its output once, clipped like a finished cal
   const task = Effect.runPromise(
     run({
       app: { name: "test", version: "test", channel: "test" },
-      server: { endpoint: { url: server.url.toString() } },
+      client: createApi(globalThis.fetch, server.url.toString()), url: server.url.toString(),
       config: {
         get: async () => ({ animations: false, sidebar: { inspector: "off" }, session: { verbosity: "high" } }),
         update: async () => ({}),

@@ -1,5 +1,5 @@
 import { testRender } from "@opentui/solid"
-import type { AgentInfo, ModelInfo, SessionInfo } from "@opencode/client"
+import type { AgentInfo, ModelInfo, SessionInfo } from "../../src/client"
 import path from "node:path"
 import { ConfigProvider } from "../../src/config"
 import { ArgsProvider, type Args } from "../../src/context/args"
@@ -134,7 +134,6 @@ export function agent(id: string, selected?: AgentInfo["model"]): AgentInfo {
     mode: "primary",
     hidden: false,
     permissions: [],
-    request: { settings: {}, headers: {}, body: {} },
   }
 }
 

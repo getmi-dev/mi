@@ -1,5 +1,5 @@
 import path from "path"
-import type { FileDiffInfo, OpenCodeClient } from "@opencode/client"
+import type { FileDiffInfo, MiClient } from "../client"
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { Locale } from "./locale"
 import { stringWidth } from "./string-width"
@@ -45,7 +45,7 @@ const EMPTY_DIFF: SessionDiffSummary = { files: [], additions: 0, deletions: 0 }
  * fresh as turns complete without flickering between updates.
  */
 export function useSessionDiffSummary(
-  client: Pick<OpenCodeClient, "session"> | undefined,
+  client: Pick<MiClient, "session"> | undefined,
   data: {
     readonly session: {
       get(sessionID: string): { readonly revert?: { readonly messageID?: string } } | undefined
@@ -84,7 +84,8 @@ export function useSessionDiffSummary(
     })
     void client.session
       .diff({ sessionID: id })
-      .then((files) => {
+      .then((result) => {
+        const files = result.data
         if (cancelled) return
         let additions = 0
         let deletions = 0

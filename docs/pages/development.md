@@ -40,13 +40,12 @@ bun packages/core/scripts/codex-protocol.ts                     # regenerate Cod
 
 | Package | Role |
 |---|---|
-| `packages/core` | Sessions, harness drivers, permission rules, snapshots, handoff, and the host every window shares |
-| `packages/bridge` | Serves the OpenCode API the TUI uses, from the host |
-| `packages/tui` | Fork of OpenCode's TUI (see `packages/tui/UPSTREAM.md`) |
+| `packages/core` | Sessions, harness drivers, permission rules, snapshots, handoff, shared types, and the host every window shares |
+| `packages/tui` | Terminal UI, direct `HostConnection` client (`src/client/`), and SolidJS session store (see `packages/tui/UPSTREAM.md`) |
 | `packages/cli` | The `mi` command, native Zig thin client, and shared UI daemon |
 | `docs` | This site: `bun run docs` |
 
-<figure class="arch" aria-label="Mi process architecture: native Zig mi thin clients connect over a Unix socket to a shared mi-runtime ui daemon running per-window TUI and bridge instances, which multiplex over a single loopback WebSocket JSON-RPC connection to mi-runtime host">
+<figure class="arch" aria-label="Mi process architecture: native Zig mi thin clients connect over a Unix socket to a shared mi-runtime ui daemon running per-window TUI instances with direct HostConnection clients, which multiplex over a single loopback WebSocket JSON-RPC connection to mi-runtime host">
   <div class="arch-tier-head">
     <span><strong>Terminal windows</strong> <span class="dim">· native Zig thin client</span></span>
     <span class="dim">packages/cli/native/mi-client.zig</span>
@@ -74,15 +73,11 @@ bun packages/core/scripts/codex-protocol.ts                     # regenerate Cod
       <div class="arch-windows">
         <div class="arch-win">
           <div class="arch-win-label"><span>window 1</span><span>own cwd &amp; env</span></div>
-          <div class="arch-layer tui"><strong>tui</strong><span class="dim">OpenTUI · SolidJS</span></div>
-          <div class="arch-internal">↕ OpenCode client API (fetch + SSE)</div>
-          <div class="arch-layer"><strong>bridge</strong><span class="dim">OpenCode API facade</span></div>
+          <div class="arch-layer tui"><strong>tui</strong><span class="dim">OpenTUI · SolidJS · MiClient</span></div>
         </div>
         <div class="arch-win">
           <div class="arch-win-label"><span>window 2</span><span>own cwd &amp; env</span></div>
-          <div class="arch-layer tui"><strong>tui</strong><span class="dim">OpenTUI · SolidJS</span></div>
-          <div class="arch-internal">↕ OpenCode client API (fetch + SSE)</div>
-          <div class="arch-layer"><strong>bridge</strong><span class="dim">OpenCode API facade</span></div>
+          <div class="arch-layer tui"><strong>tui</strong><span class="dim">OpenTUI · SolidJS · MiClient</span></div>
         </div>
       </div>
       <div class="arch-mux">
@@ -130,7 +125,7 @@ bun packages/core/scripts/codex-protocol.ts                     # regenerate Cod
     </div>
   </div>
   <figcaption class="arch-note">
-    Standalone mode (<code>bun run dev</code>, <code>MI_STANDALONE=1</code>, non-TTY runs, or builds without <code>zig</code>): <code>tui</code> + <code>bridge</code> run directly in the window process and connect straight to <code>mi host</code>.
+    Standalone mode (<code>bun run dev</code>, <code>MI_STANDALONE=1</code>, non-TTY runs, or builds without <code>zig</code>): <code>tui</code> runs directly in the window process and connects straight to <code>mi host</code>.
   </figcaption>
 </figure>
 
@@ -177,7 +172,7 @@ Managed automatically by Mi (never needed directly in normal use):
 |---|---|
 | `MI_DB` | Override SQLite database path (default `data/mi.db`) |
 | `MI_DEBUG_RPC=1` | Log host RPC requests and non-delta driver events to `state/host.log` |
-| `MI_STANDALONE=1` | Bypass the shared UI daemon (`mi ui`) and run TUI + bridge in the foreground |
+| `MI_STANDALONE=1` | Bypass the shared UI daemon (`mi ui`) and run the TUI in the foreground |
 | `MI_UI_SOCK` | Override the shared UI daemon Unix socket path |
 | `MI_RUNTIME` | Override the `mi-runtime` binary path invoked by the native `mi` thin client |
 | `MI_GRAMMARS` | Override the syntax grammar directory |
