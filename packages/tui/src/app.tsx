@@ -77,7 +77,7 @@ import { DialogThemeList } from "./component/dialog-theme-list"
 import { DialogHelp } from "./ui/dialog-help"
 import { DialogAgent } from "./component/dialog-agent"
 import { DialogSessionList } from "./component/dialog-session-list"
-import { SessionStatusBar } from "./component/horizontal-session-status"
+import { SessionStatusBar, StatusBarEdgeProvider } from "./component/horizontal-session-status"
 import { clickedLink, openLink } from "./ui/link"
 import { ThemeErrorToast } from "./component/theme-error-toast"
 import { createThemeSource, ThemeProvider, useTheme, useThemes } from "./context/theme"
@@ -1529,19 +1529,18 @@ function App(props: { suspend?: () => Promise<void>; canSuspend: boolean }) {
           <Show when={statusBarEdge() === "top"}>
             <SessionStatusBar sessionID={activeSessionID()} width={dimensions().width} />
           </Show>
-          <Switch>
-            <Match when={route.data.type === "home"}>
-              <Home />
-            </Match>
-            <Match when={route.data.type === "session"}>
-              <Show when={route.data.type === "session" ? route.data.sessionID : undefined} keyed>
-                {(sessionID) => <SessionFrame sessionID={sessionID} />}
-              </Show>
-            </Match>
-          </Switch>
-          <Show when={statusBarEdge() === "bottom"}>
-            <SessionStatusBar sessionID={activeSessionID()} width={dimensions().width} />
-          </Show>
+          <StatusBarEdgeProvider value={statusBarEdge}>
+            <Switch>
+              <Match when={route.data.type === "home"}>
+                <Home />
+              </Match>
+              <Match when={route.data.type === "session"}>
+                <Show when={route.data.type === "session" ? route.data.sessionID : undefined} keyed>
+                  {(sessionID) => <SessionFrame sessionID={sessionID} />}
+                </Show>
+              </Match>
+            </Switch>
+          </StatusBarEdgeProvider>
         </box>
       </box>
       <Show when={showReconnecting()}>

@@ -48,6 +48,7 @@ import type { SessionInboxDelivery } from "../../client"
 import { computePromptTraits } from "../../prompt/traits"
 import { expandPastedTextPlaceholders, expandTrackedPastedText } from "../../prompt/part"
 import { DialogPromptHistory } from "./history-search"
+import { PromptStatusBar, useStatusBarEdge } from "../horizontal-session-status"
 import { type AutocompleteRef, Autocomplete } from "./autocomplete"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { Locale } from "../../util/locale"
@@ -204,6 +205,7 @@ export function Prompt(props: PromptProps) {
   const status = createMemo(() => data.session.status(props.sessionID ?? ""))
   const keymap = Keymap.use()
   const renderer = useRenderer()
+  const statusBarEdge = useStatusBarEdge()
   const measure = (text: string) => measureEditText(text, { widthMethod: renderer.widthMethod })
   const exit = useExit()
   const dimensions = useTerminalDimensions()
@@ -1843,36 +1845,72 @@ export function Prompt(props: PromptProps) {
             }
           />
         </box>
-        <Show when={status() === "running" || store.mode === "shell"}>
-          <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
-            <box flexGrow={1} flexShrink={1} minWidth={0}>
-              <Show when={status() === "running"}>
-                <box flexDirection="row" gap={1} flexGrow={1} justifyContent="flex-start">
-                  <box marginLeft={1}>
-                    <Show when={config.animations ?? true} fallback={<text fg={theme.text.muted}>[⋯]</text>}>
-                      <spinner color={spinnerDef().color} frames={spinnerDef().frames} interval={40} />
-                    </Show>
-                  </box>
-                  <PromptInterruptStatus
-                    armed={store.interrupt > 0}
-                    animations={animationsEnabled()}
-                    text={theme.text.base}
-                    subdued={theme.text.muted}
-                    warning={theme.text.feedback.warning.base}
-                    flash={theme.decrease(theme.text.feedback.warning.base, 2)}
-                  />
+        <Show
+          when={statusBarEdge() === "bottom"}
+          fallback={
+            <Show when={status() === "running" || store.mode === "shell"}>
+              <box width="100%" flexDirection="row" justifyContent="space-between" gap={2}>
+                <box flexGrow={1} flexShrink={1} minWidth={0}>
+                  <Show when={status() === "running"}>
+                    <box flexDirection="row" gap={1} flexGrow={1} justifyContent="flex-start">
+                      <box marginLeft={1}>
+                        <Show when={config.animations ?? true} fallback={<text fg={theme.text.muted}>[⋯]</text>}>
+                          <spinner color={spinnerDef().color} frames={spinnerDef().frames} interval={40} />
+                        </Show>
+                      </box>
+                      <PromptInterruptStatus
+                        armed={store.interrupt > 0}
+                        animations={animationsEnabled()}
+                        text={theme.text.base}
+                        subdued={theme.text.muted}
+                        warning={theme.text.feedback.warning.base}
+                        flash={theme.decrease(theme.text.feedback.warning.base, 2)}
+                      />
+                    </box>
+                  </Show>
                 </box>
-              </Show>
-            </box>
-            <Show when={store.mode === "shell"}>
+                <Show when={store.mode === "shell"}>
+                  <text fg={theme.text.base} flexShrink={0}>
+                    esc{" "}
+                    <span style={{ fg: theme.text.muted }}>
+                      {dimensions().width < 44 ? "shell" : "exit shell mode"}
+                    </span>
+                  </text>
+                </Show>
+              </box>
+            </Show>
+          }
+        >
+          <PromptStatusBar
+            sessionID={props.sessionID}
+            running={status() === "running"}
+            shell={store.mode === "shell"}
+            left={
+              <box flexDirection="row" gap={1} flexGrow={1} justifyContent="flex-start">
+                <box marginLeft={1}>
+                  <Show when={config.animations ?? true} fallback={<text fg={theme.text.muted}>[⋯]</text>}>
+                    <spinner color={spinnerDef().color} frames={spinnerDef().frames} interval={40} />
+                  </Show>
+                </box>
+                <PromptInterruptStatus
+                  armed={store.interrupt > 0}
+                  animations={animationsEnabled()}
+                  text={theme.text.base}
+                  subdued={theme.text.muted}
+                  warning={theme.text.feedback.warning.base}
+                  flash={theme.decrease(theme.text.feedback.warning.base, 2)}
+                />
+              </box>
+            }
+            right={
               <text fg={theme.text.base} flexShrink={0}>
                 esc{" "}
                 <span style={{ fg: theme.text.muted }}>
                   {dimensions().width < 44 ? "shell" : "exit shell mode"}
                 </span>
               </text>
-            </Show>
-          </box>
+            }
+          />
         </Show>
       </box>
       <Autocomplete

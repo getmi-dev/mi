@@ -167,7 +167,8 @@ test("sidebar.inspector defaults to bottom, supports top/bottom, and maps legacy
   expect(defaultLines.at(-1)).toContain("$0.14")
   expect(defaultLines.at(-1)).toContain("ctrl+p commands")
   expect(defaultLines[0]).not.toContain("18.4K 9%")
-  // No duplicate second status bar line directly above the bottom bar.
+  // Bottom bar sits directly beneath the prompt box (same line as its footer, no extra gap or duplicate row).
+  expect(defaultLines.at(-2)).toContain("╹")
   expect(defaultLines.at(-2)).not.toContain("18.4K")
   expect(defaultLines.at(-2)).not.toContain("ctrl+p commands")
 
