@@ -38,7 +38,7 @@ export function parseMcp(value: unknown): { servers: McpServer[]; invalid: numbe
   return { servers, invalid }
 }
 
-function isHttpUrl(value: unknown): value is string {
+export function isHttpUrl(value: unknown): value is string {
   if (typeof value !== "string") return false
   try {
     const { protocol } = new URL(value)
@@ -48,6 +48,6 @@ function isHttpUrl(value: unknown): value is string {
   }
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string")
 const isStringRecord = (value: unknown) => isRecord(value) && Object.values(value).every((item) => typeof item === "string")

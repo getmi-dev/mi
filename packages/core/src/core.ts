@@ -47,6 +47,7 @@ import {
   type SkillsStatusReport,
 } from "./skills"
 import { parseMcp, type McpServer } from "./mcp"
+import { installMcpFallbackSkill, type InstallMcpSkillResult } from "./mcp-client"
 import { parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
 import { execSudo, nativeSudoAvailability } from "./sudo"
 import { LiveSession, type PromptInput } from "./session"
@@ -1079,6 +1080,21 @@ export class Core {
       ...(input.dryRun ? { dryRun: input.dryRun } : {}),
     })
     if (!input.dryRun) this.emit([{ type: "skill.updated", data: {} }])
+    return result
+  }
+
+  mcpInstallSkill(input: { readonly blockedServers?: ReadonlyArray<string>; readonly sync?: boolean } = {}): InstallMcpSkillResult {
+    const opts = this.skillsOptions()
+    const result = installMcpFallbackSkill({
+      configDir: opts.configDir,
+      dataDir: opts.dataDir,
+      configFile: this.options.configFile,
+      skillsConfig: opts.config,
+      customHarnessNames: opts.customHarnessNames,
+      ...(input.blockedServers ? { blockedServers: input.blockedServers } : {}),
+      ...(input.sync !== undefined ? { sync: input.sync } : {}),
+    })
+    this.emit([{ type: "skill.updated", data: {} }])
     return result
   }
 

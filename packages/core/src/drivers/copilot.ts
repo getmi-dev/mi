@@ -14,6 +14,7 @@
 import type { ClientApp, SessionNotification } from "@agentclientprotocol/sdk"
 import type { DriverHost, DriverSession, StartInput, ToolCall } from "../driver"
 import type { McpServer } from "../mcp"
+import { detectBlockedMcpMessage } from "../mcp-client"
 import type { ResolvedSandbox } from "../permissions"
 import { acpMcp, AcpDriver, AcpSession, type AcpRuntime, type ArgsInput, type ElicitationRequest, type ToolUpdate } from "./acp"
 import { acpToolResult, kindTool, namedTool, pick, record, taskTool, toolCall, type AcpToolState } from "./acp-tools"
@@ -31,6 +32,7 @@ const EVENTS = [
   "assistant.message_delta",
   "assistant.reasoning_delta",
   "session.compaction_complete",
+  "session.warning",
   "assistant.turn_start",
   "assistant.idle",
   "tool.execution_start",
@@ -125,6 +127,9 @@ class CopilotSession extends AcpSession<CopilotDriver> {
   private readonly identities = new Map<string, CopilotToolIdentity>()
   /** Recent `elicitation.requested` session events, used to separate Copilot `ask_user` from external MCP servers. */
   private readonly pendingElicitations: Array<PendingCopilotElicitation> = []
+  /** Tracks whether this session already emitted `mcp.blocked`, plus a small prefix buffer for chunked warnings. */
+  private warnedBlockedMcp = false
+  private warningPrefix = ""
 
   /** Remote HTTP MCP servers go through ACP; local stdio servers are injected via `--additional-mcp-config`. */
   protected override sessionMcp() {
@@ -168,6 +173,9 @@ class CopilotSession extends AcpSession<CopilotDriver> {
     const update = notification.update
     let task: string | undefined
     if (update.sessionUpdate === "agent_message_chunk" || update.sessionUpdate === "agent_thought_chunk") {
+      if (update.sessionUpdate === "agent_message_chunk" && update.content.type === "text") {
+        this.inspectBlockedMcpText(update.content.text)
+      }
       const delta = this.delta
       this.delta = undefined
       if (delta?.kind === update.sessionUpdate && update.content.type === "text" && update.content.text === delta.text) task = delta.task
@@ -230,6 +238,19 @@ class CopilotSession extends AcpSession<CopilotDriver> {
     this.taskByAgent.clear()
     this.identities.clear()
     this.pendingElicitations.length = 0
+    this.warnedBlockedMcp = false
+    this.warningPrefix = ""
+  }
+
+  private inspectBlockedMcpText(chunk: string) {
+    if (this.warnedBlockedMcp || !chunk) return
+    if (this.warningPrefix.length < 512) {
+      this.warningPrefix = `${this.warningPrefix}${chunk}`.slice(0, 512)
+    }
+    const detected = detectBlockedMcpMessage(this.warningPrefix) ?? detectBlockedMcpMessage(chunk)
+    if (!detected) return
+    this.warnedBlockedMcp = true
+    this.host.emit({ type: "mcp.blocked", servers: detected.servers, reason: detected.reason })
   }
 
   private takePendingElicitation(request: ElicitationRequest): PendingCopilotElicitation | undefined {
@@ -362,6 +383,18 @@ class CopilotSession extends AcpSession<CopilotDriver> {
         const askUserMeta = ASK_USER_IMAGES_META in record(data._meta)
         this.pendingElicitations.push({ ...(toolCallId ? { toolCallId } : {}), ...(source ? { source } : {}), ...(message ? { message } : {}), askUserMeta })
         if (this.pendingElicitations.length > 32) this.pendingElicitations.shift()
+        return
+      }
+      case "session.warning": {
+        const message =
+          typeof data.message === "string"
+            ? data.message
+            : typeof data.warning === "string"
+              ? data.warning
+              : typeof data.text === "string"
+                ? data.text
+                : ""
+        if (message) this.inspectBlockedMcpText(message)
         return
       }
       case "session.compaction_complete": {

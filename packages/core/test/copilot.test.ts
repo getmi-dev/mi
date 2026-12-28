@@ -587,4 +587,29 @@ describe("Copilot driver", () => {
     })
     expect(reply).toEqual({ action: "accept", content: { env: "prod" } })
   })
+
+  test("emits mcp.blocked once when Copilot reports policy-blocked MCP servers via chunk or session.warning", async () => {
+    const { session, events, copilot } = start()
+    await session.prompt({ id: "msg_1", text: "hi", files: [] })
+    await settle()
+    const scripted = copilot()
+
+    await scripted.update({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Warning: 3 MCP servers were blocked by policy: 'browse', 'grounded-docs', 'mi'Yes — and it's common." },
+    })
+    // A subsequent session.warning should be deduplicated for the same driver session.
+    await copilotEvent(scripted, "session.warning", {
+      message: "Warning: 3 MCP servers were blocked by policy: 'browse', 'grounded-docs', 'mi'",
+    })
+    scripted.finish()
+    await settle()
+
+    const blocked = events.filter((event) => event.type === "mcp.blocked")
+    expect(blocked).toHaveLength(1)
+    expect(blocked[0]).toMatchObject({
+      type: "mcp.blocked",
+      servers: ["browse", "grounded-docs", "mi"],
+    })
+  })
 })

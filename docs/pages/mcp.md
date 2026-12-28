@@ -45,6 +45,13 @@ Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy 
 - To opt out of Mi's built-in MCP tools (`subagent`, `switch_harness`, `session_read`, `sudo`), set `"builtinTools": false` in `~/.config/mi/config.json` (which omits the `mi` server entirely), or toggle individual tools with `"builtinTools": { "sudo": false }`.
 - Tools show as `<server>_<tool>` in [permission rules](permissions.md#actions-and-resources): `"github_create_issue": "ask"`.
 
+## CLI fallback when MCP servers are blocked
+
+Some harnesses or enterprise policies block local or unlisted MCP servers (for example, Copilot CLI warning that MCP servers were blocked by policy) or restrict transports (for example, custom ACP harnesses with `httpMcpOnly: true`).
+
+- **Universal MCP bridge (`mi mcp`):** Every server in `~/.config/mi/config.json` plus Mi's own built-in server (`mi`, exported via `MI_MCP_URL` in top-level sessions with `builtinTools` enabled) can be discovered and called over the shell with `mi mcp list [server]`, `mi mcp describe <server> <tool>`, and `mi mcp call <server> <tool> '<json>'` (or `--stdin`). Calls to `mi` hit the same session-scoped host endpoint and enforce the exact same `builtinTools`, permission, sandbox, plan-mode, and TUI confirmation rules.
+- **Opt-in fallback skill (`mi-mcp`):** Mi never injects hidden system prompts. When a harness reports blocked MCP servers, Mi prompts in the TUI to generate and sync the `mi-mcp` skill (or run `mi mcp skill install` / `/mcp-skill` anytime).
+
 ## Browser automation
 
 Any MCP-compatible browser server can be shared across harnesses with a standard `mcp` entry in `~/.config/mi/config.json`:

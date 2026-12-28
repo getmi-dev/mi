@@ -71,6 +71,21 @@ Sync and toggle shared skills from `~/.agents/skills` (configurable via [`skills
 | `adopt <harness[:skill]\|path>` | Pull harness-local skill(s) into `~/.agents/skills` (`--move` moves instead of copying) |
 | `unlink` | Remove Mi-managed skill symlinks without touching user skills |
 
+## mi mcp
+
+```sh
+mi mcp [list [server]|describe <server> <tool>|call <server> <tool> [json]|skill [print|install]] [options]
+```
+
+Discover and invoke Mi's session-scoped built-in MCP server (`mi`, when `MI_MCP_URL` is set inside a Mi session) and every enabled local/remote MCP server from `~/.config/mi/config.json` over the CLI.
+
+| Command | Effect |
+|---|---|
+| `list [server]` | List available MCP servers, or list tools on `<server>` (default) |
+| `describe <server> <tool>` | Show a tool's description and input parameters |
+| `call <server> <tool> [json]` | Invoke a tool with a JSON object (positional or `--stdin`) |
+| `skill [print\|install]` | Print or install the `mi-mcp` CLI fallback skill into shared skills (`--no-sync` skips `mi skills sync`) |
+
 ## Exit codes
 
 | Code | Meaning |
