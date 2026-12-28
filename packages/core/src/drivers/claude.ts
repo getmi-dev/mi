@@ -2,8 +2,11 @@
 // input, so steering and harness-started turns (a background task finishing) work as in the `claude` CLI. Claude
 // runs with its own system prompt, settings, CLAUDE.md, skills and MCP servers; Mi adds nothing. Its only addition
 // is a flag-settings ask rule for the tools Claude would otherwise run unasked, so every call reaches Mi's rules.
+import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
 import { readFile } from "node:fs/promises"
 import os from "node:os"
+import path from "node:path"
 import type {
   getSessionInfo,
   getSessionMessages,
@@ -39,6 +42,7 @@ import type { McpServer } from "../mcp"
 import { claudeTool, claudeToolResult, type ToolResult } from "./claude-tools"
 import { BaseDriver, errorMessage as message, runCommand, withTimeout } from "./driver-base"
 import { discoverSkillOrigins, standardSkillSources } from "./skill-origin"
+import { clampPercent, finiteNumber, hashIdentity, LimitsCache, parseResetAt } from "./usage-limits"
 
 /** Tools Claude runs without asking in its default mode; an ask rule sends them through `canUseTool` too. */
 export const CLAUDE_ASK_TOOLS = [
@@ -72,6 +76,8 @@ const PRIVACY_ENV: Record<string, string> = {
 
 const INTERRUPT_TIMEOUT_MS = 10_000
 const INTERRUPT_SETTLE_MS = 5_000
+const CLAUDE_USAGE_ENDPOINT = "https://api.anthropic.com/api/oauth/usage"
+const CLAUDE_USAGE_TIMEOUT_MS = 10_000
 
 /** Claude's bundled models, shown before it was ever checked. */
 const FALLBACK_MODELS: ModelInfo[] = [
@@ -88,6 +94,12 @@ export interface ClaudeRuntime {
   readonly info?: typeof getSessionInfo
   /** Override for post-interrupt turn completion wait; tests use a short value. */
   readonly interruptSettleMs?: number
+  /** Override Claude config directory (~/.claude by default) for OAuth usage reading (tests). */
+  readonly configDir?: () => string
+  /** Override fetch for the Anthropic OAuth usage endpoint (tests). */
+  readonly fetch?: typeof fetch
+  /** Override clock for cache TTL / token expiry checks (tests). */
+  readonly now?: () => number
 }
 
 const RUNTIME: ClaudeRuntime = { executable: () => Bun.which("claude") ?? undefined }
@@ -96,6 +108,7 @@ export class ClaudeDriver extends BaseDriver<ClaudeRuntime> {
   readonly id = "claude"
   readonly name = "Claude Code"
   readonly binary = "claude"
+  private readonly limitsCache = new LimitsCache()
 
   constructor(runtime: ClaudeRuntime = RUNTIME) {
     super(runtime)
@@ -114,13 +127,22 @@ export class ClaudeDriver extends BaseDriver<ClaudeRuntime> {
     const inbox = new Inbox()
     const runQuery = this.runtime.query ?? (await loadClaudeSdk()).query
     const probe = runQuery({ prompt: inbox, options: baseOptions({ directory: os.homedir(), executable }) })
+    // Skip live OAuth reads during isolated SDK tests that only script `query`.
+    const skipOAuth = Boolean(this.runtime.query && !this.runtime.fetch && !this.runtime.configDir)
     try {
-      const init = await withTimeout(probe.initializationResult(), 30_000, "Claude Code did not start")
+      const [init, limits, meta] = await Promise.all([
+        withTimeout(probe.initializationResult(), 30_000, "Claude Code did not start"),
+        skipOAuth ? Promise.resolve(undefined) : this.limits({ force: true }).catch(() => undefined),
+        skipOAuth ? Promise.resolve(undefined) : readClaudePlanMeta(this.runtime).catch(() => undefined),
+      ])
+      const plan = skipOAuth
+        ? init.account.subscriptionType
+        : claudePlanLabel(meta?.tier, init.account.subscriptionType ?? meta?.subscriptionType)
       return {
         installed: true,
         signedIn: Boolean(init.account.email || init.account.apiKeySource || init.account.tokenSource),
         ...(init.account.email ? { account: init.account.email } : {}),
-        ...(init.account.subscriptionType ? { plan: init.account.subscriptionType } : {}),
+        ...(plan ? { plan } : {}),
         models: init.models.map((model) => ({
           id: model.value,
           name: model.displayName,
@@ -128,12 +150,46 @@ export class ClaudeDriver extends BaseDriver<ClaudeRuntime> {
         })),
         defaultModel: init.models[0]?.value,
         commands: commandsOf(init.commands),
+        ...(limits ? { limits } : {}),
         checkedAt: Date.now(),
       }
     } finally {
       inbox.close()
       probe.close()
     }
+  }
+
+  async limits(options?: { readonly force?: boolean }): Promise<ReadonlyArray<UsageWindow> | undefined> {
+    if (!this.runtime.executable()) return undefined
+    const clock = this.runtime.now ?? Date.now
+    const configDir = claudeConfigDir(this.runtime)
+    const [oauth, profile] = await Promise.all([readClaudeOAuth(this.runtime, configDir), readClaudeProfile(configDir)])
+    if (!oauth) return undefined
+
+    const identity = profile.accountUuid ?? hashIdentity(oauth.refreshToken ?? oauth.accessToken)
+    const now = clock()
+    // Only the Claude CLI refreshes lapsed access tokens; skip the guaranteed 401 and keep last known limits.
+    if (oauth.expiresAt > 0 && oauth.expiresAt <= now) {
+      return this.limitsCache.fallback(identity, now)
+    }
+
+    return this.limitsCache.run(identity, { force: options?.force, now: clock }, async () => {
+      const fetchFn = this.runtime.fetch ?? fetch
+      const response = await fetchFn(CLAUDE_USAGE_ENDPOINT, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${oauth.accessToken}`,
+          "anthropic-beta": "oauth-2025-04-20",
+          Accept: "application/json",
+        },
+        // Never follow redirects carrying a Bearer token.
+        redirect: "manual",
+        signal: AbortSignal.timeout(CLAUDE_USAGE_TIMEOUT_MS),
+      })
+      if (!response.ok) return { ok: false }
+      const windows = parseClaudeUsageLimits(await response.json())
+      return windows.length > 0 ? { ok: true, windows } : { ok: false }
+    })
   }
 
   start(input: StartInput, host: DriverHost): DriverSession {
@@ -1123,6 +1179,190 @@ const LIMIT_LABELS: Record<string, string> = {
   seven_day_opus: "Weekly Opus limit",
   seven_day_sonnet: "Weekly Sonnet limit",
   overage: "Extra usage",
+}
+
+function expandHome(value: string): string {
+  if (value === "~") return os.homedir()
+  if (value.startsWith("~/") || value.startsWith("~\\")) return path.join(os.homedir(), value.slice(2))
+  return value
+}
+
+function claudeConfigDir(runtime: ClaudeRuntime): string {
+  if (runtime.configDir) return path.resolve(runtime.configDir())
+  const configured = process.env.CLAUDE_CONFIG_DIR?.trim()
+  return configured ? path.resolve(expandHome(configured)) : path.join(os.homedir(), ".claude")
+}
+
+function claudeProfilePath(configDir: string): string {
+  const legacy = path.join(configDir, ".config.json")
+  if (existsSync(legacy)) return legacy
+  const defaultDir = path.resolve(path.join(os.homedir(), ".claude"))
+  const configured = process.env.CLAUDE_CONFIG_DIR?.trim()
+  const isExplicitDefault = configured ? path.resolve(expandHome(configured)) === configDir : false
+  if (configDir === defaultDir && !isExplicitDefault) return path.join(os.homedir(), ".claude.json")
+  return path.join(configDir, ".claude.json")
+}
+
+async function readJsonFile(filePath: string): Promise<Record<string, unknown>> {
+  try {
+    const parsed = JSON.parse(await readFile(filePath, "utf8"))
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+async function readDarwinKeychainCredentials(configDir: string): Promise<Record<string, unknown>> {
+  if (process.platform !== "darwin") return {}
+  const services: string[] = []
+  if (process.env.CLAUDE_CONFIG_DIR?.trim()) {
+    const suffix = createHash("sha256").update(configDir).digest("hex").slice(0, 8)
+    services.push(`Claude Code-credentials-${suffix}`)
+  }
+  services.push("Claude Code-credentials")
+  for (const service of services) {
+    try {
+      const result = await runCommand(["security", "find-generic-password", "-s", service, "-w"], { timeoutMs: 3_000 })
+      if (result.code !== 0) continue
+      const parsed = JSON.parse(result.stdout.trim())
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    } catch {}
+  }
+  return {}
+}
+
+interface ClaudeOAuthCredentials {
+  readonly accessToken: string
+  readonly refreshToken?: string
+  readonly expiresAt: number
+  readonly rateLimitTier?: string
+  readonly subscriptionType?: string
+}
+
+async function readClaudeOAuth(runtime: ClaudeRuntime, configDir: string): Promise<ClaudeOAuthCredentials | undefined> {
+  let raw = await readJsonFile(path.join(configDir, ".credentials.json"))
+  if (!raw.claudeAiOauth && !runtime.configDir) {
+    raw = await readDarwinKeychainCredentials(configDir)
+  }
+  const login = raw.claudeAiOauth
+  if (!login || typeof login !== "object" || Array.isArray(login)) return undefined
+  const record = login as Record<string, unknown>
+  const accessToken = typeof record.accessToken === "string" ? record.accessToken.trim() : ""
+  if (!accessToken) return undefined
+  const refreshToken = typeof record.refreshToken === "string" && record.refreshToken.trim() ? record.refreshToken.trim() : undefined
+  const expiresAt = finiteNumber(record.expiresAt) ?? 0
+  const rateLimitTier = typeof record.rateLimitTier === "string" ? record.rateLimitTier : undefined
+  const subscriptionType = typeof record.subscriptionType === "string" ? record.subscriptionType : undefined
+  return { accessToken, refreshToken, expiresAt, rateLimitTier, subscriptionType }
+}
+
+async function readClaudeProfile(configDir: string): Promise<{ readonly accountUuid?: string; readonly tier?: string }> {
+  const profile = await readJsonFile(claudeProfilePath(configDir))
+  const account = profile.oauthAccount
+  if (!account || typeof account !== "object" || Array.isArray(account)) return {}
+  const record = account as Record<string, unknown>
+  const accountUuid = typeof record.accountUuid === "string" && record.accountUuid.trim() ? record.accountUuid.trim() : undefined
+  const tier =
+    (typeof record.userRateLimitTier === "string" && record.userRateLimitTier.trim() ? record.userRateLimitTier.trim() : undefined) ??
+    (typeof record.organizationRateLimitTier === "string" && record.organizationRateLimitTier.trim()
+      ? record.organizationRateLimitTier.trim()
+      : undefined)
+  return { accountUuid, tier }
+}
+
+async function readClaudePlanMeta(runtime: ClaudeRuntime): Promise<{ readonly tier?: string; readonly subscriptionType?: string }> {
+  const configDir = claudeConfigDir(runtime)
+  const [oauth, profile] = await Promise.all([readClaudeOAuth(runtime, configDir), readClaudeProfile(configDir)])
+  // Prefer the profile's multiplier tier (refreshed on account upgrade) over the token's minted tier.
+  const tier = profile.tier && /max_\d+x/i.test(profile.tier) ? profile.tier : oauth?.rateLimitTier ?? profile.tier
+  return { tier, subscriptionType: oauth?.subscriptionType }
+}
+
+function claudePlanLabel(tier: string | undefined, subscription: string | undefined): string | undefined {
+  const base = subscription ? subscription[0]!.toUpperCase() + subscription.slice(1) : ""
+  const match = tier?.match(/max_(\d+x)/i)
+  if (!match) return base || undefined
+  return `${base || "Max"} ${match[1]}`
+}
+
+function parsePercent(value: unknown): number | undefined {
+  if (typeof value === "string") return finiteNumber(value.replace(/%$/, ""))
+  return finiteNumber(value)
+}
+
+function scopedWindowTitle(kind: string): string {
+  const text = kind.toLowerCase()
+  if (text.includes("month")) return "Monthly"
+  if (text.includes("week") || text.includes("day")) return "Weekly"
+  if (text.includes("hour") || text.includes("session")) return "Session"
+  return ""
+}
+
+/**
+ * Parses Anthropic's `/api/oauth/usage` response into Mi `UsageWindow`s.
+ * Utilization and percent values from this endpoint are already 0–100 percentages (e.g. `0.6` is 0.6%, not 60%).
+ */
+export function parseClaudeUsageLimits(payload: unknown): UsageWindow[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return []
+  const body = payload as Record<string, unknown>
+  const windows: UsageWindow[] = []
+
+  const addBucket = (key: string, id: string, label: string) => {
+    const bucket = body[key]
+    if (!bucket || typeof bucket !== "object" || Array.isArray(bucket)) return
+    const record = bucket as Record<string, unknown>
+    const pct = parsePercent(record.utilization)
+    if (pct === undefined || pct < 0) return
+    const resetsAt = parseResetAt(record.resets_at)
+    windows.push({ id, label, usedPercent: clampPercent(pct), ...(resetsAt !== undefined ? { resetsAt } : {}) })
+  }
+
+  // `seven_day` is the account's weekly limit; `seven_day_oauth_apps` is a side bucket intentionally excluded.
+  addBucket("five_hour", "five_hour", LIMIT_LABELS.five_hour!)
+  addBucket("seven_day", "seven_day", LIMIT_LABELS.seven_day!)
+
+  let scopedCount = 0
+  if (Array.isArray(body.limits)) {
+    const seen = new Set<string>()
+    for (const entry of body.limits) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue
+      const record = entry as Record<string, unknown>
+      const scope =
+        record.scope && typeof record.scope === "object" && !Array.isArray(record.scope)
+          ? (record.scope as Record<string, unknown>)
+          : undefined
+      const model =
+        scope?.model && typeof scope.model === "object" && !Array.isArray(scope.model)
+          ? (scope.model as Record<string, unknown>)
+          : undefined
+      if (!model) continue
+      const name = String(model.display_name || model.id || "").trim()
+      const kind = String(record.kind || "").trim()
+      const dedupKey = `${name}\0${kind}`
+      if (!name || seen.has(dedupKey)) continue
+      const pct = parsePercent(record.percent)
+      if (pct === undefined || pct < 0) continue
+      seen.add(dedupKey)
+      const span = scopedWindowTitle(kind)
+      const label = span ? `${name} ${span}` : name
+      const modelKey = String(model.id || name)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_-]+/g, "_")
+      const id = kind ? `scoped:${modelKey}:${kind}` : `scoped:${modelKey}`
+      const resetsAt = parseResetAt(record.resets_at)
+      windows.push({ id, label, usedPercent: clampPercent(pct), ...(resetsAt !== undefined ? { resetsAt } : {}) })
+      scopedCount++
+    }
+  }
+
+  // Fall back to legacy model-scoped buckets only when `limits` carries none.
+  if (scopedCount === 0) {
+    addBucket("seven_day_opus", "seven_day_opus", LIMIT_LABELS.seven_day_opus!)
+    addBucket("seven_day_sonnet", "seven_day_sonnet", LIMIT_LABELS.seven_day_sonnet!)
+  }
+
+  return windows
 }
 
 function limitWindows(info: Extract<SDKMessage, { type: "rate_limit_event" }>["rate_limit_info"]): UsageWindow[] {

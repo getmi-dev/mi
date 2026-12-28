@@ -39,6 +39,7 @@ export class FakeSession implements DriverSession {
 
 export class FakeDriver implements Driver {
   capabilities?: { rewind?: boolean; forkAt?: boolean }
+  limits?: Driver["limits"]
   readonly sessions: FakeSession[] = []
   readonly forks: Array<{ id: string; upTo?: string }> = []
   native: NativeMessage[] = []

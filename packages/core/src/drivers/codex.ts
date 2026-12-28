@@ -4,6 +4,7 @@
 // AGENTS.md, skills and MCP servers; Mi adds no instructions or tools. It asks before every command and patch
 // (approval policy `untrusted`), so each reaches Mi's rules, inside a sandbox limited to the project unless the
 // session has full access.
+import { readFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import type { TokenUsageInfo } from "../types"
@@ -62,6 +63,7 @@ import {
   shellQuote,
   withTimeout as baseWithTimeout,
 } from "./driver-base"
+import { clampPercent, finiteNumber, hashIdentity, LimitsCache, parseResetAt } from "./usage-limits"
 // The codex version the protocol types were generated from (scripts/codex-protocol.ts).
 import protocolVersion from "./codex-protocol/VERSION" with { type: "text" }
 
@@ -72,6 +74,7 @@ const INTERRUPT_TIMEOUT_MS = 10_000
 const INTERRUPT_SETTLE_MS = 5_000
 const BG_CLEAN_TIMEOUT_MS = 5_000
 const PROBE_TIMEOUT_MS = DEFAULT_PROBE_TIMEOUT_MS
+const LIMITS_TIMEOUT_MS = 10_000
 const MAX_LIVE_OUTPUT = 64 * 1024
 const OUTPUT_THROTTLE_MS = 100
 
@@ -82,6 +85,10 @@ export interface CodexRuntime {
   readonly connect?: (options: ConstructorParameters<typeof CodexRpc>[0]) => Pick<CodexRpc, "request" | "notify" | "running"> & { close(): Promise<void> | void }
   /** Override for post-interrupt turn completion wait; tests use a short value. */
   readonly interruptSettleMs?: number
+  /** Override Codex home directory (~/.codex by default) for auth inspection (tests). */
+  readonly codexHome?: () => string
+  /** Override clock for cache TTL / window reset checks (tests). */
+  readonly now?: () => number
 }
 
 const RUNTIME: CodexRuntime = { executable: () => Bun.which("codex") ?? undefined }
@@ -90,6 +97,7 @@ export class CodexDriver extends BaseDriver<CodexRuntime> {
   readonly id = "codex"
   readonly name = "Codex"
   readonly binary = "codex"
+  private readonly limitsCache = new LimitsCache()
 
   constructor(runtime: CodexRuntime = RUNTIME) {
     super(runtime)
@@ -107,15 +115,23 @@ export class CodexDriver extends BaseDriver<CodexRuntime> {
         ])
         const visible = models.filter((model) => !model.hidden)
         const chatgpt = account.account?.type === "chatgpt" ? account.account : undefined
+        const mappedLimits = limits ? codexLimitWindows(limits) : undefined
+        const plan = codexPlanName(chatgpt?.planType ?? rateLimitPlanType(limits))
+        if (mappedLimits) {
+          const auth = !this.runtime.connect || this.runtime.codexHome ? await inspectCodexAuth(this.runtime) : { kind: "chatgpt" as const, identity: "codex" }
+          if (auth.kind === "chatgpt" || auth.kind === "external") {
+            this.limitsCache.save(auth.identity, mappedLimits, (this.runtime.now ?? Date.now)())
+          }
+        }
         return {
           installed: true,
           signedIn: account.account !== null,
           ...(chatgpt?.email ? { account: chatgpt.email } : {}),
-          ...(chatgpt?.planType ? { plan: String(chatgpt.planType) } : {}),
+          ...(plan ? { plan } : {}),
           models: visible.map(modelInfo),
           ...(visible.find((model) => model.isDefault) ? { defaultModel: visible.find((model) => model.isDefault)!.model } : {}),
           commands: skillCommands(skills),
-          ...(limits ? { limits: limitWindows(limits.rateLimits) } : {}),
+          ...(mappedLimits ? { limits: mappedLimits } : {}),
           ...(account.account === null && account.requiresOpenaiAuth ? { problem: "Codex is not signed in. Run `codex login`." } : {}),
           checkedAt: Date.now(),
         } satisfies HarnessStatus
@@ -126,6 +142,31 @@ export class CodexDriver extends BaseDriver<CodexRuntime> {
       ...(ver.version ? { version: ver.version } : {}),
       ...(ver.warning ? { warning: ver.warning } : {}),
     }
+  }
+
+  async limits(options?: { readonly force?: boolean }): Promise<ReadonlyArray<UsageWindow> | undefined> {
+    if (!this.runtime.executable()) return undefined
+    const clock = this.runtime.now ?? Date.now
+    let identity = "codex"
+    const checkLocalAuth = !this.runtime.connect || Boolean(this.runtime.codexHome)
+    if (checkLocalAuth) {
+      const auth = await inspectCodexAuth(this.runtime)
+      // Avoid spawning app-server when there is no file login or when using an API key (no plan limits).
+      if (auth.kind === "none" || auth.kind === "apikey") return []
+      identity = auth.identity
+    }
+    return this.limitsCache.run(identity, { force: options?.force, now: clock }, async () => {
+      const response = await this.withServer(os.homedir(), (rpc) =>
+        rpc.request<GetAccountRateLimitsResponse>("account/rateLimits/read", undefined, LIMITS_TIMEOUT_MS),
+      )
+      if (!response || (!response.rateLimits && !response.rateLimitsByLimitId)) return { ok: false }
+      // Reject result if the signed-in account changed while the probe was running.
+      if (checkLocalAuth) {
+        const after = await inspectCodexAuth(this.runtime)
+        if ((after.kind !== "chatgpt" && after.kind !== "external") || after.identity !== identity) return { ok: false }
+      }
+      return { ok: true, windows: codexLimitWindows(response) }
+    })
   }
 
   start(input: StartInput, host: DriverHost): DriverSession {
@@ -565,8 +606,12 @@ class CodexSession implements DriverSession {
         const usage = params.tokenUsage as ThreadTokenUsage
         return this.host.emit({ type: "usage", context: tokens(usage.last), ...(usage.modelContextWindow ? { contextWindow: usage.modelContextWindow } : {}) })
       }
-      case "account/rateLimits/updated":
-        return this.host.emit({ type: "limits", windows: limitWindows(params.rateLimits as RateLimitSnapshot) })
+      case "account/rateLimits/updated": {
+        const windows = params.rateLimitsByLimitId
+          ? codexLimitWindows(params as unknown as GetAccountRateLimitsResponse)
+          : snapshotLimitWindows(params.rateLimits as RateLimitSnapshot)
+        return windows.length ? this.host.emit({ type: "limits", windows }) : undefined
+      }
       case "thread/compacted":
         return this.host.emit({ type: "compaction", status: "completed" })
       case "thread/name/updated":
@@ -1214,19 +1259,232 @@ function tokens(usage: ThreadTokenUsage["last"]): TokenUsageInfo {
   }
 }
 
-function limitWindows(limits: RateLimitSnapshot | null | undefined): UsageWindow[] {
-  const window = (id: string, value: RateLimitSnapshot["primary"]): UsageWindow[] =>
-    value
-      ? [
-          {
-            id,
-            label: value.windowDurationMins === 300 ? "5-hour limit" : value.windowDurationMins === 10080 ? "Weekly limit" : `${value.windowDurationMins ?? "?"}-minute limit`,
-            usedPercent: Math.round(value.usedPercent),
-            ...(value.resetsAt ? { resetsAt: seconds(value.resetsAt) } : {}),
-          },
-        ]
-      : []
-  return [...window("primary", limits?.primary ?? null), ...window("secondary", limits?.secondary ?? null)]
+const CODEX_PLAN_NAMES: Record<string, string> = {
+  free: "Free",
+  go: "Go",
+  plus: "Plus",
+  pro: "Pro 200",
+  prolite: "Pro 100",
+  promax: "Pro 500",
+  team: "Business",
+  self_serve_business_usage_based: "Business",
+  self_serve_business_prolite: "Business Premium",
+  business: "Enterprise",
+  enterprise_cbp_automation: "Enterprise (Automation)",
+  enterprise_cbp_usage_based: "Enterprise",
+  ent26: "Enterprise",
+  enterprise: "Enterprise",
+  edu: "Edu",
+  edu_plus: "Edu Plus",
+  edu_pro: "Edu Pro",
+}
+
+function codexPlanName(plan: unknown): string | undefined {
+  const raw = typeof plan === "string" ? plan.trim() : ""
+  if (!raw) return undefined
+  return CODEX_PLAN_NAMES[raw] ?? raw.replaceAll("_", " ")
+}
+
+type CodexAuthState =
+  | { readonly kind: "none" }
+  | { readonly kind: "apikey" }
+  | { readonly kind: "chatgpt"; readonly identity: string }
+  | { readonly kind: "external"; readonly identity: string }
+
+function codexHomeDir(runtime: CodexRuntime): string {
+  if (runtime.codexHome) return path.resolve(runtime.codexHome())
+  const configured = process.env.CODEX_HOME?.trim()
+  if (!configured) return path.join(os.homedir(), ".codex")
+  if (configured === "~") return os.homedir()
+  if (configured.startsWith("~/") || configured.startsWith("~\\")) return path.join(os.homedir(), configured.slice(2))
+  return path.resolve(configured)
+}
+
+function decodeJwtPayload(token: unknown): Record<string, unknown> {
+  if (typeof token !== "string") return {}
+  const parts = token.split(".")
+  if (parts.length < 2 || !parts[1]) return {}
+  try {
+    const parsed = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8"))
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+async function inspectCodexAuth(runtime: CodexRuntime): Promise<CodexAuthState> {
+  const home = codexHomeDir(runtime)
+  const envToken = runtime.codexHome ? "" : (process.env.CODEX_ACCESS_TOKEN?.trim() ?? "")
+  if (envToken) return { kind: "chatgpt", identity: `token:${hashIdentity(envToken)}` }
+
+  let store = "file"
+  try {
+    const toml = await readFile(path.join(home, "config.toml"), "utf8")
+    const config = Bun.TOML.parse(toml) as Record<string, unknown>
+    if (typeof config.cli_auth_credentials_store === "string" && config.cli_auth_credentials_store) {
+      store = config.cli_auth_credentials_store
+    }
+  } catch (error) {
+    // Missing config.toml defaults to file store; an unreadable config may name another store, so let Codex answer.
+    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      return { kind: "external", identity: `external:${home}` }
+    }
+  }
+
+  if (store !== "file") return { kind: "external", identity: `external:${home}` }
+
+  let auth: Record<string, unknown>
+  try {
+    const parsed = JSON.parse(await readFile(path.join(home, "auth.json"), "utf8"))
+    auth = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return { kind: "none" }
+    return { kind: "external", identity: `external:${home}` }
+  }
+
+  if (auth.auth_mode !== undefined && auth.auth_mode !== null) {
+    if (auth.auth_mode === "apikey") return { kind: "apikey" }
+  } else if (auth.OPENAI_API_KEY) {
+    return { kind: "apikey" }
+  }
+
+  const tokens = asRecord(auth.tokens)
+  const claims = asRecord(decodeJwtPayload(tokens.id_token)["https://api.openai.com/auth"])
+  const workspace = typeof tokens.account_id === "string" ? tokens.account_id.trim() : ""
+  const user = String(claims.chatgpt_user_id || claims.user_id || "").trim()
+  const identity = workspace && user ? hashIdentity(home, workspace, user) : `home:${hashIdentity(home)}`
+  return { kind: "chatgpt", identity }
+}
+
+function generalWindowLabel(mins: number | null | undefined): string {
+  if (mins === 300) return "5-hour limit"
+  if (mins === 10080) return "Weekly limit"
+  if (mins && mins > 0 && mins % 60 === 0) return `${mins / 60}h window`
+  if (mins && mins > 0) return `${mins}m window`
+  return "Limit"
+}
+
+function scopedSpan(mins: number | null | undefined): string {
+  if (!mins || mins <= 0) return ""
+  if (mins >= 28 * 24 * 60) return "Monthly"
+  if (mins >= 24 * 60) return "Weekly"
+  return "Session"
+}
+
+function mapRateWindow(
+  id: string,
+  value: RateLimitSnapshot["primary"],
+  labelOf: (mins: number | null | undefined) => string,
+): UsageWindow | undefined {
+  if (!value || typeof value !== "object") return undefined
+  const used = finiteNumber(value.usedPercent)
+  if (used === undefined) return undefined
+  const resetsAt = parseResetAt(value.resetsAt)
+  return {
+    id,
+    label: labelOf(value.windowDurationMins),
+    usedPercent: clampPercent(used),
+    ...(resetsAt !== undefined ? { resetsAt } : {}),
+  }
+}
+
+function mapSpendLimit(snapshot: RateLimitSnapshot["individualLimit"]): UsageWindow | undefined {
+  if (!snapshot || typeof snapshot !== "object") return undefined
+  if (typeof snapshot.limit === "string" && snapshot.limit.trim().toLowerCase() === "unlimited") return undefined
+  const cap = finiteNumber(snapshot.limit)
+  const used = finiteNumber(snapshot.used)
+  let usedPercent: number | undefined
+  if (cap !== undefined && cap > 0 && used !== undefined) {
+    usedPercent = clampPercent((used / cap) * 100)
+  } else {
+    const remaining = finiteNumber(snapshot.remainingPercent)
+    if (remaining === undefined) return undefined
+    usedPercent = clampPercent(100 - remaining)
+  }
+  const resetsAt = parseResetAt(snapshot.resetsAt)
+  return {
+    id: "spend_limit",
+    label: "Spend limit",
+    usedPercent,
+    ...(resetsAt !== undefined ? { resetsAt } : {}),
+  }
+}
+
+function rateLimitBuckets(response: GetAccountRateLimitsResponse | null | undefined): Array<[string, RateLimitSnapshot]> {
+  if (!response) return []
+  const byId = response.rateLimitsByLimitId
+  if (byId && typeof byId === "object" && !Array.isArray(byId)) {
+    const entries = Object.entries(byId).filter((entry): entry is [string, RateLimitSnapshot] => Boolean(entry[1] && typeof entry[1] === "object"))
+    if (entries.length > 0) {
+      return entries.toSorted(([a], [b]) => Number(a !== "codex") - Number(b !== "codex"))
+    }
+  }
+  return response.rateLimits && typeof response.rateLimits === "object" ? [["codex", response.rateLimits]] : []
+}
+
+function rateLimitPlanType(response: GetAccountRateLimitsResponse | null | undefined): string | undefined {
+  for (const [, bucket] of rateLimitBuckets(response)) {
+    if (bucket.planType) return String(bucket.planType)
+  }
+  return response?.rateLimits?.planType ? String(response.rateLimits.planType) : undefined
+}
+
+/**
+ * Parses Codex's `account/rateLimits/read` response: prefers the multi-bucket `rateLimitsByLimitId` view
+ * (general bucket ahead of model-scoped buckets), falls back to legacy `rateLimits`, and appends any `individualLimit` spend cap.
+ */
+export function codexLimitWindows(response: GetAccountRateLimitsResponse | null | undefined): UsageWindow[] {
+  const buckets = rateLimitBuckets(response)
+  if (buckets.length === 0) return []
+  const windows: UsageWindow[] = []
+  for (const [limitId, bucket] of buckets) {
+    const general = limitId === "codex" || (buckets.length === 1 && !bucket.limitName)
+    const name = String(bucket.limitName || limitId).trim()
+    for (const [slot, value] of [
+      ["primary", bucket.primary],
+      ["secondary", bucket.secondary],
+    ] as const) {
+      const id = general ? slot : `${limitId}:${slot}`
+      const window = mapRateWindow(id, value, (mins) => {
+        if (general) return generalWindowLabel(mins)
+        const span = scopedSpan(mins)
+        return span ? `${name} ${span}` : name
+      })
+      if (window) windows.push(window)
+    }
+  }
+  const spendSource = [...buckets.map(([, bucket]) => bucket), ...(response?.rateLimits ? [response.rateLimits] : [])]
+  for (const bucket of spendSource) {
+    const spend = mapSpendLimit(bucket.individualLimit)
+    if (spend) {
+      windows.push(spend)
+      break
+    }
+  }
+  return windows
+}
+
+function snapshotLimitWindows(snapshot: RateLimitSnapshot | null | undefined): UsageWindow[] {
+  if (!snapshot || typeof snapshot !== "object") return []
+  const limitId = snapshot.limitId?.trim() || "codex"
+  const general = limitId === "codex" || !snapshot.limitName
+  const name = String(snapshot.limitName || limitId).trim()
+  const windows: UsageWindow[] = []
+  for (const [slot, value] of [
+    ["primary", snapshot.primary],
+    ["secondary", snapshot.secondary],
+  ] as const) {
+    const id = general ? slot : `${limitId}:${slot}`
+    const window = mapRateWindow(id, value, (mins) => {
+      if (general) return generalWindowLabel(mins)
+      const span = scopedSpan(mins)
+      return span ? `${name} ${span}` : name
+    })
+    if (window) windows.push(window)
+  }
+  const spend = mapSpendLimit(snapshot.individualLimit)
+  if (spend) windows.push(spend)
+  return windows
 }
 
 /**

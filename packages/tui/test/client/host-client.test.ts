@@ -252,6 +252,22 @@ describe("files, vcs, attachments & shared cache", () => {
     }
   })
 
+  test("usage.limits({ refresh: true }) triggers harness.limits and returns updated percent budgets", async () => {
+    let calls = 0
+    fake.limits = async () => {
+      calls++
+      return [{ id: "five_hour", label: "5-hour limit", usedPercent: 37 }]
+    }
+    const refreshed = await client.usage.limits({ refresh: true })
+    expect({
+      calls,
+      budgets: refreshed.data?.budgets.map((b) => ({ id: b.id, spent: b.spent, label: (b as { label?: string }).label })),
+    }).toEqual({
+      calls: 1,
+      budgets: [{ id: "fake:five_hour", spent: 37, label: "Fake · 5-hour limit" }],
+    })
+  })
+
   test("worktree remove requires force when dirty", async () => {
     initRepo(project, { "tracked.txt": "v1\n" }, "init")
     const wtDir = path.join(root, "wt-dirty")

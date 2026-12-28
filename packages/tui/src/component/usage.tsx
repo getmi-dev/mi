@@ -42,8 +42,8 @@ export function useUsageLimits() {
     /** Undefined until loaded, and null when no harness reports limits. */
     info,
     load: (refresh = false) => {
-      if (refresh) data.location.usage.invalidate(ref())
-      void data.location.usage.sync(ref()).catch(() => undefined)
+      const task = refresh ? data.location.usage.refresh(ref()) : data.location.usage.sync(ref())
+      void task.catch(() => undefined)
     },
     models: () => data.location.model.list(ref()) ?? [],
     usage,

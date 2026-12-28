@@ -545,6 +545,22 @@ export function createData(config: CreateDataInput) {
   const usageRes = makeLocationResource("usage", (location) =>
     config.api().usage.limits({ location }).then((r) => r.data),
   )
+  const usageRefreshInflight = new Map<string, Promise<void>>()
+  const refreshUsage = (ref?: LocationRef) => {
+    const target = resolveRef(ref)
+    const key = locationKey(target)
+    const existing = usageRefreshInflight.get(key)
+    if (existing) return existing
+    const pending = config
+      .api()
+      .usage.limits({ location: target, refresh: true })
+      .then((r) => setLocationField(target, "usage", r.data))
+      .finally(() => {
+        if (usageRefreshInflight.get(key) === pending) usageRefreshInflight.delete(key)
+      })
+    usageRefreshInflight.set(key, pending)
+    return pending
+  }
   const agentRes = makeLocationResource("agent", (location) =>
     config.api().agent.list({ location }).then((r) => r.data),
   )
@@ -1309,8 +1325,7 @@ export function createData(config: CreateDataInput) {
         }
         // Refresh usage limits after a turn completes.
         const loc = store.session.info[sid]?.location
-        usageRes.invalidate(loc)
-        refresh(() => usageRes.sync(loc))
+        refresh(() => refreshUsage(loc))
         return
       }
       case "session.compaction.started": {
@@ -1730,7 +1745,7 @@ export function createData(config: CreateDataInput) {
       invalidate: (ref?: LocationRef) => sync.invalidatePrefix(`location.`),
       config: { list: configRes.get, sync: configRes.sync, invalidate: configRes.invalidate },
       vcs: { info: vcsRes.get, sync: vcsRes.sync, invalidate: vcsRes.invalidate },
-      usage: { limits: usageRes.get, sync: usageRes.sync, invalidate: usageRes.invalidate },
+      usage: { limits: usageRes.get, sync: usageRes.sync, refresh: refreshUsage, invalidate: usageRes.invalidate },
       agent: { list: agentRes.get, sync: agentRes.sync, invalidate: agentRes.invalidate },
       command: { list: commandRes.get, sync: commandRes.sync, invalidate: commandRes.invalidate },
       model: { list: modelRes.get, sync: modelRes.sync, invalidate: modelRes.invalidate },

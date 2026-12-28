@@ -22,6 +22,7 @@ export const methods = (core: Core, host: { stop(why: string): void; pid: number
   /** The user's and the project's custom agents (after build and plan), with the agent files skipped and why. */
   "agent.list": (input: { project?: string }) => core.agentList(input.project),
   "harness.check": (input: { id: string }) => core.checkHarness(input.id),
+  "harness.limits": (input: { id?: string; force?: boolean }) => core.refreshLimits(input.id, { force: input.force }),
 
   "session.list": (input: { project?: string }) => core.sessions(input.project),
   "session.active": () => core.active(),

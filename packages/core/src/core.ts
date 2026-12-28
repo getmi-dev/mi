@@ -14,6 +14,7 @@ import { CodexDriver } from "./drivers/codex"
 import { CopilotDriver } from "./drivers/copilot"
 import { CustomAcpDriver, parseCustomHarnesses } from "./drivers/custom-acp"
 import { OpenCodeDriver } from "./drivers/opencode"
+import { openWindows } from "./drivers/usage-limits"
 import { MI_SERVER, MI_TOOL_TIMEOUT_S, parseBuiltinToolsConfig, serveMcp, usable, type Delegation, type MiTool, type SubagentInput } from "./delegation"
 import { formatSessionList, readTranscript, type ReadInput } from "./handoff"
 import * as gitOps from "./git"
@@ -162,7 +163,11 @@ export class Core {
   /** Every harness with its last check, or what Mi knows without starting it. */
   harnesses(): HarnessEntry[] {
     this.syncCustomHarnesses()
-    return [...this.drivers.values()].map((driver) => ({ id: driver.id, name: driver.name, status: this.statuses[driver.id] ?? driver.known() }))
+    return [...this.drivers.values()].map((driver) => {
+      const raw = this.statuses[driver.id] ?? driver.known()
+      const status = raw.limits ? { ...raw, limits: openWindows(raw.limits) } : raw
+      return { id: driver.id, name: driver.name, status }
+    })
   }
 
   /** Syncs custom ACP harnesses from `config.json` (`harnesses`) when the file changes. */
@@ -206,7 +211,11 @@ export class Core {
   /** Checks a harness (its CLI starts; no prompt is sent) and remembers what it reported. */
   async checkHarness(id: string): Promise<HarnessEntry> {
     const driver = this.requireDriver(id)
-    const status = await driver.status({ refresh: true })
+    const prev = this.statuses[id]
+    const raw = await driver.status({ refresh: true })
+    const sameAccount = raw.signedIn !== false && (!raw.account || !prev?.account || raw.account === prev.account)
+    const keptLimits = raw.limits === undefined && sameAccount ? prev?.limits : raw.limits
+    const status = keptLimits !== undefined ? { ...raw, limits: openWindows(keptLimits) } : raw
     this.statuses[id] = status
     this.saveStatuses()
     this.emit([
@@ -218,11 +227,41 @@ export class Core {
     return { id, name: driver.name, status }
   }
 
+  /** Lightweight rate-limit refresh for one or all installed harnesses without a full harness probe. */
+  async refreshLimits(id?: string, options?: { readonly force?: boolean }): Promise<HarnessEntry[]> {
+    this.syncCustomHarnesses()
+    const candidates = id ? [this.requireDriver(id)] : [...this.drivers.values()]
+    const targets = candidates.filter((driver) => {
+      if (typeof driver.limits !== "function") return false
+      return (this.statuses[driver.id] ?? driver.known()).installed
+    })
+    const results = await Promise.all(
+      targets.map(async (driver) => ({
+        driver,
+        windows: await driver.limits!({ force: options?.force }).catch(() => undefined),
+      })),
+    )
+    let changed = false
+    for (const { driver, windows } of results) {
+      if (windows === undefined) continue
+      const status = this.statuses[driver.id] ?? driver.known()
+      const next = openWindows(windows)
+      if (status.limits !== undefined && JSON.stringify(status.limits) === JSON.stringify(next)) continue
+      this.statuses[driver.id] = { ...status, limits: next }
+      changed = true
+    }
+    if (changed) {
+      this.saveStatuses()
+      this.emit([{ type: "provider.updated", data: {} }])
+    }
+    return this.harnesses()
+  }
+
   /** Plan windows a harness reported mid-session: they update its status for `/usage` and the sidebar. */
   private limits(harness: string, windows: ReadonlyArray<UsageWindow>) {
     const status = this.statuses[harness] ?? this.drivers.get(harness)?.known()
     if (!status) return
-    const merged = [...(status.limits ?? []).filter((item) => !windows.some((window) => window.id === item.id)), ...windows]
+    const merged = openWindows([...(status.limits ?? []).filter((item) => !windows.some((window) => window.id === item.id)), ...windows])
     this.statuses[harness] = { ...status, limits: merged }
     this.saveStatuses()
     this.emit([{ type: "provider.updated", data: {} }])
