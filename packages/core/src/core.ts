@@ -7,6 +7,7 @@ import type { SessionInfo, SessionMessageAssistant, SessionMessageInfo } from ".
 import { BUILT_IN_AGENTS, loadAgents, parseSubagentsConfig, projectAgentsDir, type CustomAgent, type StartAgent } from "./agents"
 import { Checkpoints } from "./checkpoints"
 import type { CoreEvent } from "./diff"
+import { projectId } from "./dirs"
 import type { CommandInfo, Driver, HarnessStatus, NativeMessage, UsageWindow } from "./driver"
 import { AntigravityDriver } from "./drivers/antigravity"
 import { ClaudeDriver } from "./drivers/claude"
@@ -1242,7 +1243,7 @@ export class NotFound extends Error {
 function infoOf(record: SessionRecord): SessionInfo {
   return {
     id: record.id,
-    projectID: `proj_${Bun.hash(record.project ?? record.directory).toString(16)}`,
+    projectID: projectId(record.project ?? record.directory),
     title: record.title,
     agent: record.agent,
     model: { providerID: record.harness, id: record.model, ...(record.variant ? { variant: record.variant } : {}) },
