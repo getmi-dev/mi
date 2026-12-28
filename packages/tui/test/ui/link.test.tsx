@@ -3,7 +3,7 @@ import { expect, spyOn, test } from "bun:test"
 import { SyntaxStyle } from "@opentui/core"
 import { ManualClock } from "@opentui/core/testing"
 import { testRender, useRenderer } from "@opentui/solid"
-import * as Open from "@opencode/util/open"
+import * as Open from "../../src/util/open"
 import { onCleanup } from "solid-js"
 import { clickedLink, openLink } from "../../src/ui/link"
 

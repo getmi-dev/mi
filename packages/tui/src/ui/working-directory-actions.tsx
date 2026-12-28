@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import { openPath } from "@opencode/util/open"
+import { openPath } from "../util/open"
 import { useRenderer } from "@opentui/solid"
 import { useClipboard } from "../context/clipboard"
 import { useDialog, type DialogContext } from "./dialog"

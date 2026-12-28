@@ -6,7 +6,7 @@ import { Effect, FileSystem } from "effect"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { Global } from "@opencode/util/global"
+import { Global } from "../src/util/global"
 import type {
   AgentInfo,
   ModelInfo,

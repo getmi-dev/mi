@@ -3,7 +3,7 @@ import path from "node:path"
 import type { JSX } from "solid-js"
 import type { CliRenderer, MouseEvent, RGBA } from "@opentui/core"
 import { useRenderer } from "@opentui/solid"
-import { openPath, openUrl } from "@opencode/util/open"
+import { openPath, openUrl } from "../util/open"
 
 export interface LinkProps {
   href: string

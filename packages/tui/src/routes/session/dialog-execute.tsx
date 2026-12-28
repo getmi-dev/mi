@@ -18,7 +18,7 @@ import {
 import { useToast } from "../../ui/toast"
 import { Locale } from "../../util/locale"
 import { getScrollAcceleration } from "../../util/scroll"
-import { formatExecuteOutput } from "@opencode/util/execute-output"
+import { formatExecuteOutput } from "../../util/execute-output"
 
 // The part is the live store object, so the dialog follows the tool while child
 // calls stream and the output arrives.
