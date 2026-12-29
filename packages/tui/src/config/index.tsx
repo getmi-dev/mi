@@ -229,25 +229,35 @@ export const Info = Schema.Struct({
       ]),
     ),
   ).annotate({ description: "MCP servers for every harness (read by Mi's host), added to each harness's own servers" }),
-  // Mi: custom ACP harnesses read by the host (`core/src/drivers/custom-acp.ts`).
+  // Mi: per-harness settings (e.g. `mcp: "cli"`) and custom ACP harnesses read by the host (`core/src/drivers/custom-acp.ts`).
   harnesses: Schema.optional(
     Schema.Record(
       Schema.String,
-      Schema.Struct({
-        name: Schema.optional(Schema.String).annotate({ description: "Display name in /models and /harnesses (defaults to the harness ID)" }),
-        command: Schema.Array(Schema.String).annotate({ description: "ACP command and its arguments, e.g. [\"kimi\", \"acp\"]" }),
-        env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-        signIn: Schema.optional(Schema.String).annotate({ description: "Hint shown when the harness is not signed in" }),
-        buildMode: Schema.optional(Schema.String).annotate({ description: "ACP mode ID for build mode (default \"default\")" }),
-        reopen: Schema.optional(Schema.Literals(["load", "resume"])).annotate({ description: "How stored sessions reopen (default \"load\")" }),
-        steers: Schema.optional(Schema.Boolean).annotate({ description: "Whether mid-turn prompts steer the running turn (default false)" }),
-        alwaysSetModel: Schema.optional(Schema.Boolean).annotate({ description: "Always send the model option even when it matches the default" }),
-        httpMcpOnly: Schema.optional(Schema.Boolean).annotate({ description: "Send only HTTP MCP servers to this harness, skipping local stdio servers" }),
-        authMethodId: Schema.optional(Schema.String).annotate({ description: "ACP authenticate methodId, if the harness requires one" }),
-        enabled: Schema.optional(Schema.Boolean),
-      }),
+      Schema.Union([
+        Schema.Struct({
+          name: Schema.optional(Schema.String).annotate({ description: "Display name in /models and /harnesses (defaults to the harness ID)" }),
+          command: Schema.Array(Schema.String).annotate({ description: "ACP command and its arguments, e.g. [\"kimi\", \"acp\"]" }),
+          env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+          signIn: Schema.optional(Schema.String).annotate({ description: "Hint shown when the harness is not signed in" }),
+          buildMode: Schema.optional(Schema.String).annotate({ description: "ACP mode ID for build mode (default \"default\")" }),
+          reopen: Schema.optional(Schema.Literals(["load", "resume"])).annotate({ description: "How stored sessions reopen (default \"load\")" }),
+          steers: Schema.optional(Schema.Boolean).annotate({ description: "Whether mid-turn prompts steer the running turn (default false)" }),
+          alwaysSetModel: Schema.optional(Schema.Boolean).annotate({ description: "Always send the model option even when it matches the default" }),
+          httpMcpOnly: Schema.optional(Schema.Boolean).annotate({ description: "Send only HTTP MCP servers to this harness, skipping local stdio servers" }),
+          mcp: Schema.optional(Schema.Literals(["native", "cli"])).annotate({
+            description: 'How Mi exposes MCP servers to this harness: "native" (default) injects them; "cli" skips native injection while keeping `mi mcp` and `MI_MCP_URL` active',
+          }),
+          authMethodId: Schema.optional(Schema.String).annotate({ description: "ACP authenticate methodId, if the harness requires one" }),
+          enabled: Schema.optional(Schema.Boolean),
+        }),
+        Schema.Struct({
+          mcp: Schema.optional(Schema.Literals(["native", "cli"])).annotate({
+            description: 'How Mi exposes MCP servers to this built-in harness: "native" (default) injects them; "cli" skips native injection while keeping `mi mcp` and `MI_MCP_URL` active',
+          }),
+        }),
+      ]),
     ),
-  ).annotate({ description: "Additional custom ACP harnesses (read by Mi's host), shown alongside built-in harnesses" }),
+  ).annotate({ description: "Per-harness settings (e.g. `mcp: \"cli\"`) and custom ACP harnesses (read by Mi's host)" }),
   // Mi: Mi's `subagent` tool and built-in/custom subagent presets (`~/.config/mi/agents/`, `.mi/agents/`).
   subagents: Schema.optional(
     Schema.Union([Schema.Boolean, Schema.Record(Schema.String, Schema.Boolean)]),

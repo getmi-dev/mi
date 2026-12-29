@@ -53,7 +53,7 @@ export {
   type McpToolCallResult,
   type McpToolInfo,
 } from "./mcp-client"
-export { parseMcp, type McpServer } from "./mcp"
+export { parseHarnessMcpModes, parseMcp, type HarnessMcpMode, type McpServer } from "./mcp"
 export { MI_SERVER, MI_TOOLS, type MiTool } from "./delegation"
 export {
   BUILTIN_SKILL_HARNESSES,

@@ -8,6 +8,7 @@ import type { SessionMessageAssistant } from "../src/types"
 import { Core, type HostEvent } from "../src/core"
 import { buildProcessEnv } from "../src/drivers/driver-base"
 import { CustomAcpDriver } from "../src/drivers/custom-acp"
+import { MI_MCP_URL_ENV, listMcpTools, resolveMcpServers } from "../src/mcp-client"
 import { parsePatch } from "../src/patch"
 import { makeAcpRuntime, ScriptedAcpAgent } from "./driver-testkit"
 import { FakeDriver, settle } from "./fake-driver"
@@ -129,6 +130,72 @@ describe("MCP servers", () => {
     const { id } = create()
     await prompt(id, "msg_1", "hi")
     expect(fake.last.input.mcpServers).toEqual([{ type: "local", name: "fs", command: "fs-server", args: ["/p"], env: {} }])
+  })
+
+  test("harnesses.<id>.mcp = 'cli' skips native MCP injection while keeping MI_MCP_URL and /mcp/<token> working", async () => {
+    const configFile = path.join(root, "config.json")
+    writeFileSync(
+      configFile,
+      JSON.stringify({
+        mcp: {
+          fs: { type: "local", command: ["fs-server", "/p"] },
+          docs: { type: "remote", url: "http://127.0.0.1:6280/mcp" },
+        },
+        harnesses: {
+          fake: { mcp: "cli" },
+        },
+      }),
+    )
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const url = new URL(request.url)
+        const match = /^\/mcp\/([^/]+)$/.exec(url.pathname)
+        if (match) {
+          const response = core.serveMcp(request, match[1]!)
+          if (response) return response
+        }
+        return new Response("Not found", { status: 404 })
+      },
+    })
+    core.mcpEndpoint = `http://127.0.0.1:${server.port}/mcp`
+    try {
+      const { id } = create("ask")
+      await prompt(id, "msg_1", "hi")
+      // Native MCP injection is skipped for `fake`, while MI_MCP_URL stays exported.
+      expect(fake.last.input.mcpServers).toEqual([])
+      const miUrl = fake.last.input.env?.[MI_MCP_URL_ENV]
+      expect(miUrl).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${server.port}/mcp/[\\w-]+$`))
+
+      // `mi mcp` resolution still sees the session `mi` server and all configured servers.
+      const resolved = resolveMcpServers({ configFile, env: { [MI_MCP_URL_ENV]: miUrl! } })
+      expect(resolved.hasSessionMi).toBe(true)
+      expect(resolved.servers.map((s) => s.name)).toEqual(["mi", "fs", "docs"])
+
+      // The served /mcp/<token> endpoint still answers MCP requests over HTTP.
+      const miServer = resolved.servers.find((s) => s.name === "mi")!
+      const tools = await listMcpTools(miServer)
+      expect(tools.map((t) => t.name)).toContain("session_read")
+
+      // Because Mi did not inject its native `mi` server into `fake`, a spoofed `mcp__mi__subagent` call is NOT auto-allowed.
+      const spoofed = { id: "m1", name: "mi_subagent", input: { prompt: "x" }, native: { name: "mcp__mi__subagent", input: { prompt: "x" } } }
+      fake.last.host.emit({ type: "tool.started", call: spoofed })
+      const answer = fake.last.host.permission(spoofed, new AbortController().signal)
+      await waitUntil(() => core.view(id).permissions.length === 1)
+      core.session(id).reply(core.view(id).permissions[0]!.id, { decision: "reject" })
+      expect(await answer).toEqual({ allow: false, message: "The user declined this action" })
+      fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
+      await settle()
+
+      // Switching to another harness without `mcp: "cli"` restores native MCP injection.
+      await core.session(id).setModel({ harness: "other", model: "m1" })
+      await prompt(id, "msg_2", "switch")
+      expect(other.last.input.mcpServers?.map((s) => s.name)).toEqual(["fs", "docs", "mi"])
+      expect(other.last.input.env?.[MI_MCP_URL_ENV]).toBe(miUrl)
+    } finally {
+      server.stop(true)
+    }
   })
 })
 

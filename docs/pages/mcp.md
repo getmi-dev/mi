@@ -39,6 +39,7 @@ Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy 
 ## How it applies
 
 - Every harness session receives these servers alongside its own when it starts—Mi never modifies a harness's config files.
+- **Disabling native injection per harness:** Set `"harnesses": { "<id>": { "mcp": "cli" } }` (for example `"copilot": { "mcp": "cli" }`) to stop Mi from injecting MCP servers into that harness while keeping `MI_MCP_URL` and [`mi mcp`](#cli-bridge-mi-mcp) active for both configured servers and Mi's built-in `mi` server.
 - **Harness limits:** Some harnesses load vendor connectors alongside Mi's (for example Claude Code loads claude.ai connectors), and custom ACP harnesses can set `httpMcpOnly: true` when they only accept HTTP servers; see [Harnesses](harnesses.md#supported-harnesses).
 - Changes apply to harness sessions started afterwards (a new session, after 5 idle minutes, or `/restart`).
 - Use names that differ from your harnesses' own servers, and avoid `mi` (reserved for Mi's built-in tools).
@@ -47,7 +48,7 @@ Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy 
 
 ## CLI bridge (`mi mcp`)
 
-When a harness or enterprise policy blocks native MCP servers—or a custom ACP harness sets `httpMcpOnly: true`—every server in `~/.config/mi/config.json` plus Mi's built-in server (`mi`, via `MI_MCP_URL` in top-level sessions with `builtinTools` enabled) can be called over the shell:
+If you prefer calling MCP tools over the shell instead of using native MCP injection—or when native MCP isn't working or a custom ACP harness sets `httpMcpOnly: true`—every server in `~/.config/mi/config.json` plus Mi's built-in server (`mi`, via `MI_MCP_URL` in top-level sessions with `builtinTools` enabled) can be called with `mi mcp`:
 
 ```sh
 mi mcp list                                    # list available servers
@@ -56,9 +57,20 @@ mi mcp describe <server> <tool>                # inspect a tool's schema
 mi mcp call <server> <tool> '{"key":"value"}'  # invoke a tool (or `--stdin`)
 ```
 
+To skip native MCP injection on a specific harness while keeping `mi mcp` working for `mi` and all enabled servers in `config.json`, set `mcp: "cli"` on that harness:
+
+```json
+{
+  "harnesses": {
+    "copilot": { "mcp": "cli" }
+  }
+}
+```
+
+- With `mcp: "cli"`, Mi passes no MCP servers to the harness (`mcpServers: []`, omitting `--additional-mcp-config` on Copilot) but still serves `/mcp/<token>` and exports `MI_MCP_URL` to top-level sessions so `mi mcp call mi ...` keeps working.
 - Calls to `mi` hit the same session-scoped host endpoint and enforce `builtinTools`, sandbox, plan-mode, and TUI `sudo` confirmation rules.
 - Calls to external servers run through shell execution (and therefore shell permission rules rather than `<server>_<tool>` MCP rules) and spawn local stdio servers per invocation.
-- If you want agents to use `mi mcp` automatically in locked-down environments, add a short note to your `AGENTS.md` or shared skills.
+- If you want agents to use `mi mcp` automatically, add a short note to your `AGENTS.md` or shared skills.
 
 ## Browser automation
 

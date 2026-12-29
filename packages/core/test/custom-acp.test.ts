@@ -83,6 +83,7 @@ describe("parseCustomHarnesses", () => {
       },
       minimal: {
         command: ["my-acp"],
+        mcp: "cli",
       },
       disabled: {
         command: ["disabled-acp"],
@@ -122,6 +123,32 @@ describe("parseCustomHarnesses", () => {
         },
       ],
     })
+  })
+
+  test("allows settings-only overrides for built-in harness IDs while still rejecting custom-harness fields", () => {
+    const reserved = new Set(["claude", "codex", "antigravity", "copilot"])
+    const valid = parseCustomHarnesses(
+      {
+        copilot: { mcp: "cli" },
+        claude: { mcp: "native" },
+        codex: {},
+        kimi: { command: ["kimi", "acp"], mcp: "cli" },
+      },
+      reserved,
+    )
+    expect(valid.invalid).toBe(0)
+    expect(valid.harnesses.map((item) => item.id)).toEqual(["kimi"])
+
+    const invalid = parseCustomHarnesses(
+      {
+        copilot: { mcp: "off" },
+        claude: { mcp: "cli", extra: true },
+        kimi: { command: ["kimi", "acp"], mcp: "off" },
+      },
+      reserved,
+    )
+    expect(invalid.invalid).toBe(3)
+    expect(invalid.harnesses).toEqual([])
   })
 
   test("rejects reserved IDs and counts invalid entries and root shapes", () => {

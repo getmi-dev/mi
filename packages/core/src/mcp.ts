@@ -1,6 +1,8 @@
 // Mi's own MCP servers: `mcp` in ~/.config/mi/config.json, in OpenCode's format. Every harness session gets them on top
 // of the harness's own servers; Mi never writes them into a harness's config.
 
+export type HarnessMcpMode = "native" | "cli"
+
 export type McpServer =
   | { readonly type: "local"; readonly name: string; readonly command: string; readonly args: string[]; readonly env: Record<string, string> }
   | {
@@ -13,6 +15,22 @@ export type McpServer =
       /** Set only on the session-scoped Mi server, never parsed from user config. */
       readonly builtInMi?: true
     }
+
+/**
+ * Parses per-harness MCP injection modes from config.json's `harnesses` (`mcp: "native" | "cli"`).
+ * Applies to both built-in and custom ACP harnesses; invalid `mcp` values are counted in `invalid`.
+ */
+export function parseHarnessMcpModes(value: unknown): { modes: Record<string, HarnessMcpMode>; invalid: number } {
+  if (!isRecord(value)) return { modes: {}, invalid: 0 }
+  const modes: Record<string, HarnessMcpMode> = {}
+  let invalid = 0
+  for (const [id, entry] of Object.entries(value)) {
+    if (!isRecord(entry) || entry.mcp === undefined) continue
+    if (entry.mcp === "native" || entry.mcp === "cli") modes[id] = entry.mcp
+    else invalid++
+  }
+  return { modes, invalid }
+}
 
 /**
  * The enabled servers in config.json's `mcp`; entries that aren't servers are counted in `invalid`.
