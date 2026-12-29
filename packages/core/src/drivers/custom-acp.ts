@@ -22,9 +22,12 @@ export interface CustomAcpConfig {
   readonly authMethodId?: string
 }
 
+const BUILTIN_HARNESS_OVERRIDE_KEYS = new Set(["mcp"])
+
 /**
- * Parses `harnesses` from `~/.config/mi/config.json`. Entries with `enabled: false` are skipped without counting as
- * invalid; entries with invalid IDs, IDs in `reservedIds`, or invalid field shapes are skipped and counted in `invalid`.
+ * Parses `harnesses` from `~/.config/mi/config.json`. Entries with `enabled: false` and valid settings-only overrides
+ * for built-in harnesses (e.g. `{ mcp: "cli" }`) are skipped without counting as invalid; entries with invalid IDs,
+ * built-in IDs with custom-harness fields, or invalid field shapes are skipped and counted in `invalid`.
  */
 export function parseCustomHarnesses(
   value: unknown,
@@ -35,8 +38,12 @@ export function parseCustomHarnesses(
   const harnesses: CustomAcpConfig[] = []
   let invalid = 0
   for (const [id, entry] of Object.entries(value)) {
-    if (!isRecord(entry) || !/^[\w-]+$/.test(id) || reservedIds?.has(id)) {
+    if (!isRecord(entry) || !/^[\w-]+$/.test(id)) {
       invalid++
+      continue
+    }
+    if (reservedIds?.has(id)) {
+      if (!isBuiltInOverride(entry)) invalid++
       continue
     }
     if (entry.enabled !== undefined && typeof entry.enabled !== "boolean") {
@@ -49,6 +56,13 @@ export function parseCustomHarnesses(
     else invalid++
   }
   return { harnesses, invalid }
+}
+
+function isBuiltInOverride(entry: Record<string, unknown>): boolean {
+  for (const key of Object.keys(entry)) {
+    if (!BUILTIN_HARNESS_OVERRIDE_KEYS.has(key)) return false
+  }
+  return entry.mcp === undefined || entry.mcp === "native" || entry.mcp === "cli"
 }
 
 function parseEntry(id: string, entry: Record<string, unknown>): CustomAcpConfig | undefined {
@@ -66,6 +80,7 @@ function parseEntry(id: string, entry: Record<string, unknown>): CustomAcpConfig
   if (entry.steers !== undefined && typeof entry.steers !== "boolean") return undefined
   if (entry.alwaysSetModel !== undefined && typeof entry.alwaysSetModel !== "boolean") return undefined
   if (entry.httpMcpOnly !== undefined && typeof entry.httpMcpOnly !== "boolean") return undefined
+  if (entry.mcp !== undefined && entry.mcp !== "native" && entry.mcp !== "cli") return undefined
 
   const [binary, ...args] = entry.command
   const displayName = name ?? id

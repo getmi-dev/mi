@@ -46,7 +46,7 @@ import {
   type SkillsOptions,
   type SkillsStatusReport,
 } from "./skills"
-import { parseMcp, type McpServer } from "./mcp"
+import { parseHarnessMcpModes, parseMcp, type HarnessMcpMode, type McpServer } from "./mcp"
 import { parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
 import { execSudo, nativeSudoAvailability } from "./sudo"
 import { LiveSession, type PromptInput } from "./session"
@@ -831,20 +831,25 @@ export class Core {
     return enabled
   }
 
-  /** The user's MCP servers, and Mi's own (for enabled built-in tools). */
-  private async mcpServers(record: SessionRecord): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp: boolean }> {
+  /** The user's MCP servers, Mi's own (for enabled built-in tools), and this harness's MCP mode (`native` or `cli`). */
+  private async mcpServers(
+    record: SessionRecord,
+  ): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp: boolean; mcpMode: HarnessMcpMode }> {
     const config = await this.readConfig()
     const { servers: parsedServers, invalid } = parseMcp(config?.mcp)
     if (invalid) this.options.log("mcp entries that aren't servers were skipped", { invalid })
+    const { modes: mcpModes, invalid: invalidModes } = parseHarnessMcpModes(config?.harnesses)
+    if (invalidModes) this.options.log("harnesses mcp entries that aren't valid were skipped", { invalid: invalidModes })
+    const mcpMode: HarnessMcpMode = mcpModes[record.harness] ?? "native"
     const reserved = parsedServers.some((server) => server.name === MI_SERVER)
     if (reserved) this.options.log(`mcp server name "${MI_SERVER}" is reserved by Mi and was ignored`, { server: MI_SERVER })
     const servers = reserved ? parsedServers.filter((server) => server.name !== MI_SERVER) : parsedServers
-    if (!this.mcpEndpoint) return { servers, enabledMiTools: new Set(), miMcp: false }
+    if (!this.mcpEndpoint) return { servers, enabledMiTools: new Set(), miMcp: false, mcpMode }
     const enabledMiTools = await this.enabledBuiltinTools(record, config)
     const miMcp = enabledMiTools.size > 0
-    if (!miMcp) return { servers, enabledMiTools: new Set(), miMcp: false }
+    if (!miMcp) return { servers, enabledMiTools: new Set(), miMcp: false, mcpMode }
     const mi: McpServer = { type: "remote", name: MI_SERVER, builtInMi: true, url: `${this.mcpEndpoint}/${this.mcpToken(record.id)}`, headers: {}, toolTimeout: MI_TOOL_TIMEOUT_S }
-    return { servers: [...servers, mi], enabledMiTools, miMcp: true }
+    return { servers: [...servers, mi], enabledMiTools, miMcp: true, mcpMode }
   }
 
   private async rules(directory: string): Promise<{ user: Rule[]; project: Rule[]; projectLocal: Rule[] }> {

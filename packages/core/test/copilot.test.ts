@@ -128,6 +128,26 @@ describe("Copilot driver", () => {
     expect(copilotLocalMcpConfig([{ type: "remote", name: "mi", url: "http://127.0.0.1:1/mcp/x", headers: {} }])).toBeUndefined()
   })
 
+  test("empty mcpServers omits --additional-mcp-config and sends mcpServers: [] in session/new and session/load", async () => {
+    expect(new CopilotDriver().args({ mcpServers: [] })).not.toContain("--additional-mcp-config")
+
+    const fresh = start({ mcpServers: [] })
+    await fresh.session.prompt({ id: "msg_1", text: "hi", files: [] })
+    await settle()
+    expect(fresh.connects[0]?.mcpServers).toBeUndefined()
+    expect(fresh.copilot().requests.find((request) => request.method === "session/new")!.params.mcpServers).toEqual([])
+    fresh.copilot().finish()
+    await settle()
+
+    const loaded = start({ resume: "c1", mcpServers: [] })
+    await loaded.session.prompt({ id: "msg_2", text: "next", files: [] })
+    await settle()
+    expect(loaded.connects[0]?.mcpServers).toBeUndefined()
+    expect(loaded.copilot().requests.find((request) => request.method === "session/load")!.params.mcpServers).toEqual([])
+    loaded.copilot().finish()
+    await settle()
+  })
+
   test("toggling sandbox restarts Copilot so --sandbox takes effect on the next prompt", async () => {
     const { session, connects, copilot } = start()
     await session.prompt({ id: "msg_1", text: "first", files: [] })

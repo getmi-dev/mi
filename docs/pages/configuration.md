@@ -49,15 +49,18 @@ See [Permissions](permissions.md#rules) for full rule patterns and recipes.
 | `subagents` | `boolean` \| `object` | `true` | Configure Mi's `subagent` delegation tool and preset disables: `false` disables only the `subagent` tool (presets stay available for main sessions via `/agents` and `--agent`, and other Mi tools stay enabled), or map preset names to `true` / `false` (e.g. `{ "worker": false }`) to disable a preset everywhere. See [Agents & Subagents](agents.md). |
 | `builtinTools` | `boolean` \| `object` | `true` | Configure Mi's built-in MCP tools (`subagent`, `switch_harness`, `session_read`, `sudo`): `false` disables all built-in tools and omits the `mi` MCP server entirely, or pass a map (e.g. `{ "sudo": false, "session_read": false }`) to toggle individual tools. Contextually irrelevant tools (`switch_harness` with only one usable harness; `sudo` when sandboxed, in `plan` mode, denied, or on platforms without a native OS dialog — see [Sudo](permissions.md#sudo)) are omitted automatically. See [MCP servers](mcp.md). |
 | `mcp` | `object` | | MCP servers shared across harnesses. See [MCP servers](mcp.md). |
-| `harnesses` | `object` | | Custom ACP harnesses added alongside built-in ones. See below and [Harnesses](harnesses.md#custom-acp-harnesses). |
+| `harnesses` | `object` | | Per-harness settings (such as `mcp: "cli"` on built-in harnesses) and custom ACP harnesses added alongside built-in ones. See below and [Harnesses](harnesses.md#custom-acp-harnesses). |
 | `instructions` | `object` | | Settings for [`mi instructions`](cli.md#mi-instructions): optional `"source"` sets the source `AGENTS.md` path (defaults to `~/.config/mi/AGENTS.md` if present, else `~/.agents/AGENTS.md`); harness IDs accept `true`, `false`, or a custom target path. |
 | `skills` | `object` | | Settings for [`mi skills`](cli.md#mi-skills): `source` (default `~/.agents/skills`) and `harnesses` (`true`, `false`, or custom directory path per harness). |
 
-Custom ACP harnesses live under `harnesses.<id>` (`command` is required; every other field is optional):
+Built-in harnesses accept per-harness settings under `harnesses.<id>` (`"mcp": "native" | "cli"`, default `"native"`), and custom ACP harnesses live under `harnesses.<id>` with `command` required (every other field is optional):
 
 ```json
 {
   "harnesses": {
+    "copilot": {
+      "mcp": "cli"
+    },
     "kimi": {
       "name": "Kimi Code",
       "command": ["kimi", "acp"],
@@ -68,13 +71,14 @@ Custom ACP harnesses live under `harnesses.<id>` (`command` is required; every o
       "steers": false,
       "alwaysSetModel": false,
       "httpMcpOnly": false,
+      "mcp": "native",
       "enabled": true
     }
   }
 }
 ```
 
-Set `authMethodId` if the ACP agent requires an `authenticate` call. Saved edits take effect immediately.
+Set `"mcp": "cli"` on any built-in or custom harness to stop Mi from injecting MCP servers natively while keeping `MI_MCP_URL` and [`mi mcp`](mcp.md#cli-bridge-mi-mcp) working. Set `authMethodId` if a custom ACP agent requires an `authenticate` call. Saved edits take effect immediately (MCP mode changes apply to new or restarted harness sessions).
 
 ## Input
 

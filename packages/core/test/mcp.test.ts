@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { Core } from "../src/core"
-import { parseMcp } from "../src/mcp"
+import { parseHarnessMcpModes, parseMcp } from "../src/mcp"
 import { FakeDriver } from "./fake-driver"
 
 describe("Mi's MCP servers", () => {
@@ -44,6 +44,26 @@ describe("Mi's MCP servers", () => {
     expect(parseMcp(["server"])).toEqual({ servers: [], invalid: 1 })
     expect(parseMcp("server")).toEqual({ servers: [], invalid: 1 })
     expect(parseMcp(42)).toEqual({ servers: [], invalid: 1 })
+  })
+
+  test("parseHarnessMcpModes reads per-harness mcp modes and counts invalid values", () => {
+    expect(
+      parseHarnessMcpModes({
+        copilot: { mcp: "cli" },
+        claude: { mcp: "native" },
+        kimi: { command: ["kimi", "acp"], mcp: "cli" },
+        plain: { command: ["plain", "acp"] },
+        bad: { mcp: "off" },
+        alsoBad: { mcp: false },
+        notAnObject: "cli",
+      }),
+    ).toEqual({
+      modes: { copilot: "cli", claude: "native", kimi: "cli" },
+      invalid: 2,
+    })
+    expect(parseHarnessMcpModes(undefined)).toEqual({ modes: {}, invalid: 0 })
+    expect(parseHarnessMcpModes(null)).toEqual({ modes: {}, invalid: 0 })
+    expect(parseHarnessMcpModes(["copilot"])).toEqual({ modes: {}, invalid: 0 })
   })
 
   test("reserved `mi` MCP server in user config logs a warning and is ignored consistently", async () => {
