@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-29
+
+### Added
+
+- Per-harness `harnesses.<id>.mcp` (`"native"` | `"cli"`, default `"native"`) option in `~/.config/mi/config.json` for both built-in and custom ACP harnesses, allowing native MCP server injection to be skipped while keeping `/mcp/<token>`, `MI_MCP_URL`, and `mi mcp` working for `mi` and configured servers.
+
 ## [0.2.2] - 2026-12-28
 
 ### Changed
@@ -82,7 +88,8 @@ Initial public alpha release of Mi — one open-source terminal UI for every cod
 - **Analytics, mining & customization:** Local SQLite token/friction analytics (`/stats`, `mi stats`), read-only session mining (`/improve`, `mi improve`), 6 built-in layout presets (`opencode`, `claude`, `codex`, `pi`, `gemini`, `fx`), and 24 built-in themes hot-reloaded from `~/.config/mi/style.toml`.
 - **Standalone release packaging & docs site:** Prebuilt tarballs for Linux and macOS (`x64` and `arm64`) with bundled syntax grammars, plus static documentation at [getmi.dev](https://getmi.dev).
 
-[Unreleased]: https://github.com/getmi-dev/mi/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/getmi-dev/mi/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/getmi-dev/mi/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/getmi-dev/mi/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/getmi-dev/mi/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/getmi-dev/mi/compare/v0.1.0...v0.2.0

@@ -1,6 +1,6 @@
 {
   "name": "mi-code",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Every harness, one interface — an open-source terminal UI for coding agent harnesses.",
   "private": true,
   "type": "module",
