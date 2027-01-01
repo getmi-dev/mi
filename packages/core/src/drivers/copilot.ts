@@ -54,7 +54,7 @@ import { finiteNumber } from "./usage-limits"
 const SIGN_IN = "GitHub Copilot is not signed in. Run `copilot login`, then try again."
 const NOT_ENABLED =
   "GitHub Copilot CLI isn't enabled for this account (a plan or organization policy). See https://github.com/settings/copilot."
-const CLIENT_INFO = { editorName: "mi", editorVersion: "0.2.3" } as const
+const CLIENT_INFO = { editorName: "mi", editorVersion: "0.3.0" } as const
 const PROBE_TIMEOUT_MS = DEFAULT_PROBE_TIMEOUT_MS
 const COMMANDS_TIMEOUT_MS = 5_000
 const SHUTDOWN_TIMEOUT_MS = 2_000

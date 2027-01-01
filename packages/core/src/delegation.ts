@@ -159,7 +159,7 @@ async function answer(message: RpcMessage, delegation: Delegation, signal: Abort
             ? asked
             : MCP_PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: MI_SERVER, title: "Mi", version: "0.2.3" },
+        serverInfo: { name: MI_SERVER, title: "Mi", version: "0.3.0" },
       })
     }
     case "ping":

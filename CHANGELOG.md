@@ -6,6 +6,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2027-01-01
+
+### Added
+
+- **Persistent session MCP pool (`mi host`):** `mi mcp` CLI calls inside a Mi session now route configured external MCP servers through a persistent per-session proxy pool in `mi host`, preserving stateful stdio/HTTP server sessions across calls and turns and tearing them down when the session idles, closes, or is deleted.
+- **Per-server MCP `cwd` and `timeout`:** Added `cwd` (supporting `~/` and relative paths; honored by `mi mcp`, Codex, and Copilot) and `timeout` in ms (honored by `mi mcp`, Claude Code, Codex, and Copilot, plus `--timeout <ms>` override on `mi mcp call`) to `mcp` entries in `config.json` and `/settings`.
+
+### Changed
+
+- **Copilot headless JSON-RPC driver:** Migrated the Copilot harness driver from `copilot --acp` to Copilot CLI's native headless JSON-RPC server (`copilot --headless --stdio` over `Content-Length`-framed stdio), with native `permissions.sandbox`, `mcp.servers`, manual single-use permissions, mid-turn steering, `ask_user` / MCP elicitation, SQL todos, native session listing/reading/resume, subagents, and compaction.
+
 ## [0.2.3] - 2026-12-29
 
 ### Added
@@ -88,7 +99,8 @@ Initial public alpha release of Mi — one open-source terminal UI for every cod
 - **Analytics, mining & customization:** Local SQLite token/friction analytics (`/stats`, `mi stats`), read-only session mining (`/improve`, `mi improve`), 6 built-in layout presets (`opencode`, `claude`, `codex`, `pi`, `gemini`, `fx`), and 24 built-in themes hot-reloaded from `~/.config/mi/style.toml`.
 - **Standalone release packaging & docs site:** Prebuilt tarballs for Linux and macOS (`x64` and `arm64`) with bundled syntax grammars, plus static documentation at [getmi.dev](https://getmi.dev).
 
-[Unreleased]: https://github.com/getmi-dev/mi/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/getmi-dev/mi/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/getmi-dev/mi/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/getmi-dev/mi/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/getmi-dev/mi/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/getmi-dev/mi/compare/v0.2.0...v0.2.1
