@@ -67,7 +67,7 @@ To skip native MCP injection on a specific harness while keeping `mi mcp` workin
 }
 ```
 
-- With `mcp: "cli"`, Mi passes no MCP servers to the harness (`mcpServers: []`, omitting `--additional-mcp-config` on Copilot) but still serves `/mcp/<token>` and exports `MI_MCP_URL` to top-level sessions so `mi mcp call mi ...` keeps working.
+- With `mcp: "cli"`, Mi passes no MCP servers to the harness (`mcpServers: []`) but still serves `/mcp/<token>` and exports `MI_MCP_URL` to top-level sessions so `mi mcp call mi ...` keeps working.
 - Calls to `mi` hit the same session-scoped host endpoint and enforce `builtinTools`, sandbox, plan-mode, and TUI `sudo` confirmation rules.
 - Calls to external servers run through shell execution (and therefore shell permission rules rather than `<server>_<tool>` MCP rules) and spawn local stdio servers per invocation.
 - If you want agents to use `mi mcp` automatically, add a short note to your `AGENTS.md` or shared skills.

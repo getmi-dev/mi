@@ -192,17 +192,92 @@ describe("StdioRpc (real JSON-RPC 2.0 over stdio)", () => {
       expect(notifications.find((n) => n.method === "peer/event")?.params).toEqual({ ping: 1 })
 
       // Per-request timeout.
-      await expect(rpc.request("hang", {}, 40)).rejects.toThrow(/timed out: hang/)
+      await expect(rpc.request("hang", {}, 40)).rejects.toThrow(/timed out: hang \(40ms\)/)
 
       // Mid-flight crash rejects pending requests and reports exit code + stderr.
       const inFlight = rpc.request("hang", {})
       rpc.notify("crash")
-      await expect(inFlight).rejects.toThrow(/Peer exited/)
+      await expect(inFlight).rejects.toThrow(/Peer exited \(code 7\): fatal boom/)
       await waitUntil(() => exit !== undefined)
       expect(exit).toEqual({ code: 7, stderr: "fatal boom" })
       await expect(rpc.request("echo", {})).rejects.toThrow(/not running/)
     } finally {
       await rpc.close()
+    }
+  })
+
+  test("Content-Length framing handles split UTF-8, coalesced/LF frames, noise, oversized drops, and bidirectional RPC", async () => {
+    using dir = tmpdir("mi-stdio-cl-")
+    const notifications: Array<{ method: string; params: unknown }> = []
+    const logs: string[] = []
+
+    const peerScript = `
+      const encode = (obj, extra = "", sep = "\\r\\n\\r\\n", name = "Content-Length") => {
+        const body = Buffer.from(JSON.stringify(obj), "utf8");
+        return Buffer.concat([Buffer.from(extra + name + ": " + body.length + sep, "utf8"), body]);
+      };
+      const send = (obj, extra, sep, name) => process.stdout.write(encode(obj, extra, sep, name));
+      // Emit framing edge cases on startup: banner noise, split multibyte UTF-8, coalesced CRLF+LF, oversized drop, recovery.
+      const m1 = Buffer.concat([
+        Buffer.from("Banner noise\\n", "utf8"),
+        encode({ jsonrpc: "2.0", method: "utf8", params: { text: "café 🚀 日本語" } }, "Content-Type: application/json\\r\\n", "\\r\\n\\r\\n", "content-length"),
+      ]);
+      const cut = m1.indexOf(Buffer.from("🚀", "utf8")) + 2;
+      process.stdout.write(m1.subarray(0, cut));
+      setTimeout(() => {
+        const m2 = encode({ jsonrpc: "2.0", method: "coalesced", params: { i: 1 } });
+        const m3 = encode({ jsonrpc: "2.0", method: "lf", params: { i: 2 } }, "", "\\n\\n");
+        const huge = encode({ jsonrpc: "2.0", method: "huge", params: { pad: "x".repeat(200) } });
+        process.stdout.write(Buffer.concat([m1.subarray(cut), m2, m3, huge.subarray(0, 70)]));
+        setTimeout(() => {
+          process.stdout.write(Buffer.concat([huge.subarray(70), encode({ jsonrpc: "2.0", method: "after", params: { ok: true } })]));
+        }, 10);
+      }, 10);
+
+      let buf = Buffer.alloc(0);
+      process.stdin.on("data", (chunk) => {
+        buf = Buffer.concat([buf, Buffer.from(chunk)]);
+        for (;;) {
+          const sep = buf.indexOf("\\r\\n\\r\\n");
+          if (sep < 0) break;
+          const m = /content-length:\\s*(\\d+)/i.exec(buf.subarray(0, sep).toString("utf8"));
+          if (!m) { buf = buf.subarray(sep + 4); continue; }
+          const len = Number.parseInt(m[1], 10), start = sep + 4;
+          if (buf.length < start + len) break;
+          const msg = JSON.parse(buf.subarray(start, start + len).toString("utf8"));
+          buf = buf.subarray(start + len);
+          if (msg.method === "echo") send({ jsonrpc: "2.0", id: msg.id, result: { got: msg.params, v: msg.jsonrpc } });
+          else if (msg.method === "fail") send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "missing" } });
+        }
+      });
+    `
+
+    const rpc = new StdioRpc({
+      label: "Framed",
+      framing: "content-length",
+      jsonrpcVersion: true,
+      maxLineBytes: 120,
+      command: [process.execPath, "-e", peerScript],
+      cwd: dir.path,
+      onNotification: (method, params) => notifications.push({ method, params }),
+      onRequest: async () => ({}),
+      onExit: () => {},
+      log: (message) => logs.push(message),
+    })
+
+    try {
+      await waitUntil(() => notifications.some((n) => n.method === "after"))
+      expect(notifications).toEqual([
+        { method: "utf8", params: { text: "café 🚀 日本語" } },
+        { method: "coalesced", params: { i: 1 } },
+        { method: "lf", params: { i: 2 } },
+        { method: "after", params: { ok: true } },
+      ])
+      expect(logs.some((msg) => msg.includes("exceeded size limit"))).toBe(true)
+      expect(await rpc.request("echo", { hello: "café 🚀" })).toEqual({ got: { hello: "café 🚀" }, v: "2.0" })
+      await expect(rpc.request("fail")).rejects.toBeInstanceOf(StdioRpcError)
+    } finally {
+      await Promise.all([rpc.close(), rpc.close()])
     }
   })
 })
