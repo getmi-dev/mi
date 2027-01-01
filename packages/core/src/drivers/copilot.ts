@@ -27,9 +27,10 @@ import type { FormField, TokenUsageInfo } from "../types"
 import {
   copilotMcpServers,
   copilotPermissionToolCall,
+  copilotResultFilePaths,
   copilotToolCall,
   copilotToolResult,
-  copilotWritePermissionPatch,
+  copilotWritePermissionPatches,
   isAskUserTool,
   isReportIntentTool,
 } from "./copilot-tools"
@@ -73,8 +74,7 @@ export type CopilotRpcOptions = Omit<StdioRpcOptions, "framing" | "jsonrpcVersio
 
 export interface CopilotRpcClient {
   readonly running: boolean
-  request<T>(method: string, params?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T>
-  notify(method: string, params?: unknown): void
+  request<T>(method: string, params?: unknown, timeoutMs?: number): Promise<T>
   close(): Promise<void> | void
 }
 
@@ -220,10 +220,10 @@ function toolCallFromEvent(toolCallId: string, data: Record<string, unknown>): T
 }
 
 function sandboxChanged(prev: ResolvedSandbox | undefined, next: ResolvedSandbox | undefined): boolean {
-  const prevActive = Boolean(prev && prev.mode !== "off")
-  const nextActive = Boolean(next && next.mode !== "off")
-  if (prevActive !== nextActive) return true
-  if (!nextActive) return false
+  const prevMode = prev?.mode ?? "off"
+  const nextMode = next?.mode ?? "off"
+  if (prevMode !== nextMode) return true
+  if (nextMode === "off" || nextMode === "read-only") return false
   const a = prev?.writable ?? []
   const b = next?.writable ?? []
   return a.length !== b.length || a.some((value, index) => value !== b[index])
@@ -249,7 +249,7 @@ export class CopilotDriver extends BaseDriver<CopilotRuntime> {
 
   protected override async probe(): Promise<HarnessStatus> {
     return this.withServer(this.runtime.home?.() ?? os.homedir(), async (rpc, handshakeInfo) => {
-      const version = pickString(handshakeInfo, ["serverVersion", "cliVersion", "version"])
+      const version = pickString(handshakeInfo, ["version"])
       const buildStatus = (fields: Partial<HarnessStatus>): HarnessStatus => ({
         installed: true,
         ...(version ? { version } : {}),
@@ -546,6 +546,7 @@ interface StreamState {
   text: string
   reasoningId?: string
   reasoning: string
+  lastReasoningId?: string
   lastReasoning?: string
   lastText: string
   readonly tools: Map<string, TrackedTool>
@@ -590,8 +591,8 @@ class CopilotSession implements DriverSession {
   /** Copilot's subagent `agentId` -> task toolCallId (Mi's subagent ID). */
   private readonly taskByAgent = new Map<string, string>()
   private readonly hiddenTools = new Set<string>()
-  private readonly writePatchesByToolId = new Map<string, FilePatchMeta>()
-  private readonly writePatchesByPath = new Map<string, FilePatchMeta>()
+  private readonly writePatchesByToolId = new Map<string, FilePatchMeta[]>()
+  private readonly writePatchesByPath = new Map<string, FilePatchMeta[]>()
   private readonly questionAnswers = new Map<string, string[][]>()
   private readonly pendingSignals = new Set<AbortController>()
   private readonly outputUpdates = new Map<string, { last: number; timer?: ReturnType<typeof setTimeout> }>()
@@ -606,6 +607,7 @@ class CopilotSession implements DriverSession {
     this.variant = input.variant
     this.agent = input.agent
     this.sandbox = input.sandbox
+    this.sentAgentInstructions = Boolean(input.resume)
   }
 
   async prompt(prompt: Prompt): Promise<void> {
@@ -618,7 +620,7 @@ class CopilotSession implements DriverSession {
     if (this.running) {
       if (this.manualCompacting) {
         this.host.emit({ type: "prompt.dropped", promptId: prompt.id })
-        throw new Error("Compaction is in progress")
+        return
       }
       try {
         await rpc.request("session.send", {
@@ -631,8 +633,9 @@ class CopilotSession implements DriverSession {
         return
       } catch (error) {
         if (this.running) {
+          this.host.log("copilot steering send failed; re-queuing prompt", { error: errorMessage(error) })
           this.host.emit({ type: "prompt.dropped", promptId: prompt.id })
-          throw error
+          return
         }
         ;({ rpc, sessionId } = await this.ensureReady())
       }
@@ -665,6 +668,7 @@ class CopilotSession implements DriverSession {
 
     try {
       const res = asRecord(await rpc.request("session.history.compact", { sessionId, trigger: "manual" }))
+      if (!this.running) return
       const summary = pickString(res, ["summaryContent", "summary"])
       if (res.success === false) {
         const msg = pickString(res, ["error"]) ?? "Compaction failed"
@@ -675,6 +679,7 @@ class CopilotSession implements DriverSession {
         this.finishTurn({ outcome: "succeeded" })
       }
     } catch (error) {
+      if (!this.running) return
       const msg = errorMessage(error)
       this.host.emit({ type: "compaction", status: "failed", summary: msg })
       this.finishTurn({ outcome: "failed", error: { type: "harness", message: msg } })
@@ -703,6 +708,7 @@ class CopilotSession implements DriverSession {
     if (input.sandbox !== undefined) this.sandbox = input.sandbox
 
     if (input.sandbox !== undefined && sandboxChanged(prevSandbox, this.sandbox)) {
+      this.finishAllSubagents()
       if (this.running) this.finishTurn({ outcome: "interrupted" })
       if (this.rpc) await this.stop()
       return
@@ -715,7 +721,7 @@ class CopilotSession implements DriverSession {
       this.rpc!.request("session.model.switchTo", {
         sessionId: this.nativeId,
         modelId: this.model,
-        ...(this.variant ? { reasoningEffort: this.variant } : {}),
+        ...(this.variant && this.model !== "auto" ? { reasoningEffort: this.variant } : {}),
       })
 
     if (modelChanged) {
@@ -815,6 +821,10 @@ class CopilotSession implements DriverSession {
         this.finishAllSubagents()
         if (this.running) {
           const outcome = this.interrupting || this.aborted ? "interrupted" : "failed"
+          if (this.manualCompacting) {
+            this.manualCompacting = false
+            this.host.emit({ type: "compaction", status: "failed", summary: "Copilot exited" })
+          }
           this.finishTurn(
             outcome === "interrupted" ? { outcome } : { outcome, error: { type: "harness", message: "Copilot exited" } },
           )
@@ -827,6 +837,7 @@ class CopilotSession implements DriverSession {
     if (this.closed || this.rpc !== rpc) return
 
     const sandboxActive = Boolean(this.sandbox && this.sandbox.mode !== "off")
+    const sandboxWritable = sandboxActive && this.sandbox?.mode !== "read-only"
     const mcpServers = copilotMcpServers(this.input.mcpServers)
     const sessionConfig = defined({
       workingDirectory: this.input.directory,
@@ -837,13 +848,13 @@ class CopilotSession implements DriverSession {
       permissions: {
         request: true,
         mode: "manual",
-        ...(sandboxActive ? { sandbox: { enabled: true, addCurrentWorkingDirectory: true, allowBypass: false } } : {}),
+        ...(sandboxActive ? { sandbox: { enabled: true, addCurrentWorkingDirectory: sandboxWritable, allowBypass: false } } : {}),
       },
       filesystem:
-        sandboxActive && this.sandbox?.writable?.length ? { additionalDirectories: [...this.sandbox.writable] } : undefined,
+        sandboxWritable && this.sandbox?.writable?.length ? { additionalDirectories: [...this.sandbox.writable] } : undefined,
       mcp: mcpServers ? { servers: mcpServers, envValueMode: "direct" } : undefined,
       model: this.model && this.model !== "default" ? this.model : undefined,
-      inference: this.variant ? { reasoningEffort: this.variant } : undefined,
+      inference: this.variant && this.model !== "auto" ? { reasoningEffort: this.variant } : undefined,
     })
 
     const resuming = Boolean(this.nativeId)
@@ -861,6 +872,9 @@ class CopilotSession implements DriverSession {
       )
       if (this.closed || this.rpc !== rpc) return
       sessionId = pickString(res, ["sessionId"]) ?? targetId
+    } catch (error) {
+      if (resuming && isLostSessionError(error)) this.nativeId = undefined
+      throw error
     } finally {
       this.pendingSessionId = undefined
     }
@@ -930,7 +944,15 @@ class CopilotSession implements DriverSession {
   }
 
   private resetStreamState(): void {
-    Object.assign(this.root, { textId: undefined, text: "", reasoningId: undefined, reasoning: "", lastReasoning: undefined, lastText: "" })
+    Object.assign(this.root, {
+      textId: undefined,
+      text: "",
+      reasoningId: undefined,
+      reasoning: "",
+      lastReasoningId: undefined,
+      lastReasoning: undefined,
+      lastText: "",
+    })
     this.root.tools.clear()
     this.subagents.clear()
     this.taskByAgent.clear()
@@ -979,10 +1001,15 @@ class CopilotSession implements DriverSession {
 
     const answer = typeof answers.answer === "string" ? answers.answer : String(answers.answer)
     const wasFreeform = !(Array.isArray(choices) && choices.includes(answer))
-    for (const [id, tracked] of this.root.tools) {
-      if (tracked.call.name === "question" || isAskUserTool(tracked.call.native.name)) {
-        this.questionAnswers.set(id, [[answer]])
-        break
+    const reqToolId = pickString(params, ["toolCallId"])
+    if (reqToolId) {
+      this.questionAnswers.set(reqToolId, [[answer]])
+    } else {
+      for (const [id, tracked] of this.root.tools) {
+        if (!this.questionAnswers.has(id) && (tracked.call.name === "question" || isAskUserTool(tracked.call.native.name))) {
+          this.questionAnswers.set(id, [[answer]])
+          break
+        }
       }
     }
     return { answer, wasFreeform }
@@ -1025,6 +1052,8 @@ class CopilotSession implements DriverSession {
 
     switch (type) {
       case "assistant.turn_start":
+        stream.lastReasoningId = undefined
+        stream.lastReasoning = undefined
         if (!subagent && !this.running) this.beginTurn()
         return
       case "assistant.reasoning_delta": {
@@ -1034,6 +1063,10 @@ class CopilotSession implements DriverSession {
         this.flushText(stream, subagent)
         const id = pickString(data, ["reasoningId", "messageId"]) ?? stream.reasoningId ?? this.nextId("r")
         if (stream.reasoningId && stream.reasoningId !== id) this.flushReasoning(stream, subagent)
+        if (stream.lastReasoningId && stream.lastReasoningId !== id) {
+          stream.lastReasoningId = undefined
+          stream.lastReasoning = undefined
+        }
         stream.reasoningId = id
         stream.reasoning += delta
         this.emitFor(subagent, { type: "reasoning.delta", id, delta })
@@ -1042,13 +1075,18 @@ class CopilotSession implements DriverSession {
       case "assistant.reasoning": {
         const id = pickString(data, ["reasoningId", "messageId"]) ?? stream.reasoningId ?? this.nextId("r")
         const finalText = firstText(data.content, data.text) || stream.reasoning
+        const wasStreaming = Boolean(stream.reasoningId)
         stream.reasoningId = undefined
         stream.reasoning = ""
-        if (finalText) {
-          if (!subagent && !this.running) this.beginTurn()
-          stream.lastReasoning = finalText
-          this.emitFor(subagent, { type: "reasoning.done", id, text: finalText })
+        if (!finalText) return
+        // Copilot emits `assistant.message` before `assistant.reasoning`; skip if already finalized.
+        if (!wasStreaming && ((stream.lastReasoningId && stream.lastReasoningId === id) || stream.lastReasoning === finalText)) {
+          return
         }
+        if (!subagent && !this.running) this.beginTurn()
+        stream.lastReasoningId = id
+        stream.lastReasoning = finalText
+        this.emitFor(subagent, { type: "reasoning.done", id, text: finalText })
         return
       }
       case "assistant.message_delta": {
@@ -1073,16 +1111,18 @@ class CopilotSession implements DriverSession {
             const rid = stream.reasoningId
             stream.reasoningId = undefined
             stream.reasoning = ""
+            stream.lastReasoningId = rid
             stream.lastReasoning = reasoningText
             this.emitFor(subagent, { type: "reasoning.done", id: rid, text: reasoningText })
           } else if (stream.lastReasoning !== reasoningText) {
+            const rid = this.nextId("r")
+            stream.lastReasoningId = rid
             stream.lastReasoning = reasoningText
-            this.emitFor(subagent, { type: "reasoning.done", id: this.nextId("r"), text: reasoningText })
+            this.emitFor(subagent, { type: "reasoning.done", id: rid, text: reasoningText })
           }
         } else {
           this.flushReasoning(stream, subagent)
         }
-        stream.lastReasoning = undefined
 
         const id = pickString(data, ["messageId"]) ?? stream.textId ?? this.nextId("m")
         const finalText = content || stream.text
@@ -1096,14 +1136,14 @@ class CopilotSession implements DriverSession {
       }
       case "assistant.usage": {
         if (subagent) return
+        const totalInput = finiteNumber(data.inputTokens) ?? 0
+        const cacheRead = finiteNumber(data.cacheReadTokens) ?? 0
+        const cacheWrite = finiteNumber(data.cacheWriteTokens) ?? 0
         const context: TokenUsageInfo = {
-          input: finiteNumber(data.inputTokens) ?? 0,
+          input: Math.max(0, totalInput - cacheRead - cacheWrite),
           output: finiteNumber(data.outputTokens) ?? 0,
-          reasoning: finiteNumber(data.reasoningTokens ?? data.outputReasoningTokens) ?? 0,
-          cache: {
-            read: finiteNumber(data.cacheReadTokens ?? data.cachedInputTokens) ?? 0,
-            write: finiteNumber(data.cacheWriteTokens) ?? 0,
-          },
+          reasoning: finiteNumber(data.reasoningTokens) ?? 0,
+          cache: { read: cacheRead, write: cacheWrite },
         }
         const limit = positiveNumber(data.maxPromptTokens) ?? positiveNumber(data.tokenLimit) ?? this.contextWindow
         this.host.emit({
@@ -1161,11 +1201,16 @@ class CopilotSession implements DriverSession {
       case "session.error": {
         if (subagent) return
         const msg = pickString(data, ["message"]) ?? pickString(asRecord(data.error), ["message"]) ?? "Copilot error"
+        const errorType = pickString(data, ["errorType", "type"]) ?? "harness"
         if (data.willRetry === true) {
           this.host.emit({ type: "notice", level: "warning", text: `Retrying: ${msg}` })
           return
         }
-        this.turnError = { type: pickString(data, ["errorType", "type"]) ?? "harness", message: msg }
+        if (errorType === "hook") {
+          this.host.emit({ type: "notice", level: "warning", text: msg })
+          return
+        }
+        this.turnError = { type: errorType, message: msg }
         if (isLostSessionError(msg)) this.restartAfterError = true
         return
       }
@@ -1198,16 +1243,19 @@ class CopilotSession implements DriverSession {
     const permissionRequest = isRecord(data.permissionRequest) ? data.permissionRequest : data
     const toolCallId = pickString(permissionRequest, ["toolCallId"]) ?? pickString(data, ["toolCallId"])
     const call = copilotPermissionToolCall(toolCallId ?? requestId, permissionRequest)
-    const patch = copilotWritePermissionPatch(permissionRequest)
+    const patches = copilotWritePermissionPatches(permissionRequest)
 
     void (async () => {
       try {
         const { value: answer, aborted } = await this.withPendingSignal((signal) => this.host.permission(call, signal))
         if (this.closed || this.rpc !== rpc || !rpc.running) return
         if (answer.allow) {
-          if (patch) {
-            if (toolCallId) this.writePatchesByToolId.set(toolCallId, patch)
-            this.writePatchesByPath.set(path.resolve(this.input.directory, patch.filePath), patch)
+          if (patches.length > 0) {
+            if (toolCallId) {
+              this.writePatchesByToolId.set(toolCallId, patches)
+            } else {
+              this.writePatchesByPath.set(path.resolve(this.input.directory, patches[0]!.filePath), patches)
+            }
           }
           await rpc.request("session.permissions.handlePendingPermissionRequest", {
             sessionId,
@@ -1325,27 +1373,31 @@ class CopilotSession implements DriverSession {
     this.cancelOutputUpdate(toolCallId, targetSub)
     stream.tools.delete(toolCallId)
 
-    let patch = this.writePatchesByToolId.get(toolCallId)
-    if (patch) {
+    let patches = this.writePatchesByToolId.get(toolCallId)
+    if (patches) {
       this.writePatchesByToolId.delete(toolCallId)
-      this.writePatchesByPath.delete(path.resolve(this.input.directory, patch.filePath))
-    } else if (tracked.call.name === "edit" || tracked.call.name === "write") {
+    } else if (tracked.call.name === "edit" || tracked.call.name === "apply_patch" || tracked.call.name === "write") {
       const toolPath = pickString(tracked.call.input, ["path"])
       if (toolPath) {
         const resolved = path.resolve(this.input.directory, toolPath)
-        patch = this.writePatchesByPath.get(resolved)
-        if (patch) this.writePatchesByPath.delete(resolved)
+        patches = this.writePatchesByPath.get(resolved)
+        if (patches) this.writePatchesByPath.delete(resolved)
       }
     }
 
     const result = copilotToolResult(data, {
       ...(tracked.liveOutput ? { liveOutput: tracked.liveOutput } : {}),
-      ...(patch ? { patch } : {}),
+      ...(patches?.length ? { patches } : {}),
     })
 
     const answers = this.questionAnswers.get(toolCallId)
     if (answers) this.questionAnswers.delete(toolCallId)
     const metadata = result.metadata || answers ? { ...(result.metadata ?? {}), ...(answers ? { answers } : {}) } : undefined
+    const backfillPath =
+      (tracked.call.name === "edit" || tracked.call.name === "apply_patch" || tracked.call.name === "write") &&
+      !pickString(tracked.call.input, ["path"])
+        ? (copilotResultFilePaths(data)[0] ?? patches?.[0]?.filePath)
+        : undefined
 
     this.emitFor(targetSub, {
       type: "tool.done",
@@ -1353,6 +1405,7 @@ class CopilotSession implements DriverSession {
       output: result.output,
       ...(result.error !== undefined ? { error: result.error } : {}),
       ...(metadata ? { metadata } : {}),
+      ...(backfillPath ? { input: { path: backfillPath } } : {}),
     })
 
     if (!targetSub && tracked.call.name === "task") {
@@ -1375,19 +1428,31 @@ class CopilotSession implements DriverSession {
     if (agentId) this.taskByAgent.set(agentId, subId)
 
     const existing = this.subagents.get(subId)
+    const title = pickString(data, ["agentDescription", "description"])
+    const agent = pickString(data, ["agentDisplayName", "agentName"])
+    const model = pickString(data, ["model"])
     if (existing) {
       if (agentId) existing.agentId = agentId
+      if (model || title || agent) {
+        this.host.emit({
+          type: "subagent.updated",
+          id: subId,
+          ...(title ? { title } : {}),
+          ...(agent ? { agent } : {}),
+          ...(model ? { model } : {}),
+        })
+      }
       return
     }
 
     this.subagents.set(subId, { ...createStream(), id: subId, running: true, background: false, ...(agentId ? { agentId } : {}) })
-    const title = pickString(data, ["agentDescription", "description"])
     this.host.emit({
       type: "subagent.started",
       id: subId,
       ...(toolCallId ? { toolCallId } : {}),
-      agent: pickString(data, ["agentDisplayName", "agentName"]) ?? "Copilot",
+      agent: agent ?? "Copilot",
       ...(title ? { title } : {}),
+      ...(model ? { model } : {}),
     })
   }
 
@@ -1496,6 +1561,7 @@ class CopilotSession implements DriverSession {
     stream.reasoningId = undefined
     stream.reasoning = ""
     if (text) {
+      stream.lastReasoningId = id
       stream.lastReasoning = text
       this.emitFor(subagent, { type: "reasoning.done", id, text })
     }
@@ -1642,13 +1708,15 @@ function collectCommands(commandsRaw: unknown, skillsRaw: unknown, directory: st
 
   for (const item of listOf(skillsRaw, "skills")) {
     const s = asRecord(item)
-    if (s.enabled === false) continue
+    if (s.enabled === false || s.userInvocable === false) continue
     const name = pickString(s, ["name"])
     if (!name) continue
     const description = pickString(s, ["description"])
     const skillPath = pickString(s, ["path"])
     const origin: SkillOrigin | undefined =
-      (skillPath ? classifySkillPath(skillPath, { directory, ...(home ? { home } : {}) }) : undefined) ?? diskOrigins.get(name)
+      (skillPath ? classifySkillPath(skillPath, { directory, ...(home ? { home } : {}) }) : undefined) ??
+      diskOrigins.get(name) ??
+      (s.source === "builtin" ? "harness" : undefined)
     byName.set(name, {
       name,
       ...(description ? { description } : {}),
@@ -1661,9 +1729,9 @@ function collectCommands(commandsRaw: unknown, skillsRaw: unknown, directory: st
   for (const item of listOf(commandsRaw, "commands")) {
     const c = asRecord(item)
     const name = pickString(c, ["name", "command"])?.replace(/^\//, "")
-    if (!name || byName.has(name)) continue
+    if (!name || name === "autopilot" || byName.has(name)) continue
     const description = pickString(c, ["description"])
-    const hint = pickString(c, ["hint", "argumentHint"])
+    const hint = pickString(asRecord(c.input), ["hint"]) ?? pickString(c, ["hint", "argumentHint"])
     const origin = diskOrigins.get(name)
     const isSkill = origin !== undefined || c.source === "skill" || c.skill === true
     const source = isSkill ? "skill" : c.source === "mcp" ? "mcp" : "harness"

@@ -1,7 +1,7 @@
 // GitHub Copilot headless JSON-RPC tool calls, permission requests, results, and MCP server configs as Mi's types.
 import type { ToolCall } from "../driver"
 import type { McpServer } from "../mcp"
-import { asRecord, defined, isRecord, patchMeta, pickString, toolCall, type FilePatchMeta } from "./driver-base"
+import { asRecord, defined, isRecord, makeFilePatch, patchMeta, pickString, toolCall, type FilePatchMeta } from "./driver-base"
 
 export interface CopilotToolCallInput {
   readonly toolCallId: string
@@ -25,12 +25,13 @@ const SHELL_TOOLS = new Set(["bash", "powershell", "shell", "run_in_terminal"])
 const READ_TOOLS = new Set(["view", "read"])
 const WRITE_TOOLS = new Set(["create", "write"])
 const EDIT_TOOLS = new Set(["edit", "apply_patch"])
-const GREP_TOOLS = new Set(["grep", "lexical_code_search", "semantic_code_search"])
+const GREP_TOOLS = new Set(["grep", "rg", "lexical_code_search", "semantic_code_search"])
 
 const PATH_KEYS = ["path", "file_path", "filePath"] as const
+const SEARCH_PATH_KEYS = ["path", "paths", "directory"] as const
 const COMMAND_KEYS = ["command", "cmd"] as const
 
-/** Formats Mi's MCP servers for Copilot headless session config (`mcpServers`). */
+/** Formats Mi's MCP servers for Copilot headless session config (`mcp.servers`). */
 export function copilotMcpServers(servers?: ReadonlyArray<McpServer>): Record<string, Record<string, unknown>> | undefined {
   if (!servers || servers.length === 0) return undefined
   const out: Record<string, Record<string, unknown>> = {}
@@ -61,7 +62,7 @@ export const isReportIntentTool = (toolName?: string): boolean => Boolean(toolNa
 
 export const isAskUserTool = (toolName?: string): boolean => Boolean(toolName && ASK_USER_RE.test(toolName.trim()))
 
-/** Normalizes Copilot headless `tool.execution_start` / `assistant.message.toolRequests` into a Mi `ToolCall`. */
+/** Normalizes Copilot headless `tool.execution_start` into a Mi `ToolCall`. */
 export function copilotToolCall(input: CopilotToolCallInput): ToolCall {
   const id = input.toolCallId
   const args = parseArguments(input.arguments)
@@ -113,19 +114,26 @@ export function copilotToolCall(input: CopilotToolCallInput): ToolCall {
   }
 
   if (normalized && EDIT_TOOLS.has(normalized)) {
-    const path = pickString(args, PATH_KEYS) ?? ""
-    return toolCall(id, "edit", { path }, { name: rawName!, input: args })
+    const patchPaths = normalized === "apply_patch" ? parseApplyPatchPaths(input.arguments) : []
+    const first = pickString(args, PATH_KEYS) ?? patchPaths[0] ?? ""
+    const rest = patchPaths.filter((p) => p !== first)
+    const name = rest.length > 0 ? "apply_patch" : "edit"
+    const nativeInput =
+      normalized === "apply_patch"
+        ? { path: first, ...(rest.length > 0 ? { paths: rest } : {}) }
+        : args
+    return toolCall(id, name, { path: first }, { name: normalized === "apply_patch" ? "edit" : rawName!, input: nativeInput })
   }
 
   if (normalized === "glob") {
     const pattern = pickString(args, ["pattern", "glob"]) ?? ""
-    const path = pickString(args, ["path", "directory"])
+    const path = pickPath(args, SEARCH_PATH_KEYS)
     return toolCall(id, "glob", { pattern, path }, { name: rawName!, input: args })
   }
 
   if (normalized && GREP_TOOLS.has(normalized)) {
     const pattern = pickString(args, ["pattern", "query"]) ?? ""
-    const path = pickString(args, ["path", "directory"])
+    const path = pickPath(args, SEARCH_PATH_KEYS)
     return toolCall(id, "grep", { pattern, path }, { name: rawName!, input: args })
   }
 
@@ -157,8 +165,14 @@ export function copilotPermissionToolCall(requestId: string, permissionRequest: 
       return toolCall(requestId, "bash", { command })
     }
     case "write": {
-      const path = pickString(permissionRequest, ["resolvedPath", "fileName", "path"]) ?? ""
-      return toolCall(requestId, "edit", { path })
+      const paths = extractWritePaths(permissionRequest)
+      const path = paths[0] ?? ""
+      return toolCall(
+        requestId,
+        "edit",
+        { path },
+        { name: "edit", input: { path, ...(paths.length > 1 ? { paths: paths.slice(1) } : {}) } },
+      )
     }
     case "read": {
       const path = pickString(permissionRequest, ["resolvedPath", "path", "fileName"]) ?? ""
@@ -188,20 +202,62 @@ export function copilotPermissionToolCall(requestId: string, permissionRequest: 
   }
 }
 
-/** Extracts an inline `FilePatchMeta` from a Copilot `write` permission request's unified diff, if present. */
-export function copilotWritePermissionPatch(permissionRequest: Record<string, unknown>): FilePatchMeta | undefined {
-  if (permissionRequest.kind !== "write") return undefined
+/** Extracts `FilePatchMeta` entries from a Copilot `write` permission request (`fileEdits` and/or unified `diff`). */
+export function copilotWritePermissionPatches(permissionRequest: Record<string, unknown>): FilePatchMeta[] {
+  if (permissionRequest.kind !== "write") return []
+  const fileEdits = Array.isArray(permissionRequest.fileEdits) ? permissionRequest.fileEdits : []
+  if (fileEdits.length > 1) {
+    const patches: FilePatchMeta[] = []
+    for (const raw of fileEdits) {
+      const entry = asRecord(raw)
+      const before = asRecord(entry.before)
+      const after = asRecord(entry.after)
+      const filePath = pickString(after, ["path"]) ?? pickString(before, ["path"]) ?? pickString(entry, ["path"])
+      if (!filePath) continue
+      const oldText = typeof before.content === "string" ? before.content : null
+      const newText = typeof after.content === "string" ? after.content : ""
+      patches.push(makeFilePatch({ filePath, oldText, newText }))
+    }
+    if (patches.length > 0) return patches
+  }
+
   const diff = typeof permissionRequest.diff === "string" ? permissionRequest.diff : undefined
-  if (!diff || !diff.trim()) return undefined
-  const filePath = pickString(permissionRequest, ["resolvedPath", "fileName", "path"])
-  if (!filePath) return undefined
-  return patchMeta(filePath, inferPatchType(diff), diff)
+  const filePath = pickString(permissionRequest, ["resolvedPath", "fileName", "path"]) ?? extractWritePaths(permissionRequest)[0]
+  if (diff && diff.trim() && filePath) return [patchMeta(filePath, inferPatchType(diff), diff)]
+
+  if (fileEdits.length === 1) {
+    const entry = asRecord(fileEdits[0])
+    const before = asRecord(entry.before)
+    const after = asRecord(entry.after)
+    const target = pickString(after, ["path"]) ?? pickString(before, ["path"]) ?? pickString(entry, ["path"]) ?? filePath
+    if (target && (typeof before.content === "string" || typeof after.content === "string")) {
+      return [
+        makeFilePatch({
+          filePath: target,
+          oldText: typeof before.content === "string" ? before.content : null,
+          newText: typeof after.content === "string" ? after.content : "",
+        }),
+      ]
+    }
+  }
+  return []
 }
 
-/** Extracts a Mi tool result (output, error, diff metadata) from Copilot's `tool.execution_complete` data. */
+/** Extracts edited file paths reported on `tool.execution_complete` (`data.fileEdits`). */
+export function copilotResultFilePaths(data: Record<string, unknown>): string[] {
+  if (!Array.isArray(data.fileEdits)) return []
+  const out: string[] = []
+  for (const raw of data.fileEdits) {
+    const file = pickString(raw, ["path"])
+    if (file && !out.includes(file)) out.push(file)
+  }
+  return out
+}
+
+/** Extracts a Mi tool result (output, error, diff/exit metadata) from Copilot's `tool.execution_complete` data. */
 export function copilotToolResult(
   data: Record<string, unknown>,
-  options?: { readonly liveOutput?: string; readonly patch?: FilePatchMeta },
+  options?: { readonly liveOutput?: string; readonly patches?: ReadonlyArray<FilePatchMeta> },
 ): CopilotToolResult {
   const result = asRecord(data.result)
   const content = typeof result.content === "string" ? result.content : undefined
@@ -216,12 +272,25 @@ export function copilotToolResult(
     detailed ??
     ""
 
+  const shellExec = asRecord(data.shellExecution)
+  const exitCode = typeof shellExec.exitCode === "number" ? shellExec.exitCode : undefined
+
   const errorObj = asRecord(data.error)
   const errorMessage =
     (typeof errorObj.message === "string" && errorObj.message.trim() ? errorObj.message : undefined) ??
     (typeof data.error === "string" && data.error.trim() ? data.error : undefined)
-  const error = data.success === false ? (errorMessage ?? (output || "Tool failed")) : undefined
-  const metadata = data.success !== false && options?.patch ? { files: [options.patch] } : undefined
+  const error =
+    data.success === false
+      ? (errorMessage ?? (output || "Tool failed"))
+      : exitCode !== undefined && exitCode !== 0
+        ? (errorMessage ?? `Exit code ${exitCode}`)
+        : undefined
+
+  const files = data.success !== false && options?.patches?.length ? [...options.patches] : undefined
+  const metadata =
+    files || exitCode !== undefined
+      ? { ...(files ? { files } : {}), ...(exitCode !== undefined ? { exit: exitCode } : {}) }
+      : undefined
 
   return {
     output,
@@ -240,6 +309,45 @@ function parseArguments(value: unknown): Record<string, unknown> {
     }
   }
   return {}
+}
+
+function parseApplyPatchPaths(value: unknown): string[] {
+  if (typeof value !== "string") return []
+  const paths: string[] = []
+  for (const match of value.matchAll(/^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$|^\*\*\* Move to:\s*(.+)$/gm)) {
+    const file = (match[1] ?? match[2])?.trim()
+    if (file && !paths.includes(file)) paths.push(file)
+  }
+  return paths
+}
+
+function extractWritePaths(permissionRequest: Record<string, unknown>): string[] {
+  const paths: string[] = []
+  const add = (value: string | undefined) => {
+    if (value && !paths.includes(value)) paths.push(value)
+  }
+  if (Array.isArray(permissionRequest.fileEdits)) {
+    for (const raw of permissionRequest.fileEdits) {
+      const entry = asRecord(raw)
+      add(pickString(entry.after, ["path"]))
+      add(pickString(entry.before, ["path"]))
+      add(pickString(entry, ["path"]))
+    }
+  }
+  if (paths.length === 0) add(pickString(permissionRequest, ["resolvedPath", "fileName", "path"]))
+  return paths
+}
+
+function pickPath(args: Record<string, unknown>, keys: ReadonlyArray<string>): string | undefined {
+  for (const key of keys) {
+    const value = args[key]
+    if (typeof value === "string" && value.trim()) return value
+    if (Array.isArray(value)) {
+      const first = value.find((entry): entry is string => typeof entry === "string" && entry.trim() !== "")
+      if (first) return first
+    }
+  }
+  return undefined
 }
 
 function copilotQuestions(fields: Record<string, unknown>): Array<{ question: string; options?: Array<{ label: string }> }> {

@@ -20,9 +20,8 @@ function findHeaderSeparator(buffer: Buffer): { readonly index: number; readonly
   return undefined
 }
 
-function parseContentLength(headerBlock: string): { readonly length?: number; readonly invalid?: string } {
+function parseContentLength(headerBlock: string): number | undefined {
   let length: number | undefined
-  let invalid: string | undefined
   for (const rawLine of headerBlock.split(/\r?\n/)) {
     const colon = rawLine.indexOf(":")
     if (colon < 0) continue
@@ -32,16 +31,12 @@ function parseContentLength(headerBlock: string): { readonly length?: number; re
       const parsed = Number.parseInt(value, 10)
       if (Number.isSafeInteger(parsed)) {
         length = parsed
-        invalid = undefined
         continue
       }
     }
-    invalid = value
+    length = undefined
   }
-  return {
-    ...(length !== undefined ? { length } : {}),
-    ...(invalid !== undefined ? { invalid } : {}),
-  }
+  return length
 }
 
 export interface LineProcessOptions {
@@ -226,17 +221,15 @@ export class LineProcess {
 
           const headerBlock = buffer.subarray(0, sep.index).toString("utf8")
           const bodyStart = sep.index + sep.length
-          const parsedHeader = parseContentLength(headerBlock)
-          if (parsedHeader.length === undefined) {
+          const contentLength = parseContentLength(headerBlock)
+          if (contentLength === undefined) {
             this.options.log?.(`${this.options.label} sent header without valid Content-Length; skipping`, {
               header: headerBlock.slice(0, 200),
-              ...(parsedHeader.invalid !== undefined ? { invalid: parsedHeader.invalid } : {}),
             })
             buffer = buffer.subarray(bodyStart)
             continue
           }
 
-          const contentLength = parsedHeader.length
           if (contentLength > limit) {
             this.options.log?.(`${this.options.label} frame exceeded size limit; dropping`, { bytes: contentLength, limit })
             const available = buffer.length - bodyStart
@@ -327,7 +320,7 @@ interface PendingRequest {
   readonly method: string
   readonly resolve: (value: unknown) => void
   readonly reject: (error: Error) => void
-  readonly cleanup: () => void
+  readonly timer?: ReturnType<typeof setTimeout>
 }
 
 export class StdioRpc {
@@ -349,8 +342,8 @@ export class StdioRpc {
         const tail = stderr.trim().slice(-EXIT_STDERR_LIMIT)
         const codePart = code !== null ? ` (code ${code})` : ""
         const message = tail ? `${this.label} exited${codePart}: ${tail}` : `${this.label} exited${codePart}`
-        for (const { method, reject, cleanup } of this.pending.values()) {
-          cleanup()
+        for (const { method, reject, timer } of this.pending.values()) {
+          if (timer) clearTimeout(timer)
           reject(new StdioRpcError(method, { message }))
         }
         this.pending.clear()
@@ -370,38 +363,24 @@ export class StdioRpc {
     return this.proc.stderrTail
   }
 
-  request<T>(method: string, params?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T> {
+  request<T>(method: string, params?: unknown, timeoutMs?: number): Promise<T> {
     if (!this.proc.running) return Promise.reject(new StdioRpcError(method, { message: `${this.label} is not running` }))
-    if (signal?.aborted) return Promise.reject(new StdioRpcError(method, { message: `${this.label} request aborted: ${method}` }))
     const id = ++this.sequence
     return new Promise<T>((resolve, reject) => {
       const timer =
         timeoutMs !== undefined
           ? setTimeout(() => {
               if (!this.pending.delete(id)) return
-              cleanup()
               reject(new StdioRpcError(method, { message: `${this.label} request timed out: ${method} (${timeoutMs}ms)` }))
             }, timeoutMs)
           : undefined
-      const onAbort = signal
-        ? () => {
-            if (!this.pending.delete(id)) return
-            cleanup()
-            reject(new StdioRpcError(method, { message: `${this.label} request aborted: ${method}` }))
-          }
-        : undefined
-      const cleanup = () => {
-        if (timer) clearTimeout(timer)
-        if (onAbort) signal?.removeEventListener("abort", onAbort)
-      }
-      if (onAbort) signal?.addEventListener("abort", onAbort, { once: true })
-      this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, cleanup })
+      this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, ...(timer ? { timer } : {}) })
       const frame = this.options.jsonrpcVersion
         ? { jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) }
         : { id, method, params }
       if (!this.proc.writeJson(frame)) {
         if (this.pending.delete(id)) {
-          cleanup()
+          if (timer) clearTimeout(timer)
           reject(new StdioRpcError(method, { message: `Failed to write to ${this.label}` }))
         }
       }
@@ -467,7 +446,7 @@ export class StdioRpc {
     const pending = typeof message.id === "number" ? this.pending.get(message.id) : undefined
     if (!pending) return
     this.pending.delete(message.id as number)
-    pending.cleanup()
+    if (pending.timer) clearTimeout(pending.timer)
     if (message.error) {
       const errorData: RpcError =
         typeof message.error === "object" && typeof message.error.message === "string"

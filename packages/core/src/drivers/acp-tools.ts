@@ -1,6 +1,6 @@
 // ACP tool calls as OpenCode's tools. An ACP `kind` says what a call does (execute, read, edit, search, fetch…);
 // rawInput carries the agent's own field names, so each mapping reads the common spellings. Drivers name the calls
-// `kind` doesn't cover (agy from its titles, Copilot from its own tool names).
+// `kind` doesn't cover (e.g. agy from its titles).
 import type { ToolCall } from "../driver"
 import { asRecord, makeFilePatch, pickString, toolCall } from "./driver-base"
 

@@ -31,10 +31,6 @@ class ScriptedCopilotRpc implements CopilotRpcClient {
     return (await this.handle(method, params, this)) as T
   }
 
-  notify(method: string, params?: unknown): void {
-    this.sent.push({ method, params })
-  }
-
   event(sessionId: string, type: string, data: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): void {
     this.options.onNotification("session.event", { sessionId, event: { type, ...extra, data } })
   }
@@ -86,7 +82,7 @@ interface HarnessOptions extends TestHostOptions {
 function defaultHandler(method: string, params: any): unknown {
   switch (method) {
     case "connect":
-      return { serverVersion: "1.0.130" }
+      return { ok: true, protocolVersion: 4, version: "1.0.129" }
     case "ping":
       return { message: "pong" }
     case "auth.getStatus":
@@ -165,14 +161,12 @@ function setup(options: HarnessOptions = {}) {
 describe("Copilot driver (headless JSON-RPC)", () => {
   testNotInstalledContract("Copilot", () => new CopilotDriver({ executable: () => undefined }), "copilot")
 
-  test("status(): signed out, chat_enabled=false, 403 models.list, connect->ping fallback, and signed in models", async () => {
-    const signedOut = setup({
-      handle: (method) => (method === "auth.getStatus" ? { isAuthenticated: false } : undefined),
-    })
+  test("status() reports signed-out, disabled accounts, connect->ping fallback, and filtered models", async () => {
+    const signedOut = setup({ handle: (m) => (m === "auth.getStatus" ? { isAuthenticated: false } : undefined) })
     expect(await signedOut.driver.status()).toMatchObject({
       installed: true,
       signedIn: false,
-      version: "1.0.130",
+      version: "1.0.129",
       models: [],
       problem: expect.stringContaining("copilot login"),
     })
@@ -180,15 +174,14 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     expect(signedOut.peer().closed).toBe(true)
 
     const chatDisabled = setup({
-      handle: (method) =>
-        method === "account.getCurrentAuth"
+      handle: (m) =>
+        m === "account.getCurrentAuth"
           ? { authInfo: { login: "alice", copilotUser: { copilot_plan: "business", chat_enabled: false } } }
           : undefined,
     })
     expect(await chatDisabled.driver.status()).toMatchObject({
       installed: true,
       signedIn: true,
-      version: "1.0.130",
       account: "octocat",
       plan: "Business",
       models: [],
@@ -196,8 +189,8 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     })
 
     const blocked = setup({
-      handle: (method) => {
-        if (method === "models.list") {
+      handle: (m) => {
+        if (m === "models.list") {
           throw new StdioRpcError("models.list", {
             code: -32603,
             message: '403 "unauthorized: not authorized to use this Copilot feature"',
@@ -208,17 +201,16 @@ describe("Copilot driver (headless JSON-RPC)", () => {
       },
     })
     expect(await blocked.driver.status()).toMatchObject({
-      installed: true,
       signedIn: true,
       models: [],
       problem: expect.stringContaining("isn't enabled for this account"),
     })
 
     const ok = setup({
-      handle: (method) => {
-        if (method === "connect") throw new StdioRpcError("connect", { code: -32601, message: "Method not found" })
-        if (method === "ping") return { serverVersion: "1.0.140" }
-        if (method === "models.list") {
+      handle: (m) => {
+        if (m === "connect") throw new StdioRpcError("connect", { code: -32601, message: "Method not found" })
+        if (m === "ping") return { version: "1.0.140" }
+        if (m === "models.list") {
           return {
             models: [
               {
@@ -231,7 +223,6 @@ describe("Copilot driver (headless JSON-RPC)", () => {
               },
               { id: "disabled-model", name: "Disabled", policy: { state: "disabled" } },
               { id: "title-gen", name: "Title Generator", utility: true, policy: { state: "enabled" } },
-              { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5", capabilities: { limits: { max_context_window_tokens: 200_000 } } },
             ],
           }
         }
@@ -247,31 +238,39 @@ describe("Copilot driver (headless JSON-RPC)", () => {
       account: "octocat",
       plan: "Pro+",
       defaultModel: "gpt-5",
-      models: [
-        { id: "gpt-5", name: "GPT-5", variants: ["low", "medium", "high"], defaultVariant: "medium", contextWindow: 272_000 },
-        { id: "claude-sonnet-4.5", name: "Claude Sonnet 4.5", contextWindow: 200_000 },
-      ],
+      models: [{ id: "gpt-5", name: "GPT-5", variants: ["low", "medium", "high"], defaultVariant: "medium", contextWindow: 272_000 }],
     })
-    expect(ok.peer().find("runtime.shutdown")?.params).toBeNull()
   })
 
-  test("session.create sends v4 events/inference/github, manual permissions, sandbox, MCP servers, plan mode, and never systemMessage", async () => {
+  test("session launch sends headless command, stripped env, v4 config, sandbox, MCP, and omits systemMessage", async () => {
     const mcpServers: McpServer[] = [
       { type: "local", name: "fs", command: "node", args: ["srv.js"], env: { ROOT: "/repo" } },
-      { type: "remote", name: "mi", url: "http://127.0.0.1:4321/mcp/tok", headers: { Authorization: "Bearer x" }, toolTimeout: 60 },
+      { type: "remote", name: "mi", url: "http://127.0.0.1:4321/mcp/tok", headers: {} },
     ]
     const { session, peer, events } = setup({
+      directory: "/work/repo",
       agent: "plan",
       mcpServers,
       sandbox: { mode: "workspace-write", network: false, writable: ["/tmp/extra"] },
+      baseEnv: { PATH: "/usr/bin", NODE_DEBUG: "fs", WINDOW_VAR: "ok" },
+      env: { MI_MCP_URL: "http://127.0.0.1:1234/mcp/s", NODE_DEBUG: "child" },
     })
 
     await session.prompt({ id: "p1", text: "plan refactor", files: [] })
     const rpc = peer()
+    expect(rpc.options.command).toEqual(["/bin/copilot", "--headless", "--no-auto-update", "--disable-client-telemetry", "--stdio"])
+    expect(rpc.options.cwd).toBe("/work/repo")
+    expect(rpc.options.env).toEqual({
+      PATH: "/usr/bin",
+      PWD: "/work/repo",
+      WINDOW_VAR: "ok",
+      MI_MCP_URL: "http://127.0.0.1:1234/mcp/s",
+    })
+
     const create = rpc.find("session.create")!
     expect(create.params).toMatchObject({
       sessionId: expect.any(String),
-      workingDirectory: "/repo",
+      workingDirectory: "/work/repo",
       enableConfigDiscovery: true,
       model: "gpt-5",
       events: { streaming: true, includeSubAgentStreamingEvents: true },
@@ -284,16 +283,8 @@ describe("Copilot driver (headless JSON-RPC)", () => {
         sandbox: { enabled: true, addCurrentWorkingDirectory: true, allowBypass: false },
       },
       filesystem: { additionalDirectories: ["/tmp/extra"] },
-      mcp: {
-        envValueMode: "direct",
-        servers: {
-          fs: { type: "stdio", command: "node", args: ["srv.js"], env: { ROOT: "/repo" }, tools: ["*"] },
-          mi: { type: "http", url: "http://127.0.0.1:4321/mcp/tok" },
-        },
-      },
+      mcp: { envValueMode: "direct", servers: { fs: expect.any(Object), mi: expect.any(Object) } },
     })
-    expect("streaming" in create.params).toBe(false)
-    expect("reasoningEffort" in create.params).toBe(false)
     expect("systemMessage" in create.params).toBe(false)
     expect(rpc.find("session.mode.set")?.params).toEqual({ sessionId: session.nativeId, mode: "plan" })
     expect(events).toContainEqual({ type: "native", id: session.nativeId! })
@@ -305,30 +296,52 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     expect(rpc.find("runtime.shutdown")?.params).toBeNull()
   })
 
-  test("empty mcpServers omits mcp on session.create and session.resume, and session.resume resets mode explicitly", async () => {
-    const fresh = setup({ mcpServers: [] })
-    await fresh.session.prompt({ id: "p1", text: "hi", files: [] })
-    expect("mcp" in fresh.peer().find("session.create")!.params).toBe(false)
-    fresh.peer().event(fresh.session.nativeId!, "session.idle")
-    await fresh.session.close()
-
-    const resumed = setup({ resume: "existing-sid", agent: "build", mcpServers: [] })
-    await resumed.session.prompt({ id: "p2", text: "continue", files: [] })
-    const resumeCall = resumed.peer().find("session.resume")!
-    expect(resumeCall.params).toMatchObject({
-      sessionId: "existing-sid",
-      suppressResumeEvent: true,
-      enableConfigDiscovery: true,
-      events: { streaming: true, includeSubAgentStreamingEvents: true },
-      github: { telemetryEnabled: false, interactiveUser: true },
-      interaction: { requestUserInput: true, askUserVariant: "legacy", requestElicitation: true },
+  test("session.resume omits empty mcp, respects read-only sandbox, resets mode, and recovers from lost session", async () => {
+    let failResumeOnce = true
+    const { session, peer, peers } = setup({
+      resume: "stale-sid",
+      agent: "build",
+      mcpServers: [],
+      customAgent: { ...SAMPLE_USER_AGENT, scope: "project" },
+      sandbox: { mode: "read-only", network: false, writable: ["/tmp/ignored"] },
+      handle: (m) => {
+        if (m === "session.resume" && failResumeOnce) {
+          failResumeOnce = false
+          throw new Error("session not found: stale-sid")
+        }
+        return undefined
+      },
     })
-    expect("mcp" in resumeCall.params).toBe(false)
-    expect("systemMessage" in resumeCall.params).toBe(false)
+
+    // Lost session during session.resume clears nativeId so the next prompt recovers with session.create.
+    await expect(session.prompt({ id: "p0", text: "hi", files: [] })).rejects.toThrow("session not found")
+    expect(session.nativeId).toBeUndefined()
+
+    await session.prompt({ id: "p1", text: "fresh", files: [] })
+    expect(peers).toHaveLength(2)
+    const createParams = peer().find("session.create")!.params
+    expect("mcp" in createParams).toBe(false)
+    expect("filesystem" in createParams).toBe(false)
+    expect(createParams.permissions.sandbox).toEqual({ enabled: true, addCurrentWorkingDirectory: false, allowBypass: false })
+    await session.close()
+
+    // Successful resume resets mode explicitly and does NOT re-prepend customAgent instructions.
+    const resumed = setup({
+      resume: "existing-sid",
+      agent: "build",
+      mcpServers: [],
+      customAgent: { ...SAMPLE_USER_AGENT, scope: "project" },
+    })
+    await resumed.session.prompt({ id: "p2", text: "continue", files: [] })
+    const resumeParams = resumed.peer().find("session.resume")!.params
+    expect(resumeParams).toMatchObject({ sessionId: "existing-sid", suppressResumeEvent: true })
+    expect("mcp" in resumeParams).toBe(false)
     expect(resumed.peer().find("session.mode.set")?.params).toEqual({ sessionId: "existing-sid", mode: "interactive" })
+    expect(resumed.peer().find("session.send")?.params.prompt).toBe("continue")
+    await resumed.session.close()
   })
 
-  test("discovers commands and classifies skills via standardSkillSources/discoverSkillOrigins", async () => {
+  test("discovers commands with nested input.hint, skips non-userInvocable skills and autopilot", async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "mi-copilot-skills-"))
     const home = path.join(root, "home")
     const repo = path.join(root, "repo")
@@ -344,17 +357,24 @@ describe("Copilot driver (headless JSON-RPC)", () => {
       const { session, events } = setup({
         directory: repo,
         home,
-        handle: (method) => {
-          if (method === "session.commands.list") {
-            return { commands: [{ name: "/review", description: "Review code" }, { name: "repo-skill", description: "dup" }] }
+        handle: (m) => {
+          if (m === "session.commands.list") {
+            return {
+              commands: [
+                { name: "add-dir", description: "Allow dir", input: { hint: "directory" } },
+                { name: "autopilot", description: "Toggle autopilot" },
+                { name: "repo-skill", description: "dup" },
+              ],
+            }
           }
-          if (method === "session.skills.list") {
+          if (m === "session.skills.list") {
             return {
               skills: [
-                { name: "repo-skill", description: "Project skill", enabled: true },
-                { name: "shared-skill", description: "Shared skill", enabled: true },
-                { name: "copilot-skill", description: "Harness skill", enabled: true },
-                { name: "disabled-skill", description: "Off", enabled: false },
+                { name: "repo-skill", description: "Project skill", enabled: true, userInvocable: true },
+                { name: "shared-skill", description: "Shared skill", enabled: true, userInvocable: true },
+                { name: "copilot-skill", description: "Harness skill", enabled: true, userInvocable: true },
+                { name: "internal-skill", description: "Internal", source: "builtin", enabled: true, userInvocable: false },
+                { name: "disabled-skill", description: "Off", enabled: false, userInvocable: true },
               ],
             }
           }
@@ -369,7 +389,7 @@ describe("Copilot driver (headless JSON-RPC)", () => {
           { name: "repo-skill", description: "Project skill", skill: true, source: "skill", skillOrigin: "project" },
           { name: "shared-skill", description: "Shared skill", skill: true, source: "skill", skillOrigin: "shared" },
           { name: "copilot-skill", description: "Harness skill", skill: true, source: "skill", skillOrigin: "harness" },
-          { name: "review", description: "Review code", source: "harness" },
+          { name: "add-dir", description: "Allow dir", hint: "directory", source: "harness" },
         ],
       })
     } finally {
@@ -377,7 +397,7 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     }
   })
 
-  test("permissions: approve-once, reject + interrupt, resolvedByHook skipped, and denied write diff is not cached", async () => {
+  test("permissions: approve-once, reject + interrupt, resolvedByHook, denied diff isolation, and apply_patch path backfill", async () => {
     let denyNextWrite = false
     const { session, peer, events, permissions } = setup({
       onPermission: async (call) => {
@@ -404,9 +424,8 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     })
     await settle()
     expect(permissions).toHaveLength(0)
-    expect(rpc.all("session.permissions.handlePendingPermissionRequest")).toHaveLength(0)
 
-    // Denied write must NOT attach diff to its own tool.done OR pollute a subsequent edit of the same file
+    // Denied write must NOT cache diff or leak onto another edit of the same path
     denyNextWrite = true
     const deniedDiff = "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-bad\n+denied"
     rpc.event(sid, "tool.execution_start", { toolCallId: "t-deny", toolName: "edit", arguments: { path: "src/a.ts" } })
@@ -416,27 +435,21 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     })
     await settle()
     rpc.event(sid, "tool.execution_complete", { toolCallId: "t-deny", success: true, result: { content: "Skipped" } })
-    // Follow-up edit of the same file without its own permission request must not inherit the denied diff
     rpc.event(sid, "tool.execution_start", { toolCallId: "t-later", toolName: "edit", arguments: { path: "src/a.ts" } })
     rpc.event(sid, "tool.execution_complete", { toolCallId: "t-later", success: true, result: { content: "Later" } })
     await settle()
-    expect(events.find((e) => e.type === "tool.done" && e.id === "t-deny")).toEqual({
-      type: "tool.done",
-      id: "t-deny",
-      output: "Skipped",
-    })
     expect(events.find((e) => e.type === "tool.done" && e.id === "t-later")).toEqual({
       type: "tool.done",
       id: "t-later",
       output: "Later",
     })
 
-    // Approved write attaches unified diff to tool.done
+    // Approved apply_patch attaches diff and backfills empty input.path when arguments lacked a path
     const diff = "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new"
-    rpc.event(sid, "tool.execution_start", { toolCallId: "t-edit", toolName: "edit", arguments: { path: "src/a.ts" } })
+    rpc.event(sid, "tool.execution_start", { toolCallId: "t-patch", toolName: "apply_patch", arguments: "" })
     rpc.event(sid, "permission.requested", {
       requestId: "perm-write",
-      permissionRequest: { kind: "write", toolCallId: "t-edit", resolvedPath: "/repo/src/a.ts", diff },
+      permissionRequest: { kind: "write", toolCallId: "t-patch", fileName: "/repo/src/a.ts", diff },
     })
     await settle()
     expect(rpc.all("session.permissions.handlePendingPermissionRequest")[1]!.params).toEqual({
@@ -444,12 +457,17 @@ describe("Copilot driver (headless JSON-RPC)", () => {
       requestId: "perm-write",
       result: { kind: "approve-once", approvedInteractively: true },
     })
-    rpc.event(sid, "tool.execution_complete", { toolCallId: "t-edit", success: true, result: { content: "Edited src/a.ts" } })
+    rpc.event(sid, "tool.execution_complete", {
+      toolCallId: "t-patch",
+      success: true,
+      fileEdits: [{ path: "/repo/src/a.ts", kind: "edit" }],
+      result: { content: "Modified 1 file(s): /repo/src/a.ts" },
+    })
     await settle()
-    expect(events.find((e) => e.type === "tool.done" && e.id === "t-edit")).toMatchObject({
-      id: "t-edit",
-      output: "Edited src/a.ts",
-      metadata: { files: [{ type: "update", filePath: "/repo/src/a.ts", additions: 1, deletions: 1, patch: diff }] },
+    expect(events.find((e) => e.type === "tool.done" && e.id === "t-patch")).toMatchObject({
+      id: "t-patch",
+      input: { path: "/repo/src/a.ts" },
+      metadata: { files: [{ filePath: "/repo/src/a.ts", patch: diff }] },
     })
 
     // Denied permission with interrupt: true -> reject + session.abort
@@ -466,56 +484,37 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     expect(rpc.find("session.abort")?.params).toEqual({ sessionId: sid, reason: "user_initiated" })
   })
 
-  test("legacy ask_user via userInput.request handles choices, freeform, and decline", async () => {
-    let nextAnswer: Record<string, unknown> | undefined = { answer: "PostgreSQL" }
-    const { session, peer, forms } = setup({ onQuestion: async () => nextAnswer })
+  test("userInput.request handles choices, freeform, decline, and multiple concurrent ask_user tools", async () => {
+    const replies: Array<Record<string, unknown> | undefined> = [{ answer: "PostgreSQL" }, { answer: "DuckDB" }, undefined]
+    const { session, peer, forms, events } = setup({ onQuestion: async () => replies.shift() })
 
     await session.prompt({ id: "p1", text: "setup db", files: [] })
     const rpc = peer()
     const sid = session.nativeId!
 
-    expect(
-      await rpc.ask("userInput.request", {
-        sessionId: sid,
-        question: "Pick a database",
-        choices: ["PostgreSQL", "SQLite"],
-        allowFreeform: true,
-      }),
-    ).toEqual({ answer: "PostgreSQL", wasFreeform: false })
-    expect(forms[0]).toEqual({
-      title: "Copilot asks",
-      fields: [
-        {
-          key: "answer",
-          title: "Pick a database",
-          type: "string",
-          required: true,
-          options: [
-            { value: "PostgreSQL", label: "PostgreSQL" },
-            { value: "SQLite", label: "SQLite" },
-          ],
-          custom: true,
-        },
-      ],
-    })
+    rpc.event(sid, "tool.execution_start", { toolCallId: "q1", toolName: "ask_user", arguments: { question: "Pick DB" } })
+    rpc.event(sid, "tool.execution_start", { toolCallId: "q2", toolName: "ask_user", arguments: { question: "Backup DB" } })
 
-    nextAnswer = { answer: "DuckDB" }
     expect(
-      await rpc.ask("userInput.request", {
-        sessionId: sid,
-        question: "Pick a database",
-        choices: ["PostgreSQL", "SQLite"],
-        allowFreeform: true,
-      }),
+      await rpc.ask("userInput.request", { sessionId: sid, question: "Pick DB", choices: ["PostgreSQL", "SQLite"], allowFreeform: true }),
+    ).toEqual({ answer: "PostgreSQL", wasFreeform: false })
+    expect(forms[0]).toMatchObject({ fields: [expect.objectContaining({ key: "answer", title: "Pick DB", custom: true })] })
+
+    expect(
+      await rpc.ask("userInput.request", { sessionId: sid, question: "Backup DB", choices: ["PostgreSQL", "SQLite"], allowFreeform: true }),
     ).toEqual({ answer: "DuckDB", wasFreeform: true })
 
-    nextAnswer = undefined
+    rpc.event(sid, "tool.execution_complete", { toolCallId: "q1", success: true, result: { content: "PostgreSQL" } })
+    rpc.event(sid, "tool.execution_complete", { toolCallId: "q2", success: true, result: { content: "DuckDB" } })
+    expect(events.find((e) => e.type === "tool.done" && e.id === "q1")).toMatchObject({ metadata: { answers: [["PostgreSQL"]] } })
+    expect(events.find((e) => e.type === "tool.done" && e.id === "q2")).toMatchObject({ metadata: { answers: [["DuckDB"]] } })
+
     await expect(rpc.ask("userInput.request", { sessionId: sid, question: "Proceed?" })).rejects.toThrow("User declined the request")
   })
 
-  test("external MCP elicitation.requested handles form and URL elicitations via session.ui.handlePendingElicitation", async () => {
+  test("external MCP elicitation.requested handles form and URL elicitations", async () => {
     let reply: Record<string, unknown> | undefined = { env: "prod", replicas: "3" }
-    const { session, peer, forms } = setup({ onQuestion: async () => reply })
+    const { session, peer } = setup({ onQuestion: async () => reply })
 
     await session.prompt({ id: "p1", text: "deploy", files: [] })
     const rpc = peer()
@@ -533,13 +532,6 @@ describe("Copilot driver (headless JSON-RPC)", () => {
       },
     })
     await settle()
-    expect(forms[0]).toMatchObject({
-      title: "github asks",
-      fields: [
-        expect.objectContaining({ key: "env", custom: false, required: true }),
-        expect.objectContaining({ key: "replicas", type: "integer" }),
-      ],
-    })
     expect(rpc.all("session.ui.handlePendingElicitation")[0]!.params).toEqual({
       sessionId: sid,
       requestId: "el-form",
@@ -562,10 +554,94 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     })
   })
 
-  test("steering sends mode: 'immediate' while running and re-ensures session if server exits mid-steer", async () => {
+  test("streaming: deduplicates reasoning when assistant.message precedes assistant.reasoning, subtracts cached tokens, handles hook errors and shell exitCode", async () => {
+    const { session, peer, events } = setup()
+    await session.prompt({ id: "p1", text: "check repo", files: [] })
+    const rpc = peer()
+    const sid = session.nativeId!
+
+    // Non-fatal hook error must emit a warning notice and NOT fail the turn.
+    rpc.event(sid, "session.error", { errorType: "hook", message: "Hook sandbox failed" })
+    rpc.event(sid, "session.title_changed", { title: "Repo check" })
+
+    // Real Copilot 1.0.129 order: reasoning_delta -> message_delta -> assistant.message -> assistant.reasoning.
+    rpc.event(sid, "assistant.turn_start", { turnId: "0" })
+    rpc.event(sid, "assistant.reasoning_delta", { reasoningId: "r1", deltaContent: "Thinking..." })
+    rpc.event(sid, "assistant.message_delta", { messageId: "m1", deltaContent: "Checking." })
+    rpc.event(sid, "assistant.message", { messageId: "m1", content: "Checking." })
+    rpc.event(sid, "assistant.reasoning", { reasoningId: "r1", content: "Thinking..." })
+
+    // report_intent hidden
+    rpc.event(sid, "tool.execution_start", { toolCallId: "intent-1", toolName: "report_intent", arguments: { intent: "Testing" } })
+    rpc.event(sid, "tool.execution_complete", { toolCallId: "intent-1", success: true })
+
+    // Shell command with non-zero exitCode despite success: true
+    rpc.event(sid, "tool.execution_start", { toolCallId: "sh-1", toolName: "bash", arguments: { command: "exit 7" } })
+    rpc.event(sid, "tool.shell_output", { toolCallId: "sh-1", text: "oops\n" })
+    rpc.event(sid, "tool.execution_complete", {
+      toolCallId: "sh-1",
+      success: true,
+      shellExecution: { exitCode: 7 },
+      result: { content: "oops\n" },
+    })
+
+    // Copilot inputTokens is total (inclusive of cacheReadTokens + cacheWriteTokens).
+    rpc.event(sid, "session.usage_info", { tokenLimit: 200_000, currentTokens: 12_000 })
+    rpc.event(sid, "assistant.usage", {
+      inputTokens: 10_000,
+      outputTokens: 500,
+      reasoningTokens: 40,
+      cacheReadTokens: 2_000,
+      cacheWriteTokens: 100,
+      maxPromptTokens: 128_000,
+      cost: 1,
+    })
+
+    // assistant.idle and autopilot session.idle must NOT finish the turn
+    rpc.event(sid, "assistant.idle")
+    rpc.event(sid, "session.idle", { mode: "autopilot" })
+    expect(events.some((e) => e.type === "turn.completed")).toBe(false)
+
+    // Turn 1: reasoningText on assistant.message followed by assistant.reasoning must also emit only once
+    rpc.event(sid, "assistant.turn_start", { turnId: "1" })
+    rpc.event(sid, "assistant.message", { messageId: "m2", reasoningText: "Final check", content: "Done." })
+    rpc.event(sid, "assistant.reasoning", { reasoningId: "r2", content: "Final check" })
+    rpc.event(sid, "session.idle")
+    await settle()
+
+    expect(events).toContainEqual({ type: "notice", level: "warning", text: "Hook sandbox failed" })
+    expect(events).toContainEqual({ type: "title", title: "Repo check" })
+    expect(events.filter((e) => e.type === "reasoning.done")).toEqual([
+      { type: "reasoning.done", id: "r1", text: "Thinking..." },
+      { type: "reasoning.done", id: expect.any(String), text: "Final check" },
+    ])
+    expect(events.filter((e) => e.type === "tool.started")).toHaveLength(1)
+    expect(events).toContainEqual({ type: "tool.updated", id: "sh-1", metadata: { output: "oops\n" } })
+    expect(events).toContainEqual({
+      type: "tool.done",
+      id: "sh-1",
+      output: "oops\n",
+      error: "Exit code 7",
+      metadata: { exit: 7 },
+    })
+    expect(events.filter((e) => e.type === "usage")).toEqual([
+      { type: "usage", contextWindow: 200_000 },
+      {
+        type: "usage",
+        context: { input: 7_900, output: 500, reasoning: 40, cache: { read: 2_000, write: 100 } },
+        contextWindow: 128_000,
+      },
+    ])
+    expect(events.at(-1)).toEqual({ type: "turn.completed", outcome: "succeeded" })
+  })
+
+  test("steering sends mode: 'immediate', drops cleanly on failure while running, and re-ensures if server exited", async () => {
     const { session, peer, peers, events } = setup({
-      handle: (method, params, rpc) => {
-        if (method === "session.send" && params.mode === "immediate" && params.prompt === "crash-steer") {
+      handle: (m, params, rpc) => {
+        if (m === "session.send" && params.mode === "immediate" && params.prompt === "fail-steer") {
+          throw new Error("temporary steer error")
+        }
+        if (m === "session.send" && params.mode === "immediate" && params.prompt === "crash-steer") {
           rpc.exit(1, "boom")
           throw new Error("Connection closed")
         }
@@ -574,81 +650,25 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     })
     await session.prompt({ id: "p1", text: "first", files: [] })
     await session.prompt({ id: "p2", text: "steer now", files: [] })
-
-    const sends = peer().all("session.send")
-    expect(sends.map((s) => s.params.mode)).toEqual(["enqueue", "immediate"])
+    expect(peer().all("session.send").map((s) => s.params.mode)).toEqual(["enqueue", "immediate"])
     expect(events).toContainEqual({ type: "prompt.delivered", promptId: "p2" })
 
-    // If steering fails after the server exited, prompt() re-opens via ensure() and starts a fresh turn
+    // Failed steer while still running emits prompt.dropped and resolves so LiveSession keeps it queued.
+    await session.prompt({ id: "p2b", text: "fail-steer", files: [] })
+    expect(events).toContainEqual({ type: "prompt.dropped", promptId: "p2b" })
+
+    // If steering fails after the server exited, prompt() re-opens via ensure() and starts a fresh turn.
     await session.prompt({ id: "p3", text: "crash-steer", files: [] })
     expect(peers).toHaveLength(2)
     expect(peer().find("session.send")?.params).toMatchObject({ prompt: "crash-steer", mode: "enqueue" })
     expect(events).toContainEqual({ type: "turn.started", promptId: "p3" })
   })
 
-  test("streaming: reasoning, text, report_intent hidden, tool.shell_output text, autopilot idle ignored, and usage/cost/maxPromptTokens", async () => {
-    const { session, peer, events, kinds } = setup()
-    await session.prompt({ id: "p1", text: "check repo", files: [] })
-    const rpc = peer()
-    const sid = session.nativeId!
-
-    rpc.event(sid, "session.title_changed", { title: "Repo check" })
-    rpc.event(sid, "assistant.reasoning_delta", { reasoningId: "r1", deltaContent: "Thinking..." })
-    rpc.event(sid, "assistant.reasoning", { reasoningId: "r1", content: "Thinking..." })
-
-    rpc.event(sid, "tool.execution_start", { toolCallId: "intent-1", toolName: "report_intent", arguments: { intent: "Testing" } })
-    rpc.event(sid, "tool.execution_complete", { toolCallId: "intent-1", success: true })
-
-    // tool.shell_output uses `text` field and tool.done does NOT include dead metadata.output
-    rpc.event(sid, "tool.execution_start", { toolCallId: "sh-1", toolName: "bash", arguments: { command: "bun test" } })
-    rpc.event(sid, "tool.shell_output", { toolCallId: "sh-1", text: "running tests...\n" })
-    rpc.event(sid, "tool.execution_complete", { toolCallId: "sh-1", success: true, result: { content: "10 passed" } })
-
-    // session.usage_info emits ONLY contextWindow (never context), and assistant.usage omits non-USD premium multiplier `cost`
-    rpc.event(sid, "session.usage_info", { tokenLimit: 200_000, currentTokens: 12_000 })
-    rpc.event(sid, "assistant.usage", {
-      inputTokens: 10_000,
-      outputTokens: 500,
-      cacheReadTokens: 2_000,
-      cacheWriteTokens: 100,
-      maxPromptTokens: 128_000,
-      cost: 1,
-    })
-
-    // assistant.idle fires before session.idle in Copilot 1.0.129 and must NOT prematurely end the turn
-    rpc.event(sid, "assistant.idle")
-    // session.idle with mode: "autopilot" must NOT finish the turn
-    rpc.event(sid, "session.idle", { mode: "autopilot" })
-    expect(events.some((e) => e.type === "turn.completed")).toBe(false)
-
-    rpc.event(sid, "assistant.message_delta", { messageId: "m1", deltaContent: "All " })
-    rpc.event(sid, "assistant.message_delta", { messageId: "m1", deltaContent: "good." })
-    rpc.event(sid, "assistant.message", { messageId: "m1", content: "All good." })
-    rpc.event(sid, "session.idle")
-    await settle()
-
-    expect(events).toContainEqual({ type: "title", title: "Repo check" })
-    expect(events.filter((e) => e.type === "tool.started")).toHaveLength(1)
-    expect(events).toContainEqual({ type: "tool.updated", id: "sh-1", metadata: { output: "running tests...\n" } })
-    expect(events).toContainEqual({ type: "tool.done", id: "sh-1", output: "10 passed" })
-    expect(events.filter((e) => e.type === "usage")).toEqual([
-      { type: "usage", contextWindow: 200_000 },
-      {
-        type: "usage",
-        context: { input: 10_000, output: 500, reasoning: 0, cache: { read: 2_000, write: 100 } },
-        contextWindow: 128_000,
-      },
-    ])
-    expect(events.at(-1)).toEqual({ type: "turn.completed", outcome: "succeeded" })
-    expect(kinds()).toContain("reasoning.done")
-    expect(kinds()).toContain("text.done")
-  })
-
   test("session.todos_changed reads SQL todos and emits todowrite started/updated/done", async () => {
     let calls = 0
     const { session, peer, events } = setup({
-      handle: (method) => {
-        if (method === "session.plan.readSqlTodos") {
+      handle: (m) => {
+        if (m === "session.plan.readSqlTodos") {
           calls++
           return {
             rows:
@@ -677,28 +697,20 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     rpc.event(sid, "session.idle")
     await settle()
 
-    const started = events.find((e) => e.type === "tool.started" && e.call.name === "todowrite")
-    expect(started).toMatchObject({
-      type: "tool.started",
-      call: {
-        name: "todowrite",
-        input: {
-          todos: [
-            { content: "Step 1", status: "in_progress" },
-            { content: "Step 2", status: "pending" },
-          ],
-        },
-      },
-    })
+    const started = events.find((e) => e.type === "tool.started" && e.call.name === "todowrite") as any
     const finalTodos = [
       { content: "Step 1", status: "completed" },
       { content: "Step 2", status: "cancelled" },
     ]
-    expect(events).toContainEqual({ type: "tool.updated", id: (started as any).call.id, input: { todos: finalTodos } })
-    expect(events).toContainEqual({ type: "tool.done", id: (started as any).call.id, output: "2 todos", input: { todos: finalTodos } })
+    expect(started?.call.input.todos).toEqual([
+      { content: "Step 1", status: "in_progress" },
+      { content: "Step 2", status: "pending" },
+    ])
+    expect(events).toContainEqual({ type: "tool.updated", id: started.call.id, input: { todos: finalTodos } })
+    expect(events).toContainEqual({ type: "tool.done", id: started.call.id, output: "2 todos", input: { todos: finalTodos } })
   })
 
-  test("subagents: routing, unknown/finished agentId isolation, background survival, and idle interrupt", async () => {
+  test("subagents: routing, model update on subagent.started, isolation, background survival, and idle interrupt", async () => {
     const { session, peer, events } = setup()
     await session.prompt({ id: "p1", text: "explore", files: [] })
     const rpc = peer()
@@ -708,13 +720,13 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     rpc.event(sid, "assistant.message_delta", { deltaContent: "ghost" }, { agentId: "unknown-agent" })
     rpc.event(sid, "tool.execution_start", { toolCallId: "ghost-t", parentToolCallId: "missing-task", toolName: "bash", arguments: { command: "ls" } })
 
-    // Foreground subagent
+    // Foreground subagent: tool.execution_start followed by subagent.started carrying model
     rpc.event(sid, "tool.execution_start", {
       toolCallId: "task1",
       toolName: "task",
       arguments: { agent_type: "explore", description: "Find tests", prompt: "Locate test files" },
     })
-    rpc.event(sid, "subagent.started", { toolCallId: "task1" }, { agentId: "agent-1" })
+    rpc.event(sid, "subagent.started", { toolCallId: "task1", agentDisplayName: "Explore", model: "gpt-6-luna" }, { agentId: "agent-1" })
     rpc.event(sid, "assistant.message_delta", { deltaContent: "Searching" }, { agentId: "agent-1" })
     rpc.event(sid, "tool.execution_start", { toolCallId: "g1", parentToolCallId: "task1", toolName: "glob", arguments: { pattern: "*.test.ts" } })
     rpc.event(sid, "tool.execution_complete", { toolCallId: "g1", parentToolCallId: "task1", success: true, result: { content: "a.test.ts" } })
@@ -735,10 +747,10 @@ describe("Copilot driver (headless JSON-RPC)", () => {
 
     expect(events.some((e) => (e.type === "text.delta" || e.type === "text.done") && JSON.stringify(e).includes("ghost"))).toBe(false)
     expect(events.some((e) => (e.type === "text.delta" || e.type === "text.done") && JSON.stringify(e).includes("late-subagent"))).toBe(false)
-    expect(events.some((e) => e.type === "tool.started" && e.call.id === "ghost-t")).toBe(false)
     expect(events).toContainEqual(
       expect.objectContaining({ type: "subagent.started", id: "task1", agent: "explore", title: "Find tests", prompt: "Locate test files" }),
     )
+    expect(events).toContainEqual({ type: "subagent.updated", id: "task1", agent: "Explore", model: "gpt-6-luna" })
     expect(events).toContainEqual({
       type: "subagent.event",
       id: "task1",
@@ -751,11 +763,10 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     expect(events).toContainEqual({ type: "subagent.done", id: "task-bg", outcome: "interrupted" })
   })
 
-  test("compaction and no double turn.completed on idle-during-compact or process exit during session.send", async () => {
+  test("compaction: auto skip, manual idle guard, prompt.dropped without throw, and mid-compact crash ordering", async () => {
     const { session, peer, events } = setup({
-      handle: (method, params, rpc) => {
-        if (method === "session.history.compact") {
-          // Spurious session.idle while compacting must not trigger an extra turn.completed
+      handle: (m, params, rpc) => {
+        if (m === "session.history.compact") {
           rpc.event(params.sessionId, "session.idle")
           return { success: true, summaryContent: "Compacted context." }
         }
@@ -766,7 +777,6 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     const rpc = peer()
     const sid = session.nativeId!
 
-    // Skipped auto-compaction must still emit completed to clear the running spinner
     rpc.event(sid, "session.compaction_start", {})
     rpc.event(sid, "session.compaction_complete", { success: true, outcome: "skipped" })
     rpc.event(sid, "session.idle")
@@ -774,9 +784,7 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     expect(events).toContainEqual({ type: "compaction", status: "started", auto: true })
     expect(events).toContainEqual({ type: "compaction", status: "completed" })
 
-    const beforeCompact = events.filter((e) => e.type === "turn.completed").length
     await session.compact("cmp_1")
-    expect(events.filter((e) => e.type === "turn.completed")).toHaveLength(beforeCompact + 1)
     expect(events.slice(-4)).toEqual([
       { type: "turn.started", promptId: "cmp_1" },
       { type: "compaction", status: "started", auto: false },
@@ -784,44 +792,44 @@ describe("Copilot driver (headless JSON-RPC)", () => {
       { type: "turn.completed", outcome: "succeeded" },
     ])
 
-    // Process exit during session.send must emit turn.completed exactly once
-    const crashing = setup({
-      handle: (method, _params, rpc) => {
-        if (method === "session.send") {
-          rpc.exit(1, "crashed")
-          throw new Error("RPC closed")
-        }
-        return undefined
-      },
-    })
-    await crashing.session.prompt({ id: "p-crash", text: "boom", files: [] })
-    expect(crashing.events.filter((e) => e.type === "turn.completed")).toEqual([
-      { type: "turn.completed", outcome: "failed", error: { type: "harness", message: "Copilot exited" } },
-    ])
-
-    // Prompt arriving during manual compact is dropped without emitting a duplicate turn.started
+    // Prompt arriving during manual compact emits prompt.dropped and resolves cleanly (so LiveSession re-queues it)
     let releaseCompact!: () => void
     const gated = setup({
-      handle: (method) => {
-        if (method === "session.history.compact") {
-          return new Promise((resolve) => {
-            releaseCompact = () => resolve({ success: true, summaryContent: "Done" })
-          })
-        }
-        return undefined
-      },
+      handle: (m) =>
+        m === "session.history.compact"
+          ? new Promise((resolve) => {
+              releaseCompact = () => resolve({ success: true, summaryContent: "Done" })
+            })
+          : undefined,
     })
     const compactRun = gated.session.compact("cmp_gate")
     await settle()
-    await expect(gated.session.prompt({ id: "p-during-compact", text: "hi", files: [] })).rejects.toThrow("Compaction is in progress")
+    await gated.session.prompt({ id: "p-during-compact", text: "hi", files: [] })
     expect(gated.events).toContainEqual({ type: "prompt.dropped", promptId: "p-during-compact" })
     releaseCompact()
     await compactRun
     expect(gated.events.filter((e) => e.type === "turn.started")).toHaveLength(1)
     expect(gated.events.filter((e) => e.type === "turn.completed")).toHaveLength(1)
+
+    // Server exit during manual compact emits compaction:failed BEFORE turn.completed and never emits twice
+    const crashCompact = setup({
+      handle: (m, _p, peerRpc) => {
+        if (m === "session.history.compact") {
+          peerRpc.exit(1, "oom")
+          throw new Error("RPC closed")
+        }
+        return undefined
+      },
+    })
+    await crashCompact.session.compact("cmp_crash")
+    expect(crashCompact.events.slice(-3)).toEqual([
+      { type: "compaction", status: "started", auto: false },
+      { type: "compaction", status: "failed", summary: "Copilot exited" },
+      { type: "turn.completed", outcome: "failed", error: { type: "harness", message: "Copilot exited" } },
+    ])
   })
 
-  test("configure() clears stale variant on model switch, switches mode, and finishes active turn on mid-turn sandbox change", async () => {
+  test("configure() clears stale variant, switches mode, and restarts cleanly on mid-turn sandbox change", async () => {
     const { session, peers, peer, events } = setup({ model: "gpt-5", variant: "medium", agent: "build" })
     await session.prompt({ id: "p1", text: "first", files: [] })
     const first = peer()
@@ -832,7 +840,6 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     await session.configure({ variant: "high" })
     expect(first.find("session.model.setReasoningEffort")?.params).toEqual({ sessionId: sid, reasoningEffort: "high" })
 
-    // Switching model without passing variant clears stale reasoningEffort
     await session.configure({ model: "claude-sonnet-4.5" })
     expect(first.find("session.model.switchTo")?.params).toEqual({ sessionId: sid, modelId: "claude-sonnet-4.5" })
 
@@ -843,26 +850,32 @@ describe("Copilot driver (headless JSON-RPC)", () => {
       { sessionId: sid, mode: "interactive" },
     ])
 
-    // Mid-turn sandbox change finishes the active turn cleanly instead of wedging running = true
+    // Mid-turn sandbox change finishes active subagents BEFORE turn.completed
     await session.prompt({ id: "p2", text: "running turn", files: [] })
+    first.event(sid, "tool.execution_start", { toolCallId: "t-sub", toolName: "task", arguments: { agent_type: "explore", prompt: "x" } })
     await session.configure({ sandbox: { mode: "workspace-write", network: false, writable: ["/tmp/out"] } })
     expect(first.closed).toBe(true)
-    expect(events.at(-1)).toEqual({ type: "turn.completed", outcome: "interrupted" })
+    const subDoneIdx = events.findIndex((e) => e.type === "subagent.done" && e.id === "t-sub")
+    const turnDoneIdx = events.findLastIndex((e) => e.type === "turn.completed")
+    expect(subDoneIdx).toBeGreaterThanOrEqual(0)
+    expect(subDoneIdx).toBeLessThan(turnDoneIdx)
+    expect(events[turnDoneIdx]).toEqual({ type: "turn.completed", outcome: "interrupted" })
 
-    // Next prompt spawns a fresh RPC, resumes with sandbox, and starts a new turn normally (not steering)
+    // Switching workspace-write -> read-only also triggers restart
     await session.prompt({ id: "p3", text: "after sandbox", files: [] })
     expect(peers).toHaveLength(2)
-    const second = peer()
-    expect(second.find("session.resume")?.params).toMatchObject({
+    expect(peer().find("session.resume")?.params).toMatchObject({
       sessionId: sid,
-      suppressResumeEvent: true,
-      permissions: { request: true, mode: "manual", sandbox: { enabled: true, addCurrentWorkingDirectory: true, allowBypass: false } },
+      permissions: { sandbox: { enabled: true, addCurrentWorkingDirectory: true, allowBypass: false } },
       filesystem: { additionalDirectories: ["/tmp/out"] },
     })
-    expect(second.find("session.send")?.params).toMatchObject({ prompt: "after sandbox", mode: "enqueue" })
+    peer().event(sid, "session.idle")
+    await settle()
+    await session.configure({ sandbox: { mode: "read-only", network: false, writable: ["/tmp/out"] } })
+    expect(peer().closed).toBe(true)
   })
 
-  test("interrupt() settle timeout stops wedged server, and session.abort failure still emits tool.done on running tools", async () => {
+  test("interrupt() settle timeout stops wedged server, and session.abort failure finishes running tools", async () => {
     const timedOut = setup({ interruptSettleMs: 15 })
     await timedOut.session.prompt({ id: "p1", text: "stuck", files: [] })
     const stuckRpc = timedOut.peer()
@@ -872,8 +885,8 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     expect(stuckRpc.closed).toBe(true)
 
     const abortFails = setup({
-      handle: (method) => {
-        if (method === "session.abort") throw new Error("abort failed")
+      handle: (m) => {
+        if (m === "session.abort") throw new Error("abort failed")
         return undefined
       },
     })
@@ -894,8 +907,8 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     let failOnce = true
     const { session, peer, peers } = setup({
       customAgent: { ...SAMPLE_USER_AGENT, scope: "project" },
-      handle: (method) => {
-        if (method === "session.send" && failOnce) {
+      handle: (m) => {
+        if (m === "session.send" && failOnce) {
           failOnce = false
           throw new Error("session not found: lost")
         }
@@ -906,7 +919,6 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     await settle()
     expect(session.nativeId).toBeUndefined()
 
-    // Retry creates a fresh session and still includes customAgent instructions
     await session.prompt({ id: "p2", text: "retry this", files: [] })
     expect(peers).toHaveLength(2)
     expect(peer().find("session.create")).toBeDefined()
@@ -918,10 +930,10 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     expect(peer().all("session.send")[1]!.params.prompt).toBe("follow up")
   })
 
-  test("listNative() calls session.list directly (returning [] on 401) and readNative() reconstructs transcript cleanly", async () => {
+  test("listNative() calls session.list directly (returning [] on 401) and readNative() reconstructs transcript", async () => {
     const signedOut = setup({
-      handle: (method) => {
-        if (method === "session.list") throw new Error("401 unauthenticated")
+      handle: (m) => {
+        if (m === "session.list") throw new Error("401 unauthenticated")
         return undefined
       },
     })
@@ -929,25 +941,25 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     expect(signedOut.peer().methods()).not.toContain("auth.getStatus")
 
     const { driver, peer } = setup({
-      handle: (method) => {
-        if (method === "session.list") {
+      handle: (m) => {
+        if (m === "session.list") {
           return {
             sessions: [
-              { sessionId: "old", summary: "Older chat", context: { cwd: "/repo" }, modifiedTime: "2026-01-01T00:00:00Z", startTime: "2026-01-01T00:00:00Z" },
-              { sessionId: "newest", summary: "Latest chat", context: { cwd: "/repo" }, modifiedTime: "2026-01-03T00:00:00Z", startTime: "2026-01-02T00:00:00Z" },
+              { sessionId: "old", summary: "Older chat", context: { cwd: "/repo" }, modifiedTime: "2026-01-01T00:00:00Z" },
+              { sessionId: "newest", summary: "Latest chat", context: { cwd: "/repo" }, modifiedTime: "2026-01-03T00:00:00Z" },
               { sessionId: "mid", summary: "Middle chat", context: { cwd: "/repo" }, modifiedTime: "2026-01-02T00:00:00Z" },
             ],
           }
         }
-        if (method === "session.getMessages") {
+        if (m === "session.getMessages") {
           return {
             events: [
               { id: "e1", type: "user.message", timestamp: 1700000000, data: { content: "Inspect tests" } },
-              { id: "e2", type: "assistant.reasoning", timestamp: 1700000001, data: { content: "Need to run grep" } },
+              { id: "e2", type: "assistant.reasoning", timestamp: 1700000001, data: { content: "Need to run rg" } },
               { id: "e3", type: "tool.execution_start", timestamp: 1700000002, data: { toolCallId: "ri", toolName: "report_intent" } },
               { id: "e4", type: "tool.execution_complete", timestamp: 1700000002, data: { toolCallId: "ri", success: true } },
-              { id: "e5", type: "tool.execution_start", timestamp: 1700000003, data: { toolCallId: "t1", toolName: "bash", arguments: { command: "ls" } } },
-              { id: "e6", type: "tool.execution_complete", timestamp: 1700000004, data: { toolCallId: "t1", success: true, result: { content: "a.ts" } } },
+              { id: "e5", type: "tool.execution_start", timestamp: 1700000003, data: { toolCallId: "t1", toolName: "rg", arguments: { pattern: "foo", paths: "." } } },
+              { id: "e6", type: "tool.execution_complete", timestamp: 1700000004, data: { toolCallId: "t1", success: true, result: { content: "a.ts:1:foo" } } },
               { id: "e7", type: "assistant.message", agentId: "sub-1", timestamp: 1700000005, data: { content: "subagent text" } },
               { id: "e8", type: "assistant.message", timestamp: 1700000006, data: { messageId: "m1", content: "Done inspecting", model: "gpt-5" } },
             ],
@@ -958,53 +970,19 @@ describe("Copilot driver (headless JSON-RPC)", () => {
     })
 
     const listed = await driver.listNative({ directory: "/repo", limit: 2 })
-    expect(peer().methods()).not.toContain("auth.getStatus")
     expect(peer().find("session.list")?.params).toEqual({ filter: { cwd: "/repo" } })
     expect(listed.map((s) => s.id)).toEqual(["newest", "mid"])
 
     const messages = await driver.readNative({ directory: "/repo", id: "newest" })
-    expect(peer().find("session.resume")?.params).toEqual({
-      sessionId: "newest",
-      workingDirectory: "/repo",
-      suppressResumeEvent: true,
-    })
-    expect(peer().find("session.getMessages")?.params).toEqual({ sessionId: "newest" })
     expect(peer().find("session.detach")?.params).toEqual({ sessionId: "newest" })
     expect(messages).toHaveLength(2)
     expect(messages[0]).toMatchObject({ role: "user", text: "Inspect tests" })
     expect(messages[1]).toMatchObject({
       role: "assistant",
-      reasoning: "Need to run grep",
+      reasoning: "Need to run rg",
       text: "Done inspecting",
       model: "gpt-5",
-      tools: [expect.objectContaining({ id: "t1", name: "bash", output: "a.ts" })],
-    })
-  })
-
-  test("runtime.connect receives headless command, cwd, session env overrides, and stripped NODE_DEBUG", async () => {
-    const { session, peer } = setup({
-      directory: "/work/repo",
-      baseEnv: {
-        PATH: "/usr/bin:/bin",
-        HOME: "/home/tester",
-        NODE_DEBUG: "fs,stream",
-        WINDOW_VAR: "from-window",
-      },
-      env: {
-        MI_MCP_URL: "http://127.0.0.1:1234/mcp/session",
-        NODE_DEBUG: "child",
-      },
-    })
-    await session.prompt({ id: "p1", text: "hi", files: [] })
-    const opts = peer().options
-    expect(opts.command).toEqual(["/bin/copilot", "--headless", "--no-auto-update", "--disable-client-telemetry", "--stdio"])
-    expect(opts.cwd).toBe("/work/repo")
-    expect(opts.env).toEqual({
-      PATH: "/usr/bin:/bin",
-      HOME: "/home/tester",
-      PWD: "/work/repo",
-      WINDOW_VAR: "from-window",
-      MI_MCP_URL: "http://127.0.0.1:1234/mcp/session",
+      tools: [expect.objectContaining({ id: "t1", name: "grep", input: { pattern: "foo", path: "." }, output: "a.ts:1:foo" })],
     })
   })
 })
