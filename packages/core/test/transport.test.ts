@@ -191,18 +191,114 @@ describe("StdioRpc (real JSON-RPC 2.0 over stdio)", () => {
       await waitUntil(() => notifications.some((n) => n.method === "peer/event"))
       expect(notifications.find((n) => n.method === "peer/event")?.params).toEqual({ ping: 1 })
 
-      // Per-request timeout.
-      await expect(rpc.request("hang", {}, 40)).rejects.toThrow(/timed out: hang/)
+      // Per-request timeout and AbortSignal cancellation.
+      await expect(rpc.request("hang", {}, 40)).rejects.toThrow(/timed out: hang \(40ms\)/)
+      const ac = new AbortController()
+      const abortedReq = rpc.request("hang", {}, undefined, ac.signal)
+      ac.abort()
+      await expect(abortedReq).rejects.toThrow(/request aborted: hang/)
+      await expect(rpc.request("hang", {}, undefined, AbortSignal.abort())).rejects.toThrow(/request aborted: hang/)
 
       // Mid-flight crash rejects pending requests and reports exit code + stderr.
       const inFlight = rpc.request("hang", {})
       rpc.notify("crash")
-      await expect(inFlight).rejects.toThrow(/Peer exited/)
+      await expect(inFlight).rejects.toThrow(/Peer exited \(code 7\): fatal boom/)
       await waitUntil(() => exit !== undefined)
       expect(exit).toEqual({ code: 7, stderr: "fatal boom" })
       await expect(rpc.request("echo", {})).rejects.toThrow(/not running/)
     } finally {
       await rpc.close()
+    }
+  })
+
+  test("Content-Length framing handles split UTF-8, coalesced/LF frames, noise, oversized drops, and bidirectional RPC", async () => {
+    using dir = tmpdir("mi-stdio-cl-")
+    const notifications: Array<{ method: string; params: unknown }> = []
+    const logs: string[] = []
+    let exited = false
+
+    const framedHelper = `
+      const encode = (obj, extra = "", sep = "\\r\\n\\r\\n", name = "Content-Length") => {
+        const body = Buffer.from(JSON.stringify(obj), "utf8");
+        return Buffer.concat([Buffer.from(extra + name + ": " + body.length + sep, "utf8"), body]);
+      };
+      const send = (obj, extra, sep, name) => process.stdout.write(encode(obj, extra, sep, name));
+    `
+    const streamScript = `
+      ${framedHelper}
+      const m1 = Buffer.concat([
+        Buffer.from("Banner noise\\n", "utf8"),
+        encode({ jsonrpc: "2.0", method: "utf8", params: { text: "café 🚀 日本語" } }, "Content-Type: application/json\\r\\n", "\\r\\n\\r\\n", "content-length"),
+      ]);
+      const cut = m1.indexOf(Buffer.from("🚀", "utf8")) + 2;
+      process.stdout.write(m1.subarray(0, cut));
+      await Bun.sleep(10);
+      const m2 = encode({ jsonrpc: "2.0", method: "coalesced", params: { i: 1 } });
+      const m3 = encode({ jsonrpc: "2.0", method: "lf", params: { i: 2 } }, "", "\\n\\n");
+      const huge = encode({ jsonrpc: "2.0", method: "huge", params: { pad: "x".repeat(200) } });
+      process.stdout.write(Buffer.concat([m1.subarray(cut), m2, m3, huge.subarray(0, 70)]));
+      await Bun.sleep(10);
+      process.stdout.write(Buffer.concat([huge.subarray(70), encode({ jsonrpc: "2.0", method: "after", params: { ok: true } })]));
+    `
+
+    new StdioRpc({
+      label: "Framed",
+      framing: "content-length",
+      jsonrpcVersion: true,
+      maxLineBytes: 120,
+      command: [process.execPath, "-e", streamScript],
+      cwd: dir.path,
+      onNotification: (method, params) => notifications.push({ method, params }),
+      onRequest: async () => ({}),
+      onExit: () => {
+        exited = true
+      },
+      log: (message) => logs.push(message),
+    })
+
+    await waitUntil(() => exited)
+    expect(notifications).toEqual([
+      { method: "utf8", params: { text: "café 🚀 日本語" } },
+      { method: "coalesced", params: { i: 1 } },
+      { method: "lf", params: { i: 2 } },
+      { method: "after", params: { ok: true } },
+    ])
+    expect(logs.some((msg) => msg.includes("exceeded size limit"))).toBe(true)
+
+    const peerScript = `
+      ${framedHelper}
+      let buf = Buffer.alloc(0);
+      process.stdin.on("data", (chunk) => {
+        buf = Buffer.concat([buf, Buffer.from(chunk)]);
+        for (;;) {
+          const sep = buf.indexOf("\\r\\n\\r\\n");
+          if (sep < 0) break;
+          const m = /content-length:\\s*(\\d+)/i.exec(buf.subarray(0, sep).toString("utf8"));
+          if (!m) { buf = buf.subarray(sep + 4); continue; }
+          const len = Number.parseInt(m[1], 10), start = sep + 4;
+          if (buf.length < start + len) break;
+          const msg = JSON.parse(buf.subarray(start, start + len).toString("utf8"));
+          buf = buf.subarray(start + len);
+          if (msg.method === "echo") send({ jsonrpc: "2.0", id: msg.id, result: { got: msg.params, v: msg.jsonrpc } });
+          else if (msg.method === "fail") send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "missing" } });
+        }
+      });
+    `
+    const rpc = new StdioRpc({
+      label: "Framed",
+      framing: "content-length",
+      jsonrpcVersion: true,
+      command: [process.execPath, "-e", peerScript],
+      cwd: dir.path,
+      onNotification: () => {},
+      onRequest: async () => ({}),
+      onExit: () => {},
+    })
+    try {
+      expect(await rpc.request("echo", { hello: "café 🚀" })).toEqual({ got: { hello: "café 🚀" }, v: "2.0" })
+      await expect(rpc.request("fail")).rejects.toBeInstanceOf(StdioRpcError)
+    } finally {
+      await Promise.all([rpc.close(), rpc.close()])
     }
   })
 })

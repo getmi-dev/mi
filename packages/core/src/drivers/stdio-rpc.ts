@@ -1,9 +1,48 @@
-// Shared line-framed stdio subprocess and JSON-RPC 2.0 client over stdio.
-// Used by Codex (`codex app-server`).
+// Shared stdio subprocess (line- or Content-Length-framed) and JSON-RPC 2.0 client over stdio.
+// Used by Codex (`codex app-server`) and Copilot (`copilot --headless --stdio`).
 import type { Subprocess } from "bun"
 
 const STDERR_KEPT = 4_000
+const EXIT_STDERR_LIMIT = 1_000
+const EXIT_DRAIN_MS = 250
 const MAX_LINE_BYTES = 16 * 1024 * 1024
+const MAX_HEADER_BYTES = 64 * 1024
+const CRLF_SEP = Buffer.from("\r\n\r\n")
+const LF_SEP = Buffer.from("\n\n")
+
+export type StdioFraming = "line" | "content-length"
+
+function findHeaderSeparator(buffer: Buffer): { readonly index: number; readonly length: number } | undefined {
+  const crlf = buffer.indexOf(CRLF_SEP)
+  const lf = buffer.indexOf(LF_SEP)
+  if (crlf >= 0 && (lf < 0 || crlf < lf)) return { index: crlf, length: 4 }
+  if (lf >= 0) return { index: lf, length: 2 }
+  return undefined
+}
+
+function parseContentLength(headerBlock: string): { readonly length?: number; readonly invalid?: string } {
+  let length: number | undefined
+  let invalid: string | undefined
+  for (const rawLine of headerBlock.split(/\r?\n/)) {
+    const colon = rawLine.indexOf(":")
+    if (colon < 0) continue
+    if (rawLine.slice(0, colon).trim().toLowerCase() !== "content-length") continue
+    const value = rawLine.slice(colon + 1).trim()
+    if (/^\d+$/.test(value)) {
+      const parsed = Number.parseInt(value, 10)
+      if (Number.isSafeInteger(parsed)) {
+        length = parsed
+        invalid = undefined
+        continue
+      }
+    }
+    invalid = value
+  }
+  return {
+    ...(length !== undefined ? { length } : {}),
+    ...(invalid !== undefined ? { invalid } : {}),
+  }
+}
 
 export interface LineProcessOptions {
   readonly label: string
@@ -13,17 +52,20 @@ export interface LineProcessOptions {
   readonly onLine: (line: string) => void
   readonly onExit: (code: number | null, stderr: string) => void
   readonly log?: (message: string, extra?: unknown) => void
-  /** Override maximum buffered line size in bytes (default 16 MiB). */
+  /** Message framing mode (default `"line"`). */
+  readonly framing?: StdioFraming
+  /** Override maximum buffered line or frame size in bytes (default 16 MiB). */
   readonly maxLineBytes?: number
   /** Override grace period before SIGKILL on close (default 3000ms). */
   readonly killTimeoutMs?: number
 }
 
-/** A line-framed UTF-8 stdio subprocess with bounded stderr tail and graceful SIGTERM -> SIGKILL shutdown. */
+/** A framed UTF-8 stdio subprocess with bounded stderr tail and graceful SIGTERM -> SIGKILL shutdown. */
 export class LineProcess {
   private readonly proc: Subprocess<"pipe", "pipe", "pipe">
   private stderr = ""
   private exited = false
+  private closePromise?: Promise<void>
 
   constructor(private readonly options: LineProcessOptions) {
     this.proc = Bun.spawn([...options.command], {
@@ -33,11 +75,18 @@ export class LineProcess {
       stdout: "pipe",
       stderr: "pipe",
     })
-    const stdoutDone = this.read()
+    const stdoutDone = options.framing === "content-length" ? this.readContentLength() : this.read()
     const stderrDone = this.readErrors()
     void this.proc.exited.then(async (code) => {
       this.exited = true
-      await Promise.allSettled([stdoutDone, stderrDone])
+      let drainTimer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        Promise.allSettled([stdoutDone, stderrDone]),
+        new Promise<void>((resolve) => {
+          drainTimer = setTimeout(resolve, EXIT_DRAIN_MS)
+        }),
+      ])
+      if (drainTimer) clearTimeout(drainTimer)
       options.onExit(code, this.stderr)
     })
   }
@@ -51,9 +100,20 @@ export class LineProcess {
   }
 
   writeLine(payload: string): boolean {
+    return this.writeRaw(`${payload}\n`)
+  }
+
+  writeJson(message: unknown): boolean {
+    if (this.options.framing !== "content-length") return this.writeLine(JSON.stringify(message))
+    const body = Buffer.from(JSON.stringify(message), "utf8")
+    const header = Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "utf8")
+    return this.writeRaw(Buffer.concat([header, body]))
+  }
+
+  private writeRaw(data: string | Buffer): boolean {
     if (this.exited) return false
     try {
-      this.proc.stdin.write(`${payload}\n`)
+      this.proc.stdin.write(data)
       this.proc.stdin.flush()
       return true
     } catch (error) {
@@ -66,24 +126,35 @@ export class LineProcess {
     }
   }
 
-  writeJson(message: unknown): boolean {
-    return this.writeLine(JSON.stringify(message))
+  close(): Promise<void> {
+    if (this.exited) return Promise.resolve()
+    if (this.closePromise) return this.closePromise
+    this.closePromise = (async () => {
+      try {
+        this.proc.stdin.end()
+      } catch {}
+      this.proc.kill()
+      const killed = setTimeout(() => {
+        try {
+          this.proc.kill("SIGKILL")
+        } catch {}
+      }, this.options.killTimeoutMs ?? 3_000)
+      try {
+        await this.proc.exited
+      } finally {
+        clearTimeout(killed)
+      }
+    })()
+    return this.closePromise
   }
 
-  async close() {
-    if (this.exited) return
-    try {
-      this.proc.stdin.end()
-    } catch {}
-    this.proc.kill()
-    const killed = setTimeout(() => this.proc.kill("SIGKILL"), this.options.killTimeoutMs ?? 3_000)
-    await this.proc.exited
-    clearTimeout(killed)
+  private get maxBytes() {
+    return this.options.maxLineBytes ?? MAX_LINE_BYTES
   }
 
   private async read() {
     const decoder = new TextDecoder()
-    const limit = this.options.maxLineBytes ?? MAX_LINE_BYTES
+    const limit = this.maxBytes
     let buffer = ""
     let dropping = false
     try {
@@ -116,6 +187,81 @@ export class LineProcess {
       if (!dropping && buffer.length <= limit) {
         const line = buffer.replace(/\r$/, "").trim()
         if (line) this.options.onLine(line)
+      }
+    } catch (error) {
+      if (!this.exited) {
+        this.options.log?.(`${this.options.label} stdout read failed`, {
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    }
+  }
+
+  private async readContentLength() {
+    const limit = this.maxBytes
+    let buffer: Buffer = Buffer.alloc(0)
+    let skipBytes = 0
+    try {
+      for await (const rawChunk of this.proc.stdout) {
+        let chunk: Buffer = Buffer.from(rawChunk)
+        if (skipBytes > 0) {
+          if (chunk.length <= skipBytes) {
+            skipBytes -= chunk.length
+            continue
+          }
+          chunk = chunk.subarray(skipBytes)
+          skipBytes = 0
+        }
+        buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk])
+
+        while (buffer.length > 0) {
+          const sep = findHeaderSeparator(buffer)
+          if (!sep) {
+            if (buffer.length > MAX_HEADER_BYTES) {
+              this.options.log?.(`${this.options.label} header exceeded size limit; dropping`, { bytes: buffer.length })
+              buffer = Buffer.alloc(0)
+            }
+            break
+          }
+
+          const headerBlock = buffer.subarray(0, sep.index).toString("utf8")
+          const bodyStart = sep.index + sep.length
+          const parsedHeader = parseContentLength(headerBlock)
+          if (parsedHeader.length === undefined) {
+            this.options.log?.(`${this.options.label} sent header without valid Content-Length; skipping`, {
+              header: headerBlock.slice(0, 200),
+              ...(parsedHeader.invalid !== undefined ? { invalid: parsedHeader.invalid } : {}),
+            })
+            buffer = buffer.subarray(bodyStart)
+            continue
+          }
+
+          const contentLength = parsedHeader.length
+          if (contentLength > limit) {
+            this.options.log?.(`${this.options.label} frame exceeded size limit; dropping`, { bytes: contentLength, limit })
+            const available = buffer.length - bodyStart
+            if (available >= contentLength) {
+              buffer = buffer.subarray(bodyStart + contentLength)
+            } else {
+              skipBytes = contentLength - available
+              buffer = Buffer.alloc(0)
+            }
+            continue
+          }
+
+          const bodyEnd = bodyStart + contentLength
+          if (buffer.length < bodyEnd) break
+
+          const payload = buffer.subarray(bodyStart, bodyEnd).toString("utf8")
+          buffer = buffer.subarray(bodyEnd)
+          this.options.onLine(payload)
+        }
+
+        if (buffer.length === 0) {
+          buffer = Buffer.alloc(0)
+        } else if (buffer.byteOffset > 0 && buffer.buffer.byteLength > buffer.length * 2) {
+          buffer = Buffer.from(buffer)
+        }
       }
     } catch (error) {
       if (!this.exited) {
@@ -161,6 +307,8 @@ export class StdioRpcError extends Error {
 
 export interface StdioRpcOptions {
   readonly label?: string
+  /** Message framing mode (default `"line"`). */
+  readonly framing?: StdioFraming
   /** When true, stamps `"jsonrpc": "2.0"` on outbound messages (required by strict JSON-RPC 2.0 peers). */
   readonly jsonrpcVersion?: boolean
   readonly command: ReadonlyArray<string>
@@ -179,7 +327,7 @@ interface PendingRequest {
   readonly method: string
   readonly resolve: (value: unknown) => void
   readonly reject: (error: Error) => void
-  readonly timer?: ReturnType<typeof setTimeout>
+  readonly cleanup: () => void
 }
 
 export class StdioRpc {
@@ -195,11 +343,15 @@ export class StdioRpc {
       command: options.command,
       cwd: options.cwd,
       ...(options.env ? { env: options.env } : {}),
+      ...(options.framing ? { framing: options.framing } : {}),
       onLine: (line) => this.receive(line),
       onExit: (code, stderr) => {
-        for (const { method, reject, timer } of this.pending.values()) {
-          if (timer) clearTimeout(timer)
-          reject(new StdioRpcError(method, { message: `${this.label} exited` }))
+        const tail = stderr.trim().slice(-EXIT_STDERR_LIMIT)
+        const codePart = code !== null ? ` (code ${code})` : ""
+        const message = tail ? `${this.label} exited${codePart}: ${tail}` : `${this.label} exited${codePart}`
+        for (const { method, reject, cleanup } of this.pending.values()) {
+          cleanup()
+          reject(new StdioRpcError(method, { message }))
         }
         this.pending.clear()
         options.onExit(code, stderr)
@@ -218,24 +370,38 @@ export class StdioRpc {
     return this.proc.stderrTail
   }
 
-  request<T>(method: string, params: unknown, timeoutMs?: number): Promise<T> {
+  request<T>(method: string, params?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T> {
     if (!this.proc.running) return Promise.reject(new StdioRpcError(method, { message: `${this.label} is not running` }))
+    if (signal?.aborted) return Promise.reject(new StdioRpcError(method, { message: `${this.label} request aborted: ${method}` }))
     const id = ++this.sequence
     return new Promise<T>((resolve, reject) => {
       const timer =
         timeoutMs !== undefined
           ? setTimeout(() => {
               if (!this.pending.delete(id)) return
-              reject(new StdioRpcError(method, { message: `${this.label} request timed out: ${method}` }))
+              cleanup()
+              reject(new StdioRpcError(method, { message: `${this.label} request timed out: ${method} (${timeoutMs}ms)` }))
             }, timeoutMs)
           : undefined
-      this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, ...(timer ? { timer } : {}) })
+      const onAbort = signal
+        ? () => {
+            if (!this.pending.delete(id)) return
+            cleanup()
+            reject(new StdioRpcError(method, { message: `${this.label} request aborted: ${method}` }))
+          }
+        : undefined
+      const cleanup = () => {
+        if (timer) clearTimeout(timer)
+        if (onAbort) signal?.removeEventListener("abort", onAbort)
+      }
+      if (onAbort) signal?.addEventListener("abort", onAbort, { once: true })
+      this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, cleanup })
       const frame = this.options.jsonrpcVersion
         ? { jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) }
         : { id, method, params }
       if (!this.proc.writeJson(frame)) {
         if (this.pending.delete(id)) {
-          if (timer) clearTimeout(timer)
+          cleanup()
           reject(new StdioRpcError(method, { message: `Failed to write to ${this.label}` }))
         }
       }
@@ -265,8 +431,8 @@ export class StdioRpc {
       this.options.log?.(`${this.label.toLowerCase()} sent a non-object JSON message`, { line: line.slice(0, 200) })
       return
     }
-    const message = parsed as { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: RpcError }
-    if (typeof message.method === "string" && message.id !== undefined) {
+    const message = parsed as { id?: number | string | null; method?: string; params?: unknown; result?: unknown; error?: RpcError }
+    if (typeof message.method === "string" && message.id !== undefined && message.id !== null) {
       const id = message.id
       const method = message.method
       Promise.resolve()
@@ -274,7 +440,9 @@ export class StdioRpc {
         .then(
           (result) =>
             this.proc.writeJson(
-              this.options.jsonrpcVersion ? { jsonrpc: "2.0", id, result: result ?? {} } : { id, result: result ?? {} },
+              this.options.jsonrpcVersion
+                ? { jsonrpc: "2.0", id, result: result ?? {} }
+                : { id, result: result ?? {} },
             ),
           (error: unknown) =>
             this.proc.writeJson(
@@ -299,8 +467,15 @@ export class StdioRpc {
     const pending = typeof message.id === "number" ? this.pending.get(message.id) : undefined
     if (!pending) return
     this.pending.delete(message.id as number)
-    if (pending.timer) clearTimeout(pending.timer)
-    if (message.error) pending.reject(new StdioRpcError(pending.method, message.error))
-    else pending.resolve(message.result)
+    pending.cleanup()
+    if (message.error) {
+      const errorData: RpcError =
+        typeof message.error === "object" && typeof message.error.message === "string"
+          ? message.error
+          : { message: String(message.error) }
+      pending.reject(new StdioRpcError(pending.method, errorData))
+    } else {
+      pending.resolve(message.result)
+    }
   }
 }
