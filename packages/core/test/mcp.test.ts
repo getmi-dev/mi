@@ -119,6 +119,9 @@ describe("Mi's MCP servers", () => {
     const remoteBoth: McpServer = { ...remoteToolTimeout, timeout: 90_000 }
 
     expect(effectiveMcpTimeoutMs(localCustom, 5_000)).toBe(5_000)
+    expect(effectiveMcpTimeoutMs(localCustom, 0)).toBe(120_000)
+    expect(effectiveMcpTimeoutMs(localCustom, 0.5)).toBe(120_000)
+    expect(effectiveMcpTimeoutMs(localCustom, -10)).toBe(120_000)
     expect(effectiveMcpTimeoutMs(localDefault)).toBe(DEFAULT_MCP_TIMEOUT_MS)
     expect(effectiveMcpTimeoutMs(localCustom)).toBe(120_000)
     expect(effectiveMcpTimeoutMs(remoteDefault)).toBe(DEFAULT_MCP_TIMEOUT_MS)

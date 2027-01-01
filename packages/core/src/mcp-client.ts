@@ -6,7 +6,7 @@ import os from "node:os"
 import pkg from "../package.json"
 import { MI_SERVER, MI_TOOL_TIMEOUT_S } from "./delegation"
 import { miDirs, resolveConfigFile } from "./dirs"
-import { buildProcessEnv } from "./drivers/driver-base"
+import { buildProcessEnv, isRecord } from "./drivers/driver-base"
 import { StdioRpc } from "./drivers/stdio-rpc"
 import {
   MCP_PROTOCOL_VERSION,
@@ -15,13 +15,10 @@ import {
   MI_MCP_URL_ENV,
   effectiveMcpTimeoutMs,
   isHttpUrl,
-  isRecord,
   parseMcp,
   resolveMcpCwd,
   type McpServer,
 } from "./mcp"
-
-export { MI_MCP_URL_ENV }
 
 const CLIENT_INFO = { name: "mi-cli", version: pkg.version }
 const MAX_LIST_PAGES = 50
@@ -48,7 +45,7 @@ export interface McpToolCallResult {
   readonly structuredContent?: unknown
 }
 
-export interface JsonRpcResponse {
+interface JsonRpcResponse {
   readonly id?: string | number | null
   readonly result?: Record<string, unknown>
   readonly error?: { readonly code?: number; readonly message?: string }
@@ -73,7 +70,7 @@ export class McpRpcError extends Error {
   }
 }
 
-export interface McpHttpJsonRpcOptions {
+interface McpHttpJsonRpcOptions {
   readonly url: string
   readonly serverName: string
   readonly headers?: Readonly<Record<string, string>>
@@ -84,7 +81,7 @@ export interface McpHttpJsonRpcOptions {
   readonly signal?: AbortSignal
 }
 
-export interface McpHttpJsonRpcResult {
+interface McpHttpJsonRpcResult {
   readonly reply?: JsonRpcResponse
   readonly sessionId?: string
 }
@@ -197,11 +194,16 @@ export function formatMcpToolResult(result: McpToolCallResult): string {
 // ── Transport Internals ──────────────────────────────────────────────────────────────────────
 
 /** Sends a single JSON-RPC 2.0 message over Streamable HTTP (handling JSON and SSE replies, timeouts, and session IDs). */
-export async function sendMcpHttpJsonRpc(options: McpHttpJsonRpcOptions): Promise<McpHttpJsonRpcResult> {
+async function sendMcpHttpJsonRpc(options: McpHttpJsonRpcOptions): Promise<McpHttpJsonRpcResult> {
   const { url, serverName, headers, sessionId, payload, expectReply, timeoutMs, signal } = options
   const controller = new AbortController()
   let timedOut = false
-  const onAbort = () => controller.abort(signal?.reason ?? new Error("Request aborted"))
+  let aborted = false
+  const abortMessage = () => `MCP request to "${serverName}" aborted`
+  const onAbort = () => {
+    aborted = true
+    controller.abort(signal?.reason ?? new Error(abortMessage()))
+  }
   if (signal) {
     if (signal.aborted) onAbort()
     else signal.addEventListener("abort", onAbort, { once: true })
@@ -227,6 +229,7 @@ export async function sendMcpHttpJsonRpc(options: McpHttpJsonRpcOptions): Promis
       signal: controller.signal,
     }).catch((error: unknown) => {
       if (timedOut) throw new Error(timeoutMessage())
+      if (aborted) throw new Error(abortMessage())
       throw new Error(
         `Could not connect to MCP server "${serverName}" (${url}): ${error instanceof Error ? error.message : String(error)}`,
       )
@@ -238,6 +241,7 @@ export async function sendMcpHttpJsonRpc(options: McpHttpJsonRpcOptions): Promis
     if (!response.ok) {
       const body = (await response.text().catch(() => "")).trim()
       if (timedOut) throw new Error(timeoutMessage())
+      if (aborted) throw new Error(abortMessage())
       throw new McpHttpStatusError(
         response.status,
         body,
@@ -265,6 +269,7 @@ export async function sendMcpHttpJsonRpc(options: McpHttpJsonRpcOptions): Promis
     return { reply: parsed, ...session }
   } catch (error) {
     if (timedOut) throw new Error(timeoutMessage())
+    if (aborted) throw new Error(abortMessage())
     throw error
   } finally {
     if (timer) clearTimeout(timer)
@@ -279,10 +284,14 @@ export class McpHttpClient {
 
   constructor(private readonly server: Extract<McpServer, { type: "remote" }>) {}
 
-  async initialize(clientInfo: { readonly name: string; readonly version: string }, timeoutMs: number): Promise<void> {
+  async initialize(
+    clientInfo: { readonly name: string; readonly version: string },
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
     this.sessionId = undefined
-    await this.request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo }, timeoutMs)
-    await this.notify("notifications/initialized", {}, timeoutMs).catch(() => undefined)
+    await this.request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo }, timeoutMs, signal)
+    await this.notify("notifications/initialized", {}, timeoutMs, signal).catch(() => undefined)
   }
 
   async request(
@@ -302,8 +311,8 @@ export class McpHttpClient {
     return isRecord(reply.result) ? reply.result : {}
   }
 
-  async notify(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<void> {
-    await this.send({ jsonrpc: "2.0", method, params }, false, timeoutMs)
+  async notify(method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    await this.send({ jsonrpc: "2.0", method, params }, false, timeoutMs, signal)
   }
 
   private async send(
@@ -348,6 +357,7 @@ export async function openLocalMcpStdio(options: {
     onNotification: () => {},
     onRequest: async () => ({}),
     onExit: () => options.onExit?.(),
+    onCancel: (requestId, _method, reason) => client.notify("notifications/cancelled", { requestId, reason }),
     ...(options.log ? { log: options.log } : {}),
   })
   options.onCreated?.(client)

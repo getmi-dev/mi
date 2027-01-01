@@ -4,14 +4,8 @@ import os from "node:os"
 import path from "node:path"
 import { Core } from "../src/core"
 import { serveMcp, type Delegation } from "../src/delegation"
-import { MI_MCP_PROXY_URL_ENV } from "../src/mcp"
-import {
-  MI_MCP_URL_ENV,
-  callMcpTool,
-  formatMcpToolResult,
-  listMcpTools,
-  resolveMcpServers,
-} from "../src/mcp-client"
+import { MI_MCP_PROXY_URL_ENV, MI_MCP_URL_ENV } from "../src/mcp"
+import { callMcpTool, formatMcpToolResult, listMcpTools, resolveMcpServers } from "../src/mcp-client"
 import { FakeDriver } from "./fake-driver"
 import { writeFakeMcpServer } from "./fixture"
 
@@ -199,69 +193,33 @@ describe("MCP CLI client bridge", () => {
     expect(tools.map((t) => t.name)).toEqual(["streamed"])
   })
 
-  test("local stdio client spawns server, passes env, ignores noise lines, and cleans up", async () => {
-    const dir = makeTemp("mi-mcp-stdio-")
-    const script = path.join(dir, "server.ts")
-    writeFileSync(
-      script,
-      `
-console.log("server booting (non-json log)");
-const decoder = new TextDecoder();
-let buf = "";
-for await (const chunk of Bun.stdin.stream()) {
-  buf += decoder.decode(chunk, { stream: true });
-  let idx = buf.indexOf("\\n");
-  while (idx !== -1) {
-    const line = buf.slice(0, idx).trim();
-    buf = buf.slice(idx + 1);
-    if (line) {
-      const msg = JSON.parse(line);
-      if (msg.method === "initialize") {
-        console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} } } }));
-      } else if (msg.method === "tools/list") {
-        console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { tools: [{ name: "echo", description: "Echo input", inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } }] } }));
-      } else if (msg.method === "tools/call") {
-        const text = (msg.params?.arguments?.text ?? "") + ":" + (process.env.TEST_TAG ?? "");
-        console.log(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text }] } }));
-      }
-    }
-    idx = buf.indexOf("\\n");
-  }
-}
-`,
-    )
+  test("local stdio client spawns server, passes env + cwd, ignores noise lines, and cleans up", async () => {
+    const root = makeTemp("mi-mcp-stdio-")
+    const homeDir = path.join(root, "home")
+    const workDir = path.join(homeDir, "work")
+    mkdirSync(workDir, { recursive: true })
+    const script = writeFakeMcpServer(root, "server.ts")
 
     const local = {
       type: "local" as const,
       name: "echo-srv",
       command: process.execPath,
       args: [script],
-      env: { TEST_TAG: "ok" },
+      env: { BOOT_NOISE: "1", TAG: "ok", SERVER_ONLY: "yes" },
+      cwd: "~/work",
     }
+    const env = { ...process.env, HOME: homeDir, PWD: "/unrelated" }
 
-    const tools = await listMcpTools(local)
-    expect(tools.map((t) => t.name)).toEqual(["echo"])
+    const tools = await listMcpTools(local, undefined, env)
+    expect(tools.map((t) => t.name)).toContain("env")
 
-    const callRes = await callMcpTool(local, "echo", { text: "hello" })
-    expect(formatMcpToolResult(callRes)).toBe("hello:ok")
-  })
-
-  test("local stdio server with cwd spawns in that directory and sets PWD", async () => {
-    const root = makeTemp("mi-mcp-cwd-")
-    const homeDir = path.join(root, "home")
-    const workDir = path.join(homeDir, "work")
-    mkdirSync(workDir, { recursive: true })
-    const script = writeFakeMcpServer(root, "pwd-server.ts")
-
+    const callRes = await callMcpTool(local, "env", {}, undefined, env)
     const expectedDir = realpathSync(workDir)
-    const tildeRes = await callMcpTool(
-      { type: "local", name: "pwd-tilde", command: process.execPath, args: [script], env: {}, cwd: "~/work" },
-      "env",
-      {},
-      undefined,
-      { ...process.env, HOME: homeDir, PWD: "/unrelated" },
-    )
-    expect(JSON.parse(formatMcpToolResult(tildeRes))).toMatchObject({ cwd: expectedDir, pwd: expectedDir })
+    expect(JSON.parse(formatMcpToolResult(callRes))).toMatchObject({
+      cwd: expectedDir,
+      pwd: expectedDir,
+      serverEnv: "yes",
+    })
   })
 
   test("callMcpTool honors server.timeout and explicit timeout override", async () => {
@@ -418,11 +376,12 @@ for await (const chunk of Bun.stdin.stream()) {
       await core.prompt(id, { id: "msg_1", text: "hello", files: [], delivery: "steer" })
       expect(fake.last.input.env?.[MI_MCP_URL_ENV]).toMatch(/^http:\/\/127\.0\.0\.1:45678\/mcp\/[\w-]+$/)
 
-      // When builtinTools is false, MI_MCP_URL is not passed.
+      // When builtinTools is false, MI_MCP_URL is omitted while MI_MCP_PROXY_URL stays exported so servers added later still pool.
       writeFileSync(configFile, JSON.stringify({ builtinTools: false }))
       const { id: s2 } = core.create({ directory: project, harness: "fake", model: "m1", mode: "full-access" })
       await core.prompt(s2, { id: "msg_2", text: "hi", files: [], delivery: "steer" })
-      expect(fake.last.input.env).toBeUndefined()
+      expect(fake.last.input.env?.[MI_MCP_URL_ENV]).toBeUndefined()
+      expect(fake.last.input.env?.[MI_MCP_PROXY_URL_ENV]).toMatch(/^http:\/\/127\.0\.0\.1:45678\/mcp-proxy\/[\w-]+$/)
     } finally {
       await core.close()
     }

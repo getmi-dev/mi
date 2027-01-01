@@ -32,7 +32,7 @@ Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy 
 | `type` | `"local"` \| `"remote"` | stdio process or HTTP server |
 | `command` | `string[]` | local: the command and its arguments |
 | `env` | `object` | local: extra environment variables |
-| `cwd` | `string` | local: working directory (supports `~/`; honored by `mi mcp` and Codex) |
+| `cwd` | `string` | local: working directory (supports `~/`; honored by `mi mcp`, Codex, and Copilot) |
 | `url` | `string` | remote: the server URL |
 | `headers` | `object` | remote: HTTP headers |
 | `timeout` | `number` | default request timeout in ms (honored by `mi mcp`, Claude Code, and Codex) |

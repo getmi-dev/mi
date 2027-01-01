@@ -173,6 +173,7 @@ describe("mi mcp CLI", () => {
     expect((await run(["skill", "install"])).code).toBe(2)
     expect((await run(["call", "docs", "search", "not-json"])).code).toBe(2)
     expect((await run(["call", "docs", "search", "[]"])).code).toBe(2)
+    expect((await run(["call", "docs", "search", "{}", "--timeout", "0.5"])).code).toBe(2)
     expect((await run(["--help"])).code).toBe(0)
   })
 

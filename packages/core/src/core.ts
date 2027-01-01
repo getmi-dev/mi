@@ -852,7 +852,7 @@ export class Core {
     const servers = reserved ? parsedServers.filter((server) => server.name !== MI_SERVER) : parsedServers
     if (!this.mcpEndpoint) return { servers, enabledMiTools: new Set(), miMcp: false, mcpMode }
     const proxyBase = mcpProxyBase(this.mcpEndpoint)
-    const mcpProxyUrl = servers.length > 0 && proxyBase ? `${proxyBase}/${this.mcpToken(record.id)}` : undefined
+    const mcpProxyUrl = proxyBase ? `${proxyBase}/${this.mcpToken(record.id)}` : undefined
     const enabledMiTools = await this.enabledBuiltinTools(record, config)
     const miMcp = enabledMiTools.size > 0
     if (!miMcp) return { servers, enabledMiTools: new Set(), miMcp: false, mcpMode, ...(mcpProxyUrl ? { mcpProxyUrl } : {}) }

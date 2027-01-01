@@ -2,9 +2,6 @@
 // of the harness's own servers; Mi never writes them into a harness's config.
 import os from "node:os"
 import path from "node:path"
-import { isRecord } from "./drivers/driver-base"
-
-export { isRecord }
 
 export const MI_MCP_URL_ENV = "MI_MCP_URL"
 export const MI_MCP_PROXY_URL_ENV = "MI_MCP_PROXY_URL"
@@ -116,7 +113,10 @@ export function resolveMcpCwd(cwd: string, home = os.homedir(), baseDir?: string
 }
 
 export function effectiveMcpTimeoutMs(server: McpServer, explicitTimeoutMs?: number): number {
-  if (explicitTimeoutMs !== undefined) return explicitTimeoutMs
+  if (explicitTimeoutMs !== undefined && Number.isFinite(explicitTimeoutMs)) {
+    const floored = Math.floor(explicitTimeoutMs)
+    if (floored > 0) return floored
+  }
   return server.timeout ?? (server.type === "remote" && server.toolTimeout ? server.toolTimeout * 1000 : DEFAULT_MCP_TIMEOUT_MS)
 }
 
@@ -130,12 +130,10 @@ export function isHttpUrl(value: unknown): value is string {
   }
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string")
 const isStringRecord = (value: unknown) => isRecord(value) && Object.values(value).every((item) => typeof item === "string")
-
-function positiveFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined
-}
 
 function parseOptionalCwd(value: unknown): { ok: true; value?: string } | { ok: false } {
   if (value === undefined) return { ok: true }
@@ -145,9 +143,8 @@ function parseOptionalCwd(value: unknown): { ok: true; value?: string } | { ok: 
 
 function parseOptionalTimeout(value: unknown): { ok: true; value?: number } | { ok: false } {
   if (value === undefined) return { ok: true }
-  const num = positiveFiniteNumber(value)
-  if (num !== undefined) {
-    const floored = Math.floor(num)
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    const floored = Math.floor(value)
     if (floored > 0) return { ok: true, value: floored }
   }
   return { ok: false }

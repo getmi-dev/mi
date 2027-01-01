@@ -4,7 +4,7 @@ import os from "node:os"
 import path from "node:path"
 import type { McpServer } from "../src/mcp"
 import { SessionMcpPool } from "../src/mcp-pool"
-import { waitUntil, writeFakeMcpServer } from "./fixture"
+import { isProcessAlive, waitUntil, writeFakeMcpServer } from "./fixture"
 
 const temps: string[] = []
 const pools: SessionMcpPool[] = []
@@ -20,15 +20,6 @@ function makePool(): SessionMcpPool {
   const pool = new SessionMcpPool()
   pools.push(pool)
   return pool
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
 }
 
 function rpcRequest(body: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Request {
@@ -436,8 +427,18 @@ describe("SessionMcpPool", () => {
     const unknownRes = await pool.serveProxy(rpcRequest({ jsonrpc: "2.0", id: 3, method: "resources/list" }), opts)
     expect(await unknownRes.json()).toMatchObject({ jsonrpc: "2.0", id: 3, error: { code: -32601 } })
 
-    // x-mi-mcp-timeout-ms header overrides timeout for tools/call.
+    // Request with id but missing method returns -32600 Invalid Request (not 202).
+    const missingMethodRes = await pool.serveProxy(rpcRequest({ jsonrpc: "2.0", id: 5 }), opts)
+    expect(missingMethodRes.status).toBe(200)
+    expect(await missingMethodRes.json()).toMatchObject({ jsonrpc: "2.0", id: 5, error: { code: -32600 } })
+
+    // x-mi-mcp-timeout-ms header overrides timeout for tools/call and notifies child via notifications/cancelled.
     const slowServer: McpServer = { type: "local", name: "slow", command: process.execPath, args: [script], env: {} }
+    await pool.serveProxy(rpcRequest({ jsonrpc: "2.0", id: 39, method: "tools/list", params: {} }), {
+      sessionId: "ses_proto",
+      server: slowServer,
+      directory: dir,
+    })
     const timeoutRes = await pool.serveProxy(
       rpcRequest(
         { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "slow", arguments: { delayMs: 250 } } },
@@ -449,9 +450,18 @@ describe("SessionMcpPool", () => {
     const timeoutBody = (await timeoutRes.json()) as { error: { code: number; message: string } }
     expect(timeoutBody.error.code).toBe(-32000)
     expect(timeoutBody.error.message).toMatch(/timed out.*50ms/i)
+
+    const cancelCheck = await pool.serveProxy(
+      rpcRequest({ jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "get", arguments: { key: "x" } } }),
+      { sessionId: "ses_proto", server: slowServer, directory: dir },
+    )
+    const cancelData = JSON.parse(((await cancelCheck.json()) as { result: { content: Array<{ text: string }> } }).result.content[0]!.text) as {
+      cancelled: Array<{ requestId: number; reason: string }>
+    }
+    expect(cancelData.cancelled.some((c) => c.reason === "timeout")).toBe(true)
   })
 
-  test("cold-start initialize uses server timeout (not a fast caller's header) and honors per-caller abort", async () => {
+  test("cold-start initialize honors per-caller timeout and abort without poisoning shared init", async () => {
     const dir = makeTemp("mi-pool-init-")
     const script = writeFakeMcpServer(dir)
     const pool = makePool()
@@ -460,22 +470,61 @@ describe("SessionMcpPool", () => {
       name: "slow-init",
       command: process.execPath,
       args: [script],
-      env: { INIT_DELAY_MS: "80" },
+      env: { INIT_DELAY_MS: "100" },
       timeout: 5_000,
     }
     const opts = { sessionId: "ses_init", server, directory: dir }
     const ac = new AbortController()
     setTimeout(() => ac.abort(), 15)
 
-    // Caller A has a tiny x-mi-mcp-timeout-ms header, Caller B aborts during init, Caller C waits normally.
-    // Neither A's header nor B's abort may poison the shared initialization for C.
+    // Caller A has a 25ms timeout, Caller B aborts at 15ms, Caller C waits normally.
+    // A times out and B aborts promptly, while neither poisons the shared initialization for C.
     const [resA, resB, resC] = await Promise.all([
-      pool.serveProxy(rpcRequest({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { "x-mi-mcp-timeout-ms": "20" }), opts),
+      pool.serveProxy(rpcRequest({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, { "x-mi-mcp-timeout-ms": "25" }), opts),
       pool.serveProxy(rpcRequest({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, {}, ac.signal), opts),
       pool.serveProxy(rpcRequest({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }), opts),
     ])
+    expect(((await resA.json()) as { error?: { message: string } }).error?.message).toMatch(/timed out.*25ms/i)
     expect(((await resB.json()) as { error?: { message: string } }).error?.message).toMatch(/aborted/i)
-    expect(((await resA.json()) as { result?: { tools: Array<{ name: string }> } }).result?.tools.map((t) => t.name)).toContain("get")
     expect(((await resC.json()) as { result?: { tools: Array<{ name: string }> } }).result?.tools.map((t) => t.name)).toContain("get")
+  })
+
+  test("remote HTTP pool surfaces caller abort cleanly and aborts in-flight calls on closeSession", async () => {
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { id?: number; method: string }
+        if (body.method === "initialize") {
+          return Response.json({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} } } })
+        }
+        if (body.method === "notifications/initialized") return new Response(null, { status: 202 })
+        await Bun.sleep(5_000)
+        return Response.json({ jsonrpc: "2.0", id: body.id, result: { content: [{ type: "text", text: "late" }] } })
+      },
+    })
+    servers.push(upstream)
+
+    const pool = makePool()
+    const server: McpServer = { type: "remote", name: "slow-remote", url: `http://127.0.0.1:${upstream.port}/mcp`, headers: {} }
+    const opts = { sessionId: "ses_abort_remote", server, directory: os.tmpdir() }
+
+    const ac = new AbortController()
+    setTimeout(() => ac.abort(), 25)
+    const abortRes = await pool.serveProxy(
+      rpcRequest({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "hang", arguments: {} } }, {}, ac.signal),
+      opts,
+    )
+    const abortMsg = ((await abortRes.json()) as { error?: { message: string } }).error?.message ?? ""
+    expect(abortMsg).toMatch(/aborted/i)
+    expect(abortMsg).not.toMatch(/could not connect/i)
+
+    const closePending = pool.serveProxy(
+      rpcRequest({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "hang", arguments: {} } }),
+      opts,
+    )
+    setTimeout(() => void pool.closeSession("ses_abort_remote"), 25)
+    const closeMsg = ((await (await closePending).json()) as { error?: { message: string } }).error?.message ?? ""
+    expect(closeMsg).toMatch(/aborted|closed/i)
   })
 })

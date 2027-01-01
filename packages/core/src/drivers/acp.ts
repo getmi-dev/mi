@@ -93,13 +93,14 @@ export interface ArgsInput {
   readonly agent?: string
   readonly mcpServers?: ReadonlyArray<McpServer>
   readonly sandbox?: ResolvedSandbox
+  readonly directory?: string
+  readonly baseEnv?: Readonly<Record<string, string>>
 }
 
 /** `agent`: the user's custom agent the process starts as (`--agent`). */
 export interface ConnectInput extends ArgsInput {
   readonly directory: string
   readonly display: boolean
-  readonly baseEnv?: Readonly<Record<string, string>>
   readonly env?: Readonly<Record<string, string>>
 }
 
@@ -359,6 +360,8 @@ export abstract class AcpDriver<R extends AcpRuntime = AcpRuntime> extends BaseD
       env.NO_OPEN_BROWSER = "1"
     }
     const argsInput: ArgsInput = {
+      directory: input.directory,
+      ...(input.baseEnv ? { baseEnv: input.baseEnv } : {}),
       ...(input.agent ? { agent: input.agent } : {}),
       ...(input.mcpServers?.length ? { mcpServers: input.mcpServers } : {}),
       ...(input.sandbox ? { sandbox: input.sandbox } : {}),

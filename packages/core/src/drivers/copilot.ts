@@ -13,7 +13,7 @@
 // and when a compaction finished or the agent went idle.
 import type { ClientApp, SessionNotification } from "@agentclientprotocol/sdk"
 import type { DriverHost, DriverSession, StartInput, ToolCall } from "../driver"
-import type { McpServer } from "../mcp"
+import { resolveMcpCwd, type McpServer } from "../mcp"
 import type { ResolvedSandbox } from "../permissions"
 import { acpMcp, AcpDriver, AcpSession, type AcpRuntime, type ArgsInput, type ElicitationRequest, type ToolUpdate } from "./acp"
 import { acpToolResult, kindTool, namedTool, pick, record, taskTool, toolCall, type AcpToolState } from "./acp-tools"
@@ -50,7 +50,7 @@ export interface CopilotToolIdentity {
 }
 
 /** Formats Mi's local stdio MCP servers for Copilot CLI's `--additional-mcp-config` flag. */
-export function copilotLocalMcpConfig(servers?: ReadonlyArray<McpServer>): string | undefined {
+export function copilotLocalMcpConfig(servers?: ReadonlyArray<McpServer>, home?: string, directory?: string): string | undefined {
   const local = (servers ?? []).filter((server): server is Extract<McpServer, { type: "local" }> => server.type === "local")
   if (local.length === 0) return undefined
   const mcpServers: Record<string, unknown> = {}
@@ -59,6 +59,7 @@ export function copilotLocalMcpConfig(servers?: ReadonlyArray<McpServer>): strin
       type: "local",
       command: server.command,
       args: server.args,
+      ...(server.cwd ? { cwd: resolveMcpCwd(server.cwd, home, directory) } : {}),
       ...(Object.keys(server.env).length ? { env: server.env } : {}),
       tools: ["*"],
     }
@@ -84,7 +85,7 @@ export class CopilotDriver extends AcpDriver {
       out.push("--sandbox")
       for (const dir of input.sandbox.writable) out.push("--add-dir", dir)
     }
-    const localMcp = copilotLocalMcpConfig(input?.mcpServers)
+    const localMcp = copilotLocalMcpConfig(input?.mcpServers, input?.baseEnv?.HOME || undefined, input?.directory)
     if (localMcp) out.push("--additional-mcp-config", localMcp)
     return out
   }

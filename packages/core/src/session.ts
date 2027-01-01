@@ -21,8 +21,7 @@ import type { Attachment, CommandInfo, Driver, DriverEvent, DriverHost, DriverSe
 import { buildProcessEnv } from "./drivers/driver-base"
 import { countEntries, renderHandoff, transcriptMessages } from "./handoff"
 import { newId } from "./ids"
-import { MI_MCP_PROXY_URL_ENV, type HarnessMcpMode, type McpServer } from "./mcp"
-import { MI_MCP_URL_ENV } from "./mcp-client"
+import { MI_MCP_PROXY_URL_ENV, MI_MCP_URL_ENV, type HarnessMcpMode, type McpServer } from "./mcp"
 import {
   blockedMessage,
   describe,

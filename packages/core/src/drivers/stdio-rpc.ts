@@ -102,13 +102,9 @@ export class LineProcess {
     return this.closePromise
   }
 
-  private get maxBytes() {
-    return this.options.maxLineBytes ?? MAX_LINE_BYTES
-  }
-
   private async read() {
     const decoder = new TextDecoder()
-    const limit = this.maxBytes
+    const limit = this.options.maxLineBytes ?? MAX_LINE_BYTES
     let buffer = ""
     let dropping = false
     try {
@@ -195,6 +191,8 @@ export interface StdioRpcOptions {
   /** Answers a request from the server; a throw answers with an error. */
   readonly onRequest: (method: string, params: unknown) => Promise<unknown>
   readonly onExit: (code: number | null, stderr: string) => void
+  /** Called when a pending request is cancelled by per-request timeout or AbortSignal. */
+  readonly onCancel?: (id: number, method: string, reason: "timeout" | "abort") => void
   readonly log?: (message: string, extra?: unknown) => void
   readonly maxLineBytes?: number
   readonly killTimeoutMs?: number
@@ -256,6 +254,7 @@ export class StdioRpc {
           ? setTimeout(() => {
               if (!this.pending.delete(id)) return
               cleanup()
+              this.options.onCancel?.(id, method, "timeout")
               reject(new StdioRpcError(method, { message: `${this.label} request timed out: ${method} (${timeoutMs}ms)` }))
             }, timeoutMs)
           : undefined
@@ -263,6 +262,7 @@ export class StdioRpc {
         ? () => {
             if (!this.pending.delete(id)) return
             cleanup()
+            this.options.onCancel?.(id, method, "abort")
             reject(new StdioRpcError(method, { message: `${this.label} request aborted: ${method}` }))
           }
         : undefined
@@ -340,9 +340,10 @@ export class StdioRpc {
       }
       return
     }
-    const pending = typeof message.id === "number" ? this.pending.get(message.id) : undefined
+    if (typeof message.id !== "number") return
+    const pending = this.pending.get(message.id)
     if (!pending) return
-    this.pending.delete(message.id as number)
+    this.pending.delete(message.id)
     pending.cleanup()
     if (message.error) {
       const errorData: RpcError =

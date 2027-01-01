@@ -125,6 +125,20 @@ describe("Copilot driver", () => {
         fs: { type: "local", command: "npx", args: ["-y", "fs-server"], env: { ROOT: "/p" }, tools: ["*"] },
       },
     })
+    const cwdArgs = new CopilotDriver().args({
+      directory: "/p",
+      baseEnv: { HOME: "/custom-home" },
+      mcpServers: [
+        { type: "local", name: "tilde", command: "srv", args: [], env: {}, cwd: "~/work" },
+        { type: "local", name: "rel", command: "srv", args: [], env: {}, cwd: "tools/mcp" },
+      ],
+    })
+    expect(JSON.parse(cwdArgs[cwdArgs.indexOf("--additional-mcp-config") + 1]!)).toEqual({
+      mcpServers: {
+        tilde: { type: "local", command: "srv", args: [], cwd: path.resolve("/custom-home", "work"), tools: ["*"] },
+        rel: { type: "local", command: "srv", args: [], cwd: path.resolve("/p", "tools/mcp"), tools: ["*"] },
+      },
+    })
     expect(copilotLocalMcpConfig([{ type: "remote", name: "mi", url: "http://127.0.0.1:1/mcp/x", headers: {} }])).toBeUndefined()
   })
 

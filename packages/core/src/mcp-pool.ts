@@ -58,23 +58,49 @@ function parseTimeoutHeader(value: string | null): number | undefined {
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
-function raceAbort<T>(promise: Promise<T>, signal: AbortSignal | undefined, message: string): Promise<T> {
-  if (!signal) return promise
-  if (signal.aborted) return Promise.reject(new Error(message))
+function raceWait<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+  abortMessage: string,
+  timeoutMessage: string,
+): Promise<T> {
+  if (signal?.aborted) return Promise.reject(new Error(abortMessage))
+  if (!signal && timeoutMs <= 0) return promise
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new Error(message))
-    signal.addEventListener("abort", onAbort, { once: true })
+    let settled = false
+    const cleanup = () => {
+      if (timer) clearTimeout(timer)
+      if (signal) signal.removeEventListener("abort", onAbort)
+    }
+    const fail = (message: string) => {
+      if (settled) return
+      settled = true
+      cleanup()
+      reject(new Error(message))
+    }
+    const onAbort = () => fail(abortMessage)
+    const timer = timeoutMs > 0 ? setTimeout(() => fail(timeoutMessage), timeoutMs) : undefined
+    if (signal) signal.addEventListener("abort", onAbort, { once: true })
     promise.then(
       (value) => {
-        signal.removeEventListener("abort", onAbort)
+        if (settled) return
+        settled = true
+        cleanup()
         resolve(value)
       },
       (error) => {
-        signal.removeEventListener("abort", onAbort)
+        if (settled) return
+        settled = true
+        cleanup()
         reject(error)
       },
     )
   })
+}
+
+function combineSignals(primary: AbortSignal, secondary?: AbortSignal): AbortSignal {
+  return secondary ? AbortSignal.any([primary, secondary]) : primary
 }
 
 function serverSignature(server: McpServer, cwd: string): string {
@@ -136,13 +162,27 @@ class LocalPoolEntry implements PoolEntry {
   }
 
   async request(method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
-    const client = await raceAbort(this.ready, signal, `MCP server "${this.server.name}" request aborted: ${method}`)
+    const startedAt = Date.now()
+    const abortMessage = `MCP server "${this.server.name}" request aborted: ${method}`
+    const timeoutMessage = `MCP server "${this.server.name}" request timed out: ${method} (${timeoutMs}ms)`
+    const client = await raceWait(this.ready, signal, timeoutMs, abortMessage, timeoutMessage)
     if (this.closed || !client.running) {
       this.onDead(this)
       throw new StdioRpcError(method, { message: `MCP server "${this.server.name}" is not running` })
     }
-    const result = await client.request<unknown>(method, params, timeoutMs > 0 ? timeoutMs : undefined, signal)
-    return isRecord(result) ? result : {}
+    const remaining = timeoutMs > 0 ? timeoutMs - (Date.now() - startedAt) : undefined
+    if (remaining !== undefined && remaining <= 0) {
+      throw new StdioRpcError(method, { message: timeoutMessage })
+    }
+    try {
+      const result = await client.request<unknown>(method, params, remaining, signal)
+      return isRecord(result) ? result : {}
+    } catch (error) {
+      if (timeoutMs > 0 && error instanceof StdioRpcError && error.message.includes("request timed out:")) {
+        throw new StdioRpcError(method, { message: timeoutMessage })
+      }
+      throw error
+    }
   }
 
   close(): Promise<void> {
@@ -157,6 +197,7 @@ class LocalPoolEntry implements PoolEntry {
 
 class RemotePoolEntry implements PoolEntry {
   private readonly http: McpHttpClient
+  private readonly closeController = new AbortController()
   private closed = false
   private initPromise: Promise<void> | undefined
 
@@ -187,24 +228,43 @@ class RemotePoolEntry implements PoolEntry {
   private async initialize(): Promise<void> {
     if (this.waitBeforeInit) await this.waitBeforeInit.catch(() => undefined)
     if (this.closed) throw new Error(`MCP server "${this.server.name}" was closed`)
-    await this.http.initialize(CLIENT_INFO, effectiveMcpTimeoutMs(this.server))
+    await this.http.initialize(CLIENT_INFO, effectiveMcpTimeoutMs(this.server), this.closeController.signal)
     if (this.closed) throw new Error(`MCP server "${this.server.name}" was closed`)
   }
 
   async request(method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<unknown> {
+    const startedAt = Date.now()
+    const combinedSignal = combineSignals(this.closeController.signal, signal)
     const abortMessage = `MCP server "${this.server.name}" request aborted: ${method}`
-    await raceAbort(this.ensureInitialized(), signal, abortMessage)
+    const timeoutMessage = `MCP request to "${this.server.name}" timed out after ${timeoutMs}ms`
+    const remainingBudget = () => {
+      if (timeoutMs <= 0) return timeoutMs
+      const left = timeoutMs - (Date.now() - startedAt)
+      if (left <= 0) throw new Error(timeoutMessage)
+      return left
+    }
+    const forwardHttp = async () => {
+      try {
+        return await this.http.request(method, params, remainingBudget(), combinedSignal)
+      } catch (error) {
+        if (timeoutMs > 0 && error instanceof Error && /timed out after \d+ms/.test(error.message)) {
+          throw new Error(timeoutMessage)
+        }
+        throw error
+      }
+    }
+    await raceWait(this.ensureInitialized(), combinedSignal, timeoutMs, abortMessage, timeoutMessage)
     const usedSessionId = this.http.sessionId
     try {
-      return await this.http.request(method, params, timeoutMs, signal)
+      return await forwardHttp()
     } catch (error) {
-      if (!this.closed && isSessionExpiredError(error, Boolean(usedSessionId))) {
+      if (!this.closed && !signal?.aborted && isSessionExpiredError(error, Boolean(usedSessionId))) {
         if (this.http.sessionId === usedSessionId) {
           this.initPromise = undefined
           this.http.sessionId = undefined
         }
-        await raceAbort(this.ensureInitialized(), signal, abortMessage)
-        return await this.http.request(method, params, timeoutMs, signal)
+        await raceWait(this.ensureInitialized(), combinedSignal, remainingBudget(), abortMessage, timeoutMessage)
+        return await forwardHttp()
       }
       throw error
     }
@@ -212,6 +272,7 @@ class RemotePoolEntry implements PoolEntry {
 
   close(): Promise<void> {
     this.closed = true
+    this.closeController.abort(new Error(`MCP server "${this.server.name}" was closed`))
     this.http.sessionId = undefined
     this.initPromise = undefined
     return Promise.resolve()
@@ -269,10 +330,15 @@ export class SessionMcpPool {
     headerTimeout: number | undefined,
     signal: AbortSignal,
   ): Promise<Record<string, unknown> | undefined> {
-    if (message.method !== undefined && (typeof message.method !== "string" || !message.method)) {
-      return { jsonrpc: "2.0", id: message.id ?? null, error: { code: -32600, message: "Invalid Request" } }
+    const hasId = message.id !== undefined && message.id !== null
+    const validMethod = typeof message.method === "string" && message.method.length > 0
+    if (!validMethod) {
+      if (hasId || message.method !== undefined) {
+        return { jsonrpc: "2.0", id: message.id ?? null, error: { code: -32600, message: "Invalid Request" } }
+      }
+      return undefined
     }
-    if (message.id === undefined || message.id === null || typeof message.method !== "string") return undefined
+    if (!hasId) return undefined
     const reply = (result: unknown) => ({ jsonrpc: "2.0", id: message.id, result })
     switch (message.method) {
       case "initialize": {
@@ -341,29 +407,23 @@ export class SessionMcpPool {
 
   private getOrCreateEntry(options: ServeProxyOptions): PoolEntry {
     const { sessionId, server, directory, baseEnv, isSessionValid } = options
+    if (isSessionValid && !isSessionValid()) {
+      void this.closeSession(sessionId)
+      throw new Error(`Session "${sessionId}" is no longer active`)
+    }
     const home = baseEnv?.HOME || os.homedir()
     const cwd = server.type === "local" && server.cwd ? resolveMcpCwd(server.cwd, home, directory) : directory
     const signature = serverSignature(server, cwd)
 
     const sessionMap = this.sessions.get(sessionId)
     const existing = sessionMap?.get(server.name)
-    if (existing && existing.signature === signature && existing.alive) {
-      if (isSessionValid && !isSessionValid()) {
-        void this.closeSession(sessionId)
-        throw new Error(`Session "${sessionId}" is no longer active`)
-      }
-      return existing
-    }
+    if (existing && existing.signature === signature && existing.alive) return existing
 
     let prevClose: Promise<void> | undefined
     if (existing) {
       sessionMap!.delete(server.name)
       if (sessionMap!.size === 0) this.sessions.delete(sessionId)
       prevClose = existing.close().catch(() => undefined)
-    }
-
-    if (isSessionValid && !isSessionValid()) {
-      throw new Error(`Session "${sessionId}" is no longer active`)
     }
 
     const onDead = (dead: PoolEntry) => {
@@ -386,11 +446,6 @@ export class SessionMcpPool {
             prevClose,
           )
         : new RemotePoolEntry(signature, server, prevClose)
-
-    if (isSessionValid && !isSessionValid()) {
-      void entry.close().catch(() => undefined)
-      throw new Error(`Session "${sessionId}" is no longer active`)
-    }
 
     if (entry.alive) {
       let map = this.sessions.get(sessionId)
