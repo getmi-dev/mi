@@ -3,7 +3,14 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { Core } from "../src/core"
-import { parseHarnessMcpModes, parseMcp } from "../src/mcp"
+import {
+  DEFAULT_MCP_TIMEOUT_MS,
+  effectiveMcpTimeoutMs,
+  parseHarnessMcpModes,
+  parseMcp,
+  resolveMcpCwd,
+  type McpServer,
+} from "../src/mcp"
 import { FakeDriver } from "./fake-driver"
 
 describe("Mi's MCP servers", () => {
@@ -44,6 +51,79 @@ describe("Mi's MCP servers", () => {
     expect(parseMcp(["server"])).toEqual({ servers: [], invalid: 1 })
     expect(parseMcp("server")).toEqual({ servers: [], invalid: 1 })
     expect(parseMcp(42)).toEqual({ servers: [], invalid: 1 })
+  })
+
+  test("parseMcp accepts optional cwd and timeout and rejects invalid values", () => {
+    expect(
+      parseMcp({
+        localWithOpts: {
+          type: "local",
+          command: ["node", "server.js"],
+          cwd: "  ~/work/srv  ",
+          timeout: 120_000.9,
+        },
+        remoteWithTimeout: {
+          type: "remote",
+          url: "https://example.com/mcp",
+          timeout: 45_000.4,
+        },
+        emptyCwd: { type: "local", command: ["node", "s.js"], cwd: "   " },
+        numCwd: { type: "local", command: ["node", "s.js"], cwd: 123 },
+        zeroTimeout: { type: "local", command: ["node", "s.js"], timeout: 0 },
+        negTimeout: { type: "local", command: ["node", "s.js"], timeout: -50 },
+        fracZeroTimeout: { type: "local", command: ["node", "s.js"], timeout: 0.5 },
+        infTimeout: { type: "remote", url: "https://example.com/mcp", timeout: Number.POSITIVE_INFINITY },
+        nanTimeout: { type: "remote", url: "https://example.com/mcp", timeout: Number.NaN },
+        strTimeout: { type: "remote", url: "https://example.com/mcp", timeout: "60000" },
+      }),
+    ).toEqual({
+      servers: [
+        {
+          type: "local",
+          name: "localWithOpts",
+          command: "node",
+          args: ["server.js"],
+          env: {},
+          cwd: "~/work/srv",
+          timeout: 120_000,
+        },
+        {
+          type: "remote",
+          name: "remoteWithTimeout",
+          url: "https://example.com/mcp",
+          headers: {},
+          timeout: 45_000,
+        },
+      ],
+      invalid: 8,
+    })
+  })
+
+  test("resolveMcpCwd expands ~, ~/..., and ~\\... against home and resolves relative paths against baseDir", () => {
+    const home = path.resolve("/tmp/fake-home")
+    const baseDir = path.resolve("/tmp/workspace/repo")
+    expect(resolveMcpCwd("~", home, baseDir)).toBe(home)
+    expect(resolveMcpCwd("~/projects/app", home, baseDir)).toBe(path.resolve(home, "projects/app"))
+    expect(resolveMcpCwd("~\\projects", home, baseDir)).toBe(path.resolve(home, "projects"))
+    expect(resolveMcpCwd("/var/tmp/mcp", home, baseDir)).toBe(path.resolve("/var/tmp/mcp"))
+    expect(resolveMcpCwd("relative/dir", home)).toBe(path.resolve("relative/dir"))
+    expect(resolveMcpCwd("relative/dir", home, baseDir)).toBe(path.resolve(baseDir, "relative/dir"))
+    expect(resolveMcpCwd("~other/dir", home, baseDir)).toBe(path.resolve(baseDir, "~other/dir"))
+  })
+
+  test("effectiveMcpTimeoutMs prioritizes explicit timeout > server.timeout > toolTimeout > default", () => {
+    const localDefault: McpServer = { type: "local", name: "a", command: "s", args: [], env: {} }
+    const localCustom: McpServer = { ...localDefault, timeout: 120_000 }
+    const remoteDefault: McpServer = { type: "remote", name: "r", url: "https://example.com/mcp", headers: {} }
+    const remoteToolTimeout: McpServer = { ...remoteDefault, toolTimeout: 300 }
+    const remoteBoth: McpServer = { ...remoteToolTimeout, timeout: 90_000 }
+
+    expect(effectiveMcpTimeoutMs(localCustom, 5_000)).toBe(5_000)
+    expect(effectiveMcpTimeoutMs(localDefault)).toBe(DEFAULT_MCP_TIMEOUT_MS)
+    expect(effectiveMcpTimeoutMs(localCustom)).toBe(120_000)
+    expect(effectiveMcpTimeoutMs(remoteDefault)).toBe(DEFAULT_MCP_TIMEOUT_MS)
+    expect(effectiveMcpTimeoutMs(remoteToolTimeout)).toBe(300_000)
+    expect(effectiveMcpTimeoutMs(remoteBoth)).toBe(90_000)
   })
 
   test("parseHarnessMcpModes reads per-harness mcp modes and counts invalid values", () => {

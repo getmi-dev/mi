@@ -191,13 +191,18 @@ describe("StdioRpc (real JSON-RPC 2.0 over stdio)", () => {
       await waitUntil(() => notifications.some((n) => n.method === "peer/event"))
       expect(notifications.find((n) => n.method === "peer/event")?.params).toEqual({ ping: 1 })
 
-      // Per-request timeout.
-      await expect(rpc.request("hang", {}, 40)).rejects.toThrow(/timed out: hang/)
+      // Per-request timeout and AbortSignal cancellation.
+      await expect(rpc.request("hang", {}, 40)).rejects.toThrow(/timed out: hang \(40ms\)/)
+      const ac = new AbortController()
+      const abortedReq = rpc.request("hang", {}, undefined, ac.signal)
+      ac.abort()
+      await expect(abortedReq).rejects.toThrow(/request aborted: hang/)
+      await expect(rpc.request("hang", {}, undefined, AbortSignal.abort())).rejects.toThrow(/request aborted: hang/)
 
       // Mid-flight crash rejects pending requests and reports exit code + stderr.
       const inFlight = rpc.request("hang", {})
       rpc.notify("crash")
-      await expect(inFlight).rejects.toThrow(/Peer exited/)
+      await expect(inFlight).rejects.toThrow(/Peer exited \(code 7\): fatal boom/)
       await waitUntil(() => exit !== undefined)
       expect(exit).toEqual({ code: 7, stderr: "fatal boom" })
       await expect(rpc.request("echo", {})).rejects.toThrow(/not running/)

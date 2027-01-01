@@ -2,11 +2,12 @@
 // and short-lived CLI probing. Kept intentionally minimal so harness-specific logic stays in each driver.
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from "diff"
 import type { Driver, DriverHost, DriverSession, HarnessStatus, ModelInfo, StartInput, ToolCall } from "../driver"
+import { MI_MCP_PROXY_URL_ENV, MI_MCP_URL_ENV } from "../mcp"
 
 export const DEFAULT_PROBE_TIMEOUT_MS = 20_000
 
 /** Internal Mi daemon/session variables and stale shell state that must not leak into child processes. */
-const STRIPPED_PROCESS_ENV = ["MI_MCP_URL", "MI_RELOAD_FILE", "MI_BUILD", "OLDPWD"] as const
+const STRIPPED_PROCESS_ENV = [MI_MCP_URL_ENV, MI_MCP_PROXY_URL_ENV, "MI_RELOAD_FILE", "MI_BUILD", "OLDPWD"] as const
 
 /**
  * Builds the base environment for a child process running in `directory`.
@@ -14,7 +15,10 @@ const STRIPPED_PROCESS_ENV = ["MI_MCP_URL", "MI_RELOAD_FILE", "MI_BUILD", "OLDPW
  * originally started the shared host), strips Mi-internal vars and stale `OLDPWD`, and aligns `PWD`
  * with `directory` so tools/harnesses inspecting `$PWD` match `process.cwd()`.
  */
-export function buildProcessEnv(directory: string, baseEnv?: Readonly<Record<string, string>>): Record<string, string> {
+export function buildProcessEnv(
+  directory: string,
+  baseEnv?: NodeJS.ProcessEnv | Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
   const source = baseEnv ?? process.env
   const out: Record<string, string> = {}
   for (const [key, value] of Object.entries(source)) {

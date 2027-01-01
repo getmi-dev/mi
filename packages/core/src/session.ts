@@ -21,7 +21,7 @@ import type { Attachment, CommandInfo, Driver, DriverEvent, DriverHost, DriverSe
 import { buildProcessEnv } from "./drivers/driver-base"
 import { countEntries, renderHandoff, transcriptMessages } from "./handoff"
 import { newId } from "./ids"
-import type { HarnessMcpMode, McpServer } from "./mcp"
+import { MI_MCP_PROXY_URL_ENV, type HarnessMcpMode, type McpServer } from "./mcp"
 import { MI_MCP_URL_ENV } from "./mcp-client"
 import {
   blockedMessage,
@@ -52,8 +52,8 @@ export interface SessionDeps {
   sandbox?(access: "full" | "project"): Promise<ResolvedSandbox>
   /** Persists user-approved permission rules to `.mi/permissions.local.json` or `config.json`. */
   persistPermission?(scope: "project" | "global", directory: string, entries: ReadonlyArray<Rule>): void
-  /** Mi's own MCP servers and the harness's MCP mode, read when a harness session starts. */
-  mcpServers(): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp?: boolean; mcpMode?: HarnessMcpMode }>
+  /** Mi's own MCP servers, the harness's MCP mode, and optional session proxy base URL, read when a harness session starts. */
+  mcpServers(): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp?: boolean; mcpMode?: HarnessMcpMode; mcpProxyUrl?: string }>
   /** The user's custom agent by name, as `harness` gets it; undefined when there is none of that name. */
   customAgent?(name: string, harness: string): Promise<StartAgent | undefined>
   /** A harness reported its plan's usage windows. */
@@ -884,11 +884,14 @@ export class LiveSession {
     const customAgent = agent ? await this.deps.customAgent?.(agent, record.harness) : undefined
     if (agent && !customAgent)
       this.apply({ type: "notice", level: "warning", text: `Agent ${agent} was not found; ${driver.name} runs without it` }, record.harness)
-    const { servers: resolvedMcpServers, enabledMiTools, miMcp, mcpMode = "native" } = await this.deps.mcpServers()
+    const { servers: resolvedMcpServers, enabledMiTools, miMcp, mcpMode = "native", mcpProxyUrl } = await this.deps.mcpServers()
     const builtInMiServer = resolvedMcpServers.find(
       (server): server is Extract<McpServer, { type: "remote" }> => server.type === "remote" && server.builtInMi === true,
     )
-    const sessionEnv = miMcp && builtInMiServer ? { [MI_MCP_URL_ENV]: builtInMiServer.url } : undefined
+    const envOverrides: Record<string, string> = {}
+    if (miMcp && builtInMiServer) envOverrides[MI_MCP_URL_ENV] = builtInMiServer.url
+    if (mcpProxyUrl) envOverrides[MI_MCP_PROXY_URL_ENV] = mcpProxyUrl
+    const sessionEnv = Object.keys(envOverrides).length > 0 ? envOverrides : undefined
     const nativeMcp = mcpMode !== "cli"
     const mcpServers = nativeMcp ? resolvedMcpServers : []
     const access = record.mode === "full-access" ? "full" : "project"

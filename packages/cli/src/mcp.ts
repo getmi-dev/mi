@@ -229,7 +229,9 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
     if (rendered) out(rendered)
     return 0
   } catch (error) {
-    err(`mi mcp: ${error instanceof Error ? error.message : String(error)}`)
+    const raw = error instanceof Error ? error.message : String(error)
+    const message = /timed out/i.test(raw) && !raw.includes("--timeout") ? `${raw} (pass --timeout <ms> to wait longer)` : raw
+    err(`mi mcp: ${message}`)
     return 1
   }
 }

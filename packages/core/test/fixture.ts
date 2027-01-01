@@ -136,3 +136,77 @@ export function isolatedSubprocessEnv(miHome: string, overrides: Record<string, 
     ...overrides,
   }
 }
+
+/** Writes a reusable stateful stdio MCP server script for `mcp-client`, `mcp-pool`, and `session` tests. */
+export function writeFakeMcpServer(dir: string, name = "fake-mcp.ts"): string {
+  const script = path.join(dir, name)
+  fs.writeFileSync(
+    script,
+    `
+const state = new Map<string, string>();
+let calls = 0;
+const decoder = new TextDecoder();
+let buf = "";
+for await (const chunk of Bun.stdin.stream()) {
+  buf += decoder.decode(chunk, { stream: true });
+  let nl = buf.indexOf("\\n");
+  while (nl !== -1) {
+    const line = buf.slice(0, nl).trim();
+    buf = buf.slice(nl + 1);
+    if (line) {
+      const msg = JSON.parse(line);
+      if (msg.method === "initialize") {
+        const initDelay = Number(process.env.INIT_DELAY_MS ?? 0);
+        if (initDelay > 0) await Bun.sleep(initDelay);
+        console.log(JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: { protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1.0.0" } },
+        }));
+      } else if (msg.method === "tools/list") {
+        console.log(JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: { tools: [{ name: "set" }, { name: "get" }, { name: "env" }, { name: "crash" }, { name: "slow" }] },
+        }));
+      } else if (msg.method === "tools/call") {
+        const tool = msg.params?.name;
+        const args = msg.params?.arguments ?? {};
+        calls++;
+        const reply = (text: string) => console.log(JSON.stringify({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: { content: [{ type: "text", text }] },
+        }));
+        if (tool === "set") {
+          state.set(String(args.key), String(args.value));
+          reply(JSON.stringify({ pid: process.pid, calls, tag: process.env.TAG ?? "" }));
+        } else if (tool === "get") {
+          reply(JSON.stringify({ pid: process.pid, calls, value: state.get(String(args.key)) ?? null, tag: process.env.TAG ?? "" }));
+        } else if (tool === "env") {
+          reply(JSON.stringify({
+            pid: process.pid,
+            cwd: process.cwd(),
+            pwd: process.env.PWD ?? null,
+            oldpwd: process.env.OLDPWD ?? null,
+            miMcpUrl: process.env.MI_MCP_URL ?? null,
+            miProxyUrl: process.env.MI_MCP_PROXY_URL ?? null,
+            custom: process.env.CUSTOM_VAR ?? null,
+            serverEnv: process.env.SERVER_ONLY ?? null,
+          }));
+        } else if (tool === "crash") {
+          console.error("fatal boom from child");
+          process.exit(42);
+        } else if (tool === "slow") {
+          await Bun.sleep(Number(args.delayMs ?? 200));
+          reply("slow-ok");
+        }
+      }
+    }
+    nl = buf.indexOf("\\n");
+  }
+}
+`,
+  )
+  return script
+}

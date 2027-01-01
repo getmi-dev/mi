@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { Core } from "../src/core"
 import { serveMcp, type Delegation } from "../src/delegation"
+import { MI_MCP_PROXY_URL_ENV } from "../src/mcp"
 import {
   MI_MCP_URL_ENV,
   callMcpTool,
@@ -12,6 +13,7 @@ import {
   resolveMcpServers,
 } from "../src/mcp-client"
 import { FakeDriver } from "./fake-driver"
+import { writeFakeMcpServer } from "./fixture"
 
 const temps: string[] = []
 const servers: Array<ReturnType<typeof Bun.serve>> = []
@@ -164,7 +166,7 @@ describe("MCP CLI client bridge", () => {
     expect(formatMcpToolResult(callRes)).toBe("called:second")
   })
 
-  test("HTTP SSE client resolves immediately on matching JSON-RPC id even when stream stays open", async () => {
+  test("HTTP SSE client ignores server->client requests with colliding id and resolves on matching reply even when stream stays open", async () => {
     const encoder = new TextEncoder()
     const http = Bun.serve({
       port: 0,
@@ -175,10 +177,16 @@ describe("MCP CLI client bridge", () => {
           body.method === "initialize"
             ? { jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} } } }
             : { jsonrpc: "2.0", id: body.id, result: { tools: [{ name: "streamed", description: "Fast SSE reply" }] } }
-        // Keep the SSE stream intentionally open after sending the matching response.
+        // Emit a server->client request with the same id first, then the actual reply, keeping the stream open.
+        const serverRequest = { jsonrpc: "2.0", id: body.id, method: "sampling/createMessage", params: {} }
         const stream = new ReadableStream<Uint8Array>({
           start(controller) {
-            controller.enqueue(encoder.encode(`event: message\ndata: ${JSON.stringify(reply)}\n\n`))
+            controller.enqueue(
+              encoder.encode(
+                `event: message\ndata: ${JSON.stringify(serverRequest)}\n\n` +
+                  `event: message\ndata: ${JSON.stringify(reply)}\n\n`,
+              ),
+            )
           },
         })
         return new Response(stream, { headers: { "content-type": "text/event-stream" } })
@@ -236,6 +244,156 @@ for await (const chunk of Bun.stdin.stream()) {
 
     const callRes = await callMcpTool(local, "echo", { text: "hello" })
     expect(formatMcpToolResult(callRes)).toBe("hello:ok")
+  })
+
+  test("local stdio server with cwd spawns in that directory and sets PWD", async () => {
+    const root = makeTemp("mi-mcp-cwd-")
+    const homeDir = path.join(root, "home")
+    const workDir = path.join(homeDir, "work")
+    mkdirSync(workDir, { recursive: true })
+    const script = writeFakeMcpServer(root, "pwd-server.ts")
+
+    const expectedDir = realpathSync(workDir)
+    const tildeRes = await callMcpTool(
+      { type: "local", name: "pwd-tilde", command: process.execPath, args: [script], env: {}, cwd: "~/work" },
+      "env",
+      {},
+      undefined,
+      { ...process.env, HOME: homeDir, PWD: "/unrelated" },
+    )
+    expect(JSON.parse(formatMcpToolResult(tildeRes))).toMatchObject({ cwd: expectedDir, pwd: expectedDir })
+  })
+
+  test("callMcpTool honors server.timeout and explicit timeout override", async () => {
+    const http = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { id?: number; method: string }
+        if (body.method === "initialize") {
+          return Response.json({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} } } })
+        }
+        if (body.method === "notifications/initialized") return new Response(null, { status: 202 })
+        if (body.method === "tools/call") {
+          await Bun.sleep(100)
+          return Response.json({ jsonrpc: "2.0", id: body.id, result: { content: [{ type: "text", text: "done" }] } })
+        }
+        return new Response("bad", { status: 400 })
+      },
+    })
+    servers.push(http)
+
+    const remote = {
+      type: "remote" as const,
+      name: "slow-srv",
+      url: `http://127.0.0.1:${http.port}/`,
+      headers: {},
+      timeout: 40,
+    }
+
+    await expect(callMcpTool(remote, "slow", {})).rejects.toThrow(/timed out after 40ms/)
+    expect(formatMcpToolResult(await callMcpTool(remote, "slow", {}, 500))).toBe("done")
+  })
+
+  test("MI_MCP_PROXY_URL routes non-mi local and remote servers over HTTP with timeout header while keeping mi direct", async () => {
+    const proxyRequests: Array<{ path: string; method: string; timeoutHeader: string | null }> = []
+    const proxyServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { id?: number; method: string; params?: Record<string, unknown> }
+        const pathname = new URL(request.url).pathname
+        proxyRequests.push({ path: pathname, method: body.method, timeoutHeader: request.headers.get("x-mi-mcp-timeout-ms") })
+        if (body.method === "initialize") {
+          return Response.json({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} } } })
+        }
+        if (body.method === "notifications/initialized") return new Response(null, { status: 202 })
+        if (body.method === "tools/list") {
+          return Response.json({ jsonrpc: "2.0", id: body.id, result: { tools: [{ name: "proxied" }] } })
+        }
+        if (body.method === "tools/call") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { content: [{ type: "text", text: `via-proxy:${pathname}:${String(body.params?.name)}` }] },
+          })
+        }
+        return new Response("bad", { status: 400 })
+      },
+    })
+    servers.push(proxyServer)
+
+    let directRemoteHits = 0
+    const directRemoteServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch() {
+        directRemoteHits++
+        return new Response("should not be called directly", { status: 500 })
+      },
+    })
+    servers.push(directRemoteServer)
+
+    let directMiHits = 0
+    const miServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        directMiHits++
+        return serveMcp(request, {
+          harness: "copilot",
+          harnesses: [],
+          readSession: () => "direct-mi",
+        })
+      },
+    })
+    servers.push(miServer)
+
+    const env = {
+      [MI_MCP_PROXY_URL_ENV]: `http://127.0.0.1:${proxyServer.port}/mcp-proxy/tok/`,
+    }
+
+    // Local server should go through the proxy without ever spawning its command.
+    const local = {
+      type: "local" as const,
+      name: "browse",
+      command: "command-that-does-not-exist-when-proxied",
+      args: [],
+      env: {},
+      timeout: 45_000,
+    }
+    const localTools = await listMcpTools(local, undefined, env)
+    expect(localTools.map((t) => t.name)).toEqual(["proxied"])
+    expect(proxyRequests.some((r) => r.path === "/mcp-proxy/tok/browse" && r.method === "tools/list" && r.timeoutHeader === "45000")).toBe(true)
+
+    const localCall = await callMcpTool(local, "run", {}, undefined, env)
+    expect(formatMcpToolResult(localCall)).toBe("via-proxy:/mcp-proxy/tok/browse:run")
+    expect(proxyRequests.some((r) => r.path === "/mcp-proxy/tok/browse" && r.method === "tools/call" && r.timeoutHeader === "45000")).toBe(true)
+
+    // Remote non-mi server should also route through the proxy with explicit timeout override.
+    const remote = {
+      type: "remote" as const,
+      name: "docs",
+      url: `http://127.0.0.1:${directRemoteServer.port}/mcp`,
+      headers: {},
+    }
+    const remoteCall = await callMcpTool(remote, "search", {}, 12_345, env)
+    expect(formatMcpToolResult(remoteCall)).toBe("via-proxy:/mcp-proxy/tok/docs:search")
+    expect(proxyRequests.some((r) => r.path === "/mcp-proxy/tok/docs" && r.method === "tools/call" && r.timeoutHeader === "12345")).toBe(true)
+    expect(directRemoteHits).toBe(0)
+
+    // Built-in `mi` server must bypass the proxy and hit MI_MCP_URL directly.
+    const mi = {
+      type: "remote" as const,
+      name: "mi",
+      url: `http://127.0.0.1:${miServer.port}/mcp/tok`,
+      headers: {},
+      builtInMi: true as const,
+    }
+    const miCall = await callMcpTool(mi, "session_read", {}, undefined, env)
+    expect(formatMcpToolResult(miCall)).toBe("direct-mi")
+    expect(directMiHits).toBeGreaterThan(0)
+    expect(proxyRequests.some((r) => r.path.endsWith("/mi"))).toBe(false)
   })
 
   test("Core passes MI_MCP_URL to top-level sessions and omits it when builtinTools is false", async () => {

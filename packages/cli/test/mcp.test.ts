@@ -175,4 +175,47 @@ describe("mi mcp CLI", () => {
     expect((await run(["call", "docs", "search", "[]"])).code).toBe(2)
     expect((await run(["--help"])).code).toBe(0)
   })
+
+  test("timeout error includes --timeout <ms> hint", async () => {
+    const envDir = makeEnv()
+    const slowServer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const body = (await request.json()) as { id?: number; method: string }
+        if (body.method === "initialize") {
+          return Response.json({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-11-25", capabilities: { tools: {} } } })
+        }
+        if (body.method === "notifications/initialized") return new Response(null, { status: 202 })
+        await Bun.sleep(300)
+        return Response.json({ jsonrpc: "2.0", id: body.id, result: { content: [{ type: "text", text: "late" }] } })
+      },
+    })
+    servers.push(slowServer)
+
+    writeFileSync(
+      envDir.configFile,
+      JSON.stringify({
+        mcp: {
+          slow: { type: "remote", url: `http://127.0.0.1:${slowServer.port}/mcp`, timeout: 50 },
+        },
+      }),
+    )
+
+    const out: string[] = []
+    const err: string[] = []
+    const code = await runMcp(["call", "slow", "hang", "{}"], {
+      configDir: envDir.configDir,
+      configFile: envDir.configFile,
+      home: envDir.home,
+      env: { HOME: envDir.home },
+      stdout: (line) => out.push(line),
+      stderr: (line) => err.push(line),
+    })
+
+    expect(code).toBe(1)
+    const stderr = err.join("\n")
+    expect(stderr).toMatch(/timed out/i)
+    expect(stderr).toContain("(pass --timeout <ms> to wait longer)")
+  })
 })

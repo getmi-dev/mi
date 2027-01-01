@@ -1,8 +1,10 @@
 // Shared line-framed stdio subprocess and JSON-RPC 2.0 client over stdio.
-// Used by Codex (`codex app-server`).
+// Used by Codex (`codex app-server`) and local stdio MCP servers.
 import type { Subprocess } from "bun"
 
 const STDERR_KEPT = 4_000
+const EXIT_STDERR_LIMIT = 1_000
+const EXIT_DRAIN_MS = 250
 const MAX_LINE_BYTES = 16 * 1024 * 1024
 
 export interface LineProcessOptions {
@@ -24,6 +26,7 @@ export class LineProcess {
   private readonly proc: Subprocess<"pipe", "pipe", "pipe">
   private stderr = ""
   private exited = false
+  private closePromise?: Promise<void>
 
   constructor(private readonly options: LineProcessOptions) {
     this.proc = Bun.spawn([...options.command], {
@@ -37,7 +40,14 @@ export class LineProcess {
     const stderrDone = this.readErrors()
     void this.proc.exited.then(async (code) => {
       this.exited = true
-      await Promise.allSettled([stdoutDone, stderrDone])
+      let drainTimer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        Promise.allSettled([stdoutDone, stderrDone]),
+        new Promise<void>((resolve) => {
+          drainTimer = setTimeout(resolve, EXIT_DRAIN_MS)
+        }),
+      ])
+      if (drainTimer) clearTimeout(drainTimer)
       options.onExit(code, this.stderr)
     })
   }
@@ -70,20 +80,35 @@ export class LineProcess {
     return this.writeLine(JSON.stringify(message))
   }
 
-  async close() {
-    if (this.exited) return
-    try {
-      this.proc.stdin.end()
-    } catch {}
-    this.proc.kill()
-    const killed = setTimeout(() => this.proc.kill("SIGKILL"), this.options.killTimeoutMs ?? 3_000)
-    await this.proc.exited
-    clearTimeout(killed)
+  close(): Promise<void> {
+    if (this.exited) return Promise.resolve()
+    if (this.closePromise) return this.closePromise
+    this.closePromise = (async () => {
+      try {
+        this.proc.stdin.end()
+      } catch {}
+      this.proc.kill()
+      const killed = setTimeout(() => {
+        try {
+          this.proc.kill("SIGKILL")
+        } catch {}
+      }, this.options.killTimeoutMs ?? 3_000)
+      try {
+        await this.proc.exited
+      } finally {
+        clearTimeout(killed)
+      }
+    })()
+    return this.closePromise
+  }
+
+  private get maxBytes() {
+    return this.options.maxLineBytes ?? MAX_LINE_BYTES
   }
 
   private async read() {
     const decoder = new TextDecoder()
-    const limit = this.options.maxLineBytes ?? MAX_LINE_BYTES
+    const limit = this.maxBytes
     let buffer = ""
     let dropping = false
     try {
@@ -179,7 +204,7 @@ interface PendingRequest {
   readonly method: string
   readonly resolve: (value: unknown) => void
   readonly reject: (error: Error) => void
-  readonly timer?: ReturnType<typeof setTimeout>
+  readonly cleanup: () => void
 }
 
 export class StdioRpc {
@@ -197,9 +222,12 @@ export class StdioRpc {
       ...(options.env ? { env: options.env } : {}),
       onLine: (line) => this.receive(line),
       onExit: (code, stderr) => {
-        for (const { method, reject, timer } of this.pending.values()) {
-          if (timer) clearTimeout(timer)
-          reject(new StdioRpcError(method, { message: `${this.label} exited` }))
+        const tail = stderr.trim().slice(-EXIT_STDERR_LIMIT)
+        const codePart = code !== null ? ` (code ${code})` : ""
+        const message = tail ? `${this.label} exited${codePart}: ${tail}` : `${this.label} exited${codePart}`
+        for (const { method, reject, cleanup } of this.pending.values()) {
+          cleanup()
+          reject(new StdioRpcError(method, { message }))
         }
         this.pending.clear()
         options.onExit(code, stderr)
@@ -218,24 +246,38 @@ export class StdioRpc {
     return this.proc.stderrTail
   }
 
-  request<T>(method: string, params: unknown, timeoutMs?: number): Promise<T> {
+  request<T>(method: string, params?: unknown, timeoutMs?: number, signal?: AbortSignal): Promise<T> {
     if (!this.proc.running) return Promise.reject(new StdioRpcError(method, { message: `${this.label} is not running` }))
+    if (signal?.aborted) return Promise.reject(new StdioRpcError(method, { message: `${this.label} request aborted: ${method}` }))
     const id = ++this.sequence
     return new Promise<T>((resolve, reject) => {
       const timer =
         timeoutMs !== undefined
           ? setTimeout(() => {
               if (!this.pending.delete(id)) return
-              reject(new StdioRpcError(method, { message: `${this.label} request timed out: ${method}` }))
+              cleanup()
+              reject(new StdioRpcError(method, { message: `${this.label} request timed out: ${method} (${timeoutMs}ms)` }))
             }, timeoutMs)
           : undefined
-      this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, ...(timer ? { timer } : {}) })
+      const onAbort = signal
+        ? () => {
+            if (!this.pending.delete(id)) return
+            cleanup()
+            reject(new StdioRpcError(method, { message: `${this.label} request aborted: ${method}` }))
+          }
+        : undefined
+      const cleanup = () => {
+        if (timer) clearTimeout(timer)
+        if (onAbort) signal?.removeEventListener("abort", onAbort)
+      }
+      if (onAbort) signal?.addEventListener("abort", onAbort, { once: true })
+      this.pending.set(id, { method, resolve: resolve as (value: unknown) => void, reject, cleanup })
       const frame = this.options.jsonrpcVersion
         ? { jsonrpc: "2.0", id, method, ...(params === undefined ? {} : { params }) }
         : { id, method, params }
       if (!this.proc.writeJson(frame)) {
         if (this.pending.delete(id)) {
-          if (timer) clearTimeout(timer)
+          cleanup()
           reject(new StdioRpcError(method, { message: `Failed to write to ${this.label}` }))
         }
       }
@@ -265,8 +307,8 @@ export class StdioRpc {
       this.options.log?.(`${this.label.toLowerCase()} sent a non-object JSON message`, { line: line.slice(0, 200) })
       return
     }
-    const message = parsed as { id?: number | string; method?: string; params?: unknown; result?: unknown; error?: RpcError }
-    if (typeof message.method === "string" && message.id !== undefined) {
+    const message = parsed as { id?: number | string | null; method?: string; params?: unknown; result?: unknown; error?: RpcError }
+    if (typeof message.method === "string" && message.id !== undefined && message.id !== null) {
       const id = message.id
       const method = message.method
       Promise.resolve()
@@ -274,7 +316,9 @@ export class StdioRpc {
         .then(
           (result) =>
             this.proc.writeJson(
-              this.options.jsonrpcVersion ? { jsonrpc: "2.0", id, result: result ?? {} } : { id, result: result ?? {} },
+              this.options.jsonrpcVersion
+                ? { jsonrpc: "2.0", id, result: result ?? {} }
+                : { id, result: result ?? {} },
             ),
           (error: unknown) =>
             this.proc.writeJson(
@@ -299,8 +343,15 @@ export class StdioRpc {
     const pending = typeof message.id === "number" ? this.pending.get(message.id) : undefined
     if (!pending) return
     this.pending.delete(message.id as number)
-    if (pending.timer) clearTimeout(pending.timer)
-    if (message.error) pending.reject(new StdioRpcError(pending.method, message.error))
-    else pending.resolve(message.result)
+    pending.cleanup()
+    if (message.error) {
+      const errorData: RpcError =
+        typeof message.error === "object" && typeof message.error.message === "string"
+          ? message.error
+          : { message: String(message.error) }
+      pending.reject(new StdioRpcError(pending.method, errorData))
+    } else {
+      pending.resolve(message.result)
+    }
   }
 }
