@@ -217,13 +217,22 @@ export const Info = Schema.Struct({
         Schema.Struct({
           type: Schema.Literal("local"),
           command: Schema.Array(Schema.String).annotate({ description: "The command and its arguments" }),
+          cwd: Schema.optional(Schema.String).annotate({
+            description: "Working directory for the local server (supports ~)",
+          }),
           env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+          timeout: Schema.optional(Schema.Number).annotate({
+            description: "Default request timeout in milliseconds",
+          }),
           enabled: Schema.optional(Schema.Boolean),
         }),
         Schema.Struct({
           type: Schema.Literal("remote"),
           url: Schema.String.annotate({ description: "A streamable HTTP MCP endpoint" }),
           headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+          timeout: Schema.optional(Schema.Number).annotate({
+            description: "Default request timeout in milliseconds",
+          }),
           enabled: Schema.optional(Schema.Boolean),
         }),
       ]),

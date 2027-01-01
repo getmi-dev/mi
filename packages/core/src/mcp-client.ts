@@ -6,15 +6,23 @@ import os from "node:os"
 import pkg from "../package.json"
 import { MI_SERVER, MI_TOOL_TIMEOUT_S } from "./delegation"
 import { miDirs, resolveConfigFile } from "./dirs"
+import { buildProcessEnv, isRecord } from "./drivers/driver-base"
 import { StdioRpc } from "./drivers/stdio-rpc"
-import { isHttpUrl, isRecord, parseMcp, type McpServer } from "./mcp"
+import {
+  MCP_PROTOCOL_VERSION,
+  MCP_PROXY_TIMEOUT_HEADER,
+  MI_MCP_PROXY_URL_ENV,
+  MI_MCP_URL_ENV,
+  effectiveMcpTimeoutMs,
+  isHttpUrl,
+  parseMcp,
+  resolveMcpCwd,
+  type McpServer,
+} from "./mcp"
 
-export const MI_MCP_URL_ENV = "MI_MCP_URL"
-
-const PROTOCOL_VERSION = "2025-11-25"
 const CLIENT_INFO = { name: "mi-cli", version: pkg.version }
-const DEFAULT_TIMEOUT_MS = 60_000
 const MAX_LIST_PAGES = 50
+const PROXY_TIMEOUT_GRACE_MS = 5_000
 
 export interface McpToolInfo {
   readonly name: string
@@ -41,6 +49,41 @@ interface JsonRpcResponse {
   readonly id?: string | number | null
   readonly result?: Record<string, unknown>
   readonly error?: { readonly code?: number; readonly message?: string }
+}
+
+export class McpHttpStatusError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: string,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export class McpRpcError extends Error {
+  constructor(
+    readonly code: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+interface McpHttpJsonRpcOptions {
+  readonly url: string
+  readonly serverName: string
+  readonly headers?: Readonly<Record<string, string>>
+  readonly sessionId?: string
+  readonly payload: Record<string, unknown>
+  readonly expectReply: boolean
+  readonly timeoutMs: number
+  readonly signal?: AbortSignal
+}
+
+interface McpHttpJsonRpcResult {
+  readonly reply?: JsonRpcResponse
+  readonly sessionId?: string
 }
 
 interface RpcSession {
@@ -84,7 +127,8 @@ export async function listMcpTools(
   timeoutMs?: number,
   env?: NodeJS.ProcessEnv,
 ): Promise<McpToolInfo[]> {
-  return withMcpClient(server, timeoutMs, env, async (rpc) => {
+  const effectiveTimeout = effectiveMcpTimeoutMs(server, timeoutMs)
+  return withMcpClient(server, effectiveTimeout, env, async (rpc) => {
     const tools: McpToolInfo[] = []
     let cursor: string | undefined
     for (let page = 0; page < MAX_LIST_PAGES; page++) {
@@ -114,7 +158,8 @@ export async function callMcpTool(
   timeoutMs?: number,
   env?: NodeJS.ProcessEnv,
 ): Promise<McpToolCallResult> {
-  return withMcpClient(server, timeoutMs, env, async (rpc) => {
+  const effectiveTimeout = effectiveMcpTimeoutMs(server, timeoutMs)
+  return withMcpClient(server, effectiveTimeout, env, async (rpc) => {
     const result = await rpc.request("tools/call", { name: toolName, arguments: args })
     const content = (Array.isArray(result.content) ? result.content : [])
       .filter(isRecord)
@@ -148,15 +193,207 @@ export function formatMcpToolResult(result: McpToolCallResult): string {
 
 // ── Transport Internals ──────────────────────────────────────────────────────────────────────
 
+/** Sends a single JSON-RPC 2.0 message over Streamable HTTP (handling JSON and SSE replies, timeouts, and session IDs). */
+async function sendMcpHttpJsonRpc(options: McpHttpJsonRpcOptions): Promise<McpHttpJsonRpcResult> {
+  const { url, serverName, headers, sessionId, payload, expectReply, timeoutMs, signal } = options
+  const controller = new AbortController()
+  let timedOut = false
+  let aborted = false
+  const abortMessage = () => `MCP request to "${serverName}" aborted`
+  const onAbort = () => {
+    aborted = true
+    controller.abort(signal?.reason ?? new Error(abortMessage()))
+  }
+  if (signal) {
+    if (signal.aborted) onAbort()
+    else signal.addEventListener("abort", onAbort, { once: true })
+  }
+  const timeoutMessage = () => `MCP request to "${serverName}" timed out after ${timeoutMs}ms`
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true
+          controller.abort(new Error(timeoutMessage()))
+        }, timeoutMs)
+      : undefined
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...headers,
+        ...(sessionId ? { "mcp-session-id": sessionId } : {}),
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    }).catch((error: unknown) => {
+      if (timedOut) throw new Error(timeoutMessage())
+      if (aborted) throw new Error(abortMessage())
+      throw new Error(
+        `Could not connect to MCP server "${serverName}" (${url}): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    })
+
+    const nextSessionId = response.headers.get("mcp-session-id") ?? undefined
+    const session = nextSessionId ? { sessionId: nextSessionId } : {}
+    if (response.status === 202 || response.status === 204) return session
+    if (!response.ok) {
+      const body = (await response.text().catch(() => "")).trim()
+      if (timedOut) throw new Error(timeoutMessage())
+      if (aborted) throw new Error(abortMessage())
+      throw new McpHttpStatusError(
+        response.status,
+        body,
+        `MCP server "${serverName}" returned HTTP ${response.status}${body ? `: ${body.slice(0, 300)}` : ""}`,
+      )
+    }
+    if (!expectReply) {
+      await response.body?.cancel().catch(() => undefined)
+      return session
+    }
+
+    const id = payload.id as number | string | undefined
+    const isSse = (response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")
+    if (isSse) {
+      if (!response.body) throw new Error(`MCP server "${serverName}" returned an unexpected response`)
+      const parsed = await readSseJsonRpc(response.body, id)
+      if (!parsed) throw new Error(`MCP server "${serverName}" returned an unexpected response`)
+      return { reply: parsed, ...session }
+    }
+
+    const raw = await response.text()
+    if (!raw.trim()) return session
+    const parsed = parseJsonRpcBody(raw, id)
+    if (!parsed) throw new Error(`MCP server "${serverName}" returned an unexpected response`)
+    return { reply: parsed, ...session }
+  } catch (error) {
+    if (timedOut) throw new Error(timeoutMessage())
+    if (aborted) throw new Error(abortMessage())
+    throw error
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (signal) signal.removeEventListener("abort", onAbort)
+  }
+}
+
+/** Stateful Streamable HTTP JSON-RPC 2.0 client tracking `mcp-session-id` across calls. */
+export class McpHttpClient {
+  private nextId = 1
+  sessionId: string | undefined
+
+  constructor(private readonly server: Extract<McpServer, { type: "remote" }>) {}
+
+  async initialize(
+    clientInfo: { readonly name: string; readonly version: string },
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    this.sessionId = undefined
+    await this.request("initialize", { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo }, timeoutMs, signal)
+    await this.notify("notifications/initialized", {}, timeoutMs, signal).catch(() => undefined)
+  }
+
+  async request(
+    method: string,
+    params: Record<string, unknown>,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<Record<string, unknown>> {
+    const reply = await this.send({ jsonrpc: "2.0", id: this.nextId++, method, params }, true, timeoutMs, signal)
+    if (!reply) throw new Error(`MCP server "${this.server.name}" returned an empty reply for ${method}`)
+    if (reply.error) {
+      throw new McpRpcError(
+        typeof reply.error.code === "number" ? reply.error.code : -32000,
+        reply.error.message || `MCP error ${reply.error.code ?? ""} on ${method}`,
+      )
+    }
+    return isRecord(reply.result) ? reply.result : {}
+  }
+
+  async notify(method: string, params: Record<string, unknown>, timeoutMs: number, signal?: AbortSignal): Promise<void> {
+    await this.send({ jsonrpc: "2.0", method, params }, false, timeoutMs, signal)
+  }
+
+  private async send(
+    payload: Record<string, unknown>,
+    expectReply: boolean,
+    timeoutMs: number,
+    signal?: AbortSignal,
+  ): Promise<JsonRpcResponse | undefined> {
+    const result = await sendMcpHttpJsonRpc({
+      url: this.server.url,
+      serverName: this.server.name,
+      headers: this.server.headers,
+      ...(this.sessionId ? { sessionId: this.sessionId } : {}),
+      payload,
+      expectReply,
+      timeoutMs,
+      ...(signal ? { signal } : {}),
+    })
+    if (result.sessionId) this.sessionId = result.sessionId
+    return result.reply
+  }
+}
+
+/** Spawns a local stdio MCP server and performs the MCP `initialize` + `notifications/initialized` handshake. */
+export async function openLocalMcpStdio(options: {
+  readonly server: Extract<McpServer, { type: "local" }>
+  readonly cwd: string
+  readonly env: Record<string, string>
+  readonly clientInfo: { readonly name: string; readonly version: string }
+  readonly timeoutMs: number
+  readonly onExit?: () => void
+  readonly onCreated?: (client: StdioRpc) => void
+  readonly log?: (message: string, extra?: unknown) => void
+}): Promise<StdioRpc> {
+  const client = new StdioRpc({
+    label: `MCP server "${options.server.name}"`,
+    jsonrpcVersion: true,
+    command: [options.server.command, ...options.server.args],
+    cwd: options.cwd,
+    env: options.env,
+    killTimeoutMs: 1_000,
+    onNotification: () => {},
+    onRequest: async () => ({}),
+    onExit: () => options.onExit?.(),
+    onCancel: (requestId, _method, reason) => client.notify("notifications/cancelled", { requestId, reason }),
+    ...(options.log ? { log: options.log } : {}),
+  })
+  options.onCreated?.(client)
+  try {
+    await client.request(
+      "initialize",
+      { protocolVersion: MCP_PROTOCOL_VERSION, capabilities: {}, clientInfo: options.clientInfo },
+      options.timeoutMs > 0 ? options.timeoutMs : undefined,
+    )
+    client.notify("notifications/initialized")
+    return client
+  } catch (error) {
+    await client.close().catch(() => undefined)
+    throw error
+  }
+}
+
 async function withMcpClient<T>(
   server: McpServer,
-  timeoutOverride: number | undefined,
+  timeoutMs: number,
   envOverride: NodeJS.ProcessEnv | undefined,
   fn: (rpc: RpcSession) => Promise<T>,
 ): Promise<T> {
-  const timeoutMs =
-    timeoutOverride ?? (server.type === "remote" && server.toolTimeout ? server.toolTimeout * 1000 : DEFAULT_TIMEOUT_MS)
-  return server.type === "remote" ? withHttpClient(server, timeoutMs, fn) : withStdioClient(server, timeoutMs, envOverride, fn)
+  const env = envOverride ?? process.env
+  const proxyBase = server.name !== MI_SERVER ? env[MI_MCP_PROXY_URL_ENV]?.trim() : undefined
+  if (proxyBase && isHttpUrl(proxyBase)) {
+    const proxyServer: Extract<McpServer, { type: "remote" }> = {
+      type: "remote",
+      name: server.name,
+      url: `${proxyBase.replace(/\/$/, "")}/${encodeURIComponent(server.name)}`,
+      headers: { [MCP_PROXY_TIMEOUT_HEADER]: String(timeoutMs) },
+    }
+    const clientTimeoutMs = timeoutMs > 0 ? timeoutMs + PROXY_TIMEOUT_GRACE_MS : timeoutMs
+    return withHttpClient(proxyServer, clientTimeoutMs, fn)
+  }
+  return server.type === "remote" ? withHttpClient(server, timeoutMs, fn) : withStdioClient(server, timeoutMs, env, fn)
 }
 
 async function withHttpClient<T>(
@@ -164,116 +401,40 @@ async function withHttpClient<T>(
   timeoutMs: number,
   fn: (rpc: RpcSession) => Promise<T>,
 ): Promise<T> {
-  let nextId = 1
-  let sessionId: string | undefined
-
-  const send = async (payload: Record<string, unknown>, expectReply: boolean): Promise<JsonRpcResponse | undefined> => {
-    const controller = new AbortController()
-    const timer =
-      timeoutMs > 0
-        ? setTimeout(() => controller.abort(new Error(`MCP request to "${server.name}" timed out after ${timeoutMs}ms`)), timeoutMs)
-        : undefined
-    try {
-      const response = await fetch(server.url, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          accept: "application/json, text/event-stream",
-          ...server.headers,
-          ...(sessionId ? { "mcp-session-id": sessionId } : {}),
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      }).catch((error: unknown) => {
-        throw new Error(`Could not connect to MCP server "${server.name}" (${server.url}): ${error instanceof Error ? error.message : String(error)}`)
-      })
-
-      sessionId = response.headers.get("mcp-session-id") ?? sessionId
-      if (response.status === 202 || response.status === 204) return undefined
-      if (!response.ok) {
-        const body = (await response.text().catch(() => "")).trim()
-        throw new Error(`MCP server "${server.name}" returned HTTP ${response.status}${body ? `: ${body.slice(0, 300)}` : ""}`)
-      }
-      if (!expectReply) {
-        await response.body?.cancel().catch(() => undefined)
-        return undefined
-      }
-
-      const id = payload.id as number | string | undefined
-      const isSse = (response.headers.get("content-type") ?? "").toLowerCase().includes("text/event-stream")
-      if (isSse && response.body) {
-        const parsed = await readSseJsonRpc(response.body, id)
-        if (!parsed) throw new Error(`MCP server "${server.name}" returned an unexpected response`)
-        return parsed
-      }
-
-      const raw = await response.text()
-      if (!raw.trim()) return undefined
-      const parsed = isSse ? parseSseJsonRpc(raw, id) : parseJsonRpcBody(raw, id)
-      if (!parsed) throw new Error(`MCP server "${server.name}" returned an unexpected response`)
-      return parsed
-    } finally {
-      if (timer) clearTimeout(timer)
-    }
-  }
-
-  const rpc: RpcSession = {
-    async request(method, params = {}) {
-      const reply = await send({ jsonrpc: "2.0", id: nextId++, method, params }, true)
-      if (!reply) throw new Error(`MCP server "${server.name}" returned an empty reply for ${method}`)
-      if (reply.error) throw new Error(reply.error.message || `MCP error ${reply.error.code ?? ""} on ${method}`)
-      return isRecord(reply.result) ? reply.result : {}
-    },
-    async notify(method, params = {}) {
-      await send({ jsonrpc: "2.0", method, params }, false).catch(() => undefined)
-    },
-  }
-
-  await rpc.request("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: CLIENT_INFO })
-  await rpc.notify("notifications/initialized")
-  return fn(rpc)
+  const client = new McpHttpClient(server)
+  await client.initialize(CLIENT_INFO, timeoutMs)
+  return fn({
+    request: (method, params = {}) => client.request(method, params, timeoutMs),
+    notify: (method, params = {}) => client.notify(method, params, timeoutMs).catch(() => undefined),
+  })
 }
 
 async function withStdioClient<T>(
   server: Extract<McpServer, { type: "local" }>,
   timeoutMs: number,
-  envOverride: NodeJS.ProcessEnv | undefined,
+  baseEnv: NodeJS.ProcessEnv,
   fn: (rpc: RpcSession) => Promise<T>,
 ): Promise<T> {
-  const baseEnv = envOverride ?? process.env
-  const env = {
-    ...Object.fromEntries(Object.entries(baseEnv).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
-    ...server.env,
-  }
-  const client = new StdioRpc({
-    label: `MCP server "${server.name}"`,
-    jsonrpcVersion: true,
-    command: [server.command, ...server.args],
-    cwd: process.cwd(),
-    env,
-    killTimeoutMs: 1_000,
-    onNotification: () => {},
-    onRequest: async () => ({}),
-    onExit: () => {},
-  })
-
-  const rpc: RpcSession = {
-    async request(method, params = {}) {
-      const result = await client.request<unknown>(method, params, timeoutMs > 0 ? timeoutMs : undefined)
-      return isRecord(result) ? result : {}
-    },
-    async notify(method, params = {}) {
-      client.notify(method, params)
-    },
-  }
-
+  const cwd = server.cwd ? resolveMcpCwd(server.cwd, baseEnv.HOME || os.homedir(), process.cwd()) : process.cwd()
+  const env = { ...buildProcessEnv(cwd, baseEnv), ...server.env }
+  const client = await openLocalMcpStdio({ server, cwd, env, clientInfo: CLIENT_INFO, timeoutMs })
   try {
-    await rpc.request("initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: CLIENT_INFO })
-    await rpc.notify("notifications/initialized")
-    return await fn(rpc)
+    return await fn({
+      async request(method, params = {}) {
+        const result = await client.request<unknown>(method, params, timeoutMs > 0 ? timeoutMs : undefined)
+        return isRecord(result) ? result : {}
+      },
+      async notify(method, params = {}) {
+        client.notify(method, params)
+      },
+    })
   } finally {
     await client.close()
   }
+}
+
+function isJsonRpcReply(value: unknown): value is JsonRpcResponse {
+  return isRecord(value) && (value.result !== undefined || value.error !== undefined)
 }
 
 function parseJsonRpcBody(raw: string, expectedId: number | string | undefined): JsonRpcResponse | undefined {
@@ -284,33 +445,11 @@ function parseJsonRpcBody(raw: string, expectedId: number | string | undefined):
     return undefined
   }
   if (Array.isArray(parsed)) {
-    return parsed.find((item) => isRecord(item) && (expectedId === undefined || item.id === expectedId)) as JsonRpcResponse | undefined
+    return parsed.find((item) => isJsonRpcReply(item) && (expectedId === undefined || item.id === expectedId)) as
+      | JsonRpcResponse
+      | undefined
   }
-  return isRecord(parsed) ? (parsed as JsonRpcResponse) : undefined
-}
-
-function parseSseJsonRpc(raw: string, expectedId: number | string | undefined): JsonRpcResponse | undefined {
-  let fallback: JsonRpcResponse | undefined
-  let dataLines: string[] = []
-  const flush = (): JsonRpcResponse | undefined => {
-    if (dataLines.length === 0) return undefined
-    const parsed = parseJsonRpcBody(dataLines.join("\n").trim(), expectedId)
-    dataLines = []
-    if (!parsed) return undefined
-    if (expectedId !== undefined && parsed.id === expectedId) return parsed
-    if (parsed.result !== undefined || parsed.error !== undefined) fallback = parsed
-    return undefined
-  }
-  for (const rawLine of raw.split(/\r?\n/)) {
-    const line = rawLine.trimEnd()
-    if (line === "") {
-      const match = flush()
-      if (match) return match
-    } else if (line.startsWith("data:")) {
-      dataLines.push(line.slice(5).trimStart())
-    }
-  }
-  return flush() ?? fallback
+  return isJsonRpcReply(parsed) ? parsed : undefined
 }
 
 /** Reads an SSE stream incrementally and resolves as soon as the matching JSON-RPC reply arrives. */
@@ -328,9 +467,9 @@ async function readSseJsonRpc(
     if (dataLines.length === 0) return undefined
     const parsed = parseJsonRpcBody(dataLines.join("\n").trim(), expectedId)
     dataLines = []
-    if (!parsed) return undefined
+    if (!parsed || (parsed.result === undefined && parsed.error === undefined)) return undefined
     if (expectedId !== undefined && parsed.id === expectedId) return parsed
-    if (parsed.result !== undefined || parsed.error !== undefined) fallback = parsed
+    fallback = parsed
     return undefined
   }
 

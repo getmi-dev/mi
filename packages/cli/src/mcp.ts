@@ -86,11 +86,12 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
   let timeoutMs: number | undefined
   if (typeof parsed.values.timeout === "string") {
     const num = Number(parsed.values.timeout)
-    if (!Number.isFinite(num) || num <= 0) {
+    const floored = Math.floor(num)
+    if (!Number.isFinite(num) || floored <= 0) {
       err("mi mcp: --timeout must be a positive number of milliseconds")
       return 2
     }
-    timeoutMs = Math.floor(num)
+    timeoutMs = floored
   }
 
   const resolved = resolveMcpServers({ configFile, env, home })
@@ -229,7 +230,9 @@ export async function runMcp(argv: ReadonlyArray<string>, overrides: RunMcpOptio
     if (rendered) out(rendered)
     return 0
   } catch (error) {
-    err(`mi mcp: ${error instanceof Error ? error.message : String(error)}`)
+    const raw = error instanceof Error ? error.message : String(error)
+    const message = /timed out/i.test(raw) && !raw.includes("--timeout") ? `${raw} (pass --timeout <ms> to wait longer)` : raw
+    err(`mi mcp: ${message}`)
     return 1
   }
 }

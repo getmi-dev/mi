@@ -1,6 +1,6 @@
 // GitHub Copilot headless JSON-RPC tool calls, permission requests, results, and MCP server configs as Mi's types.
 import type { ToolCall } from "../driver"
-import type { McpServer } from "../mcp"
+import { resolveMcpCwd, type McpServer } from "../mcp"
 import { asRecord, defined, isRecord, makeFilePatch, patchMeta, pickString, toolCall, type FilePatchMeta } from "./driver-base"
 
 export interface CopilotToolCallInput {
@@ -32,7 +32,11 @@ const SEARCH_PATH_KEYS = ["path", "paths", "directory"] as const
 const COMMAND_KEYS = ["command", "cmd"] as const
 
 /** Formats Mi's MCP servers for Copilot headless session config (`mcp.servers`). */
-export function copilotMcpServers(servers?: ReadonlyArray<McpServer>): Record<string, Record<string, unknown>> | undefined {
+export function copilotMcpServers(
+  servers?: ReadonlyArray<McpServer>,
+  home?: string,
+  directory?: string,
+): Record<string, Record<string, unknown>> | undefined {
   if (!servers || servers.length === 0) return undefined
   const out: Record<string, Record<string, unknown>> = {}
   for (const server of servers) {
@@ -42,10 +46,12 @@ export function copilotMcpServers(servers?: ReadonlyArray<McpServer>): Record<st
         command: server.command,
         args: server.args,
         ...(Object.keys(server.env).length ? { env: server.env } : {}),
+        ...(server.cwd ? { cwd: resolveMcpCwd(server.cwd, home, directory) } : {}),
+        ...(server.timeout !== undefined ? { timeout: server.timeout } : {}),
         tools: ["*"],
       }
     } else {
-      const timeoutMs = server.toolTimeout ? server.toolTimeout * 1000 : undefined
+      const timeoutMs = server.timeout ?? (server.toolTimeout ? server.toolTimeout * 1000 : undefined)
       out[server.name] = {
         type: "http",
         url: server.url,

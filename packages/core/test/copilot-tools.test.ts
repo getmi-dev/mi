@@ -1,5 +1,6 @@
 // Unit tests for Copilot headless tool, permission, result, and MCP server mappers.
 import { describe, expect, test } from "bun:test"
+import path from "node:path"
 import {
   copilotMcpServers,
   copilotPermissionToolCall,
@@ -28,6 +29,19 @@ describe("copilotMcpServers", () => {
       minimal: { type: "stdio", command: "mcp-bin", args: [], tools: ["*"] },
       docs: { type: "http", url: "https://mcp.example.com/sse", headers: { Authorization: "Bearer tok" }, tools: ["*"] },
       mi: { type: "http", url: "http://127.0.0.1:4321/mcp", timeout: 90_000, tools: ["*"] },
+    })
+  })
+
+  test("resolves local cwd (~ and relative) and forwards timeout on local and remote servers", () => {
+    const servers: McpServer[] = [
+      { type: "local", name: "tilde", command: "srv", args: [], env: {}, cwd: "~/work", timeout: 45_000 },
+      { type: "local", name: "rel", command: "srv", args: [], env: {}, cwd: "tools/mcp" },
+      { type: "remote", name: "custom", url: "https://mcp.example.com", headers: {}, timeout: 12_000, toolTimeout: 90 },
+    ]
+    expect(copilotMcpServers(servers, "/custom-home", "/repo")).toEqual({
+      tilde: { type: "stdio", command: "srv", args: [], cwd: path.resolve("/custom-home", "work"), timeout: 45_000, tools: ["*"] },
+      rel: { type: "stdio", command: "srv", args: [], cwd: path.resolve("/repo", "tools/mcp"), tools: ["*"] },
+      custom: { type: "http", url: "https://mcp.example.com", timeout: 12_000, tools: ["*"] },
     })
   })
 })

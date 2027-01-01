@@ -838,7 +838,7 @@ class CopilotSession implements DriverSession {
 
     const sandboxActive = Boolean(this.sandbox && this.sandbox.mode !== "off")
     const sandboxWritable = sandboxActive && this.sandbox?.mode !== "read-only"
-    const mcpServers = copilotMcpServers(this.input.mcpServers)
+    const mcpServers = copilotMcpServers(this.input.mcpServers, this.input.baseEnv?.HOME || undefined, this.input.directory)
     const sessionConfig = defined({
       workingDirectory: this.input.directory,
       enableConfigDiscovery: true,

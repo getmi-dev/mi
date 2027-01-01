@@ -8,7 +8,7 @@ import path from "node:path"
 import type { ServerWebSocket } from "bun"
 import { Core, NotFound } from "./core"
 import { miDirs, resolveConfigFile } from "./dirs"
-import { MI_MCP_URL_ENV } from "./mcp-client"
+import { MI_MCP_PROXY_URL_ENV, MI_MCP_URL_ENV } from "./mcp"
 import { methods } from "./methods"
 import { PROTOCOL, TRANSCRIPT_EVENTS, eventSessionId, readRuntime, runtimeFile, type HostRuntime, type Reply, type Request } from "./protocol"
 
@@ -43,8 +43,9 @@ function formatRpcDebugParams(_method: string, params: unknown): string {
 }
 
 export async function runHost(options: { build: string }) {
-  // Never leak a parent session's MCP URL or a launcher's stale PWD/OLDPWD into the shared host.
+  // Never leak a parent session's MCP URLs or a launcher's stale PWD/OLDPWD into the shared host.
   delete process.env[MI_MCP_URL_ENV]
+  delete process.env[MI_MCP_PROXY_URL_ENV]
   delete process.env.OLDPWD
   process.env.PWD = process.cwd()
   const dirs = miDirs()
@@ -118,6 +119,11 @@ export async function runHost(options: { build: string }) {
         // A subagent's call stays open until it finishes.
         server.timeout(request, 0)
         return core.serveMcp(request, mcp[1]!) ?? new Response("Not found", { status: 404 })
+      }
+      const mcpProxy = /^\/mcp-proxy\/([\w-]+)\/([\w-]+)$/.exec(url.pathname)
+      if (mcpProxy) {
+        server.timeout(request, 0)
+        return core.serveMcpProxy(request, mcpProxy[1]!, mcpProxy[2]!) ?? new Response("Not found", { status: 404 })
       }
       if (url.searchParams.get("token") !== token) return new Response("Forbidden", { status: 403 })
       return server.upgrade(request) ? undefined : new Response("Upgrade required", { status: 426 })

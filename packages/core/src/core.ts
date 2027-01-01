@@ -47,6 +47,7 @@ import {
   type SkillsStatusReport,
 } from "./skills"
 import { parseHarnessMcpModes, parseMcp, type HarnessMcpMode, type McpServer } from "./mcp"
+import { SessionMcpPool } from "./mcp-pool"
 import { parseRules, parseSandbox, persistRules, resolveSandbox, type Mode, type ResolvedSandbox, type Rule } from "./permissions"
 import { execSudo, nativeSudoAvailability } from "./sudo"
 import { LiveSession, type PromptInput } from "./session"
@@ -118,12 +119,15 @@ export class Core {
   /** Each session's token for Mi's MCP server, and back. */
   private readonly mcpTokens = new Map<string, string>()
   private readonly mcpSessions = new Map<string, string>()
+  /** Session-scoped persistent pool for user-configured external MCP servers (`/mcp-proxy/<token>/<server>`). */
+  private readonly mcpPool: SessionMcpPool
   /** mtime/size-keyed JSON cache for `config.json` and `.mi/permissions*.json` to avoid re-reading on every tool call. */
   private readonly jsonFileCache = new Map<string, { mtimeMs: number; size: number; value: unknown }>()
 
   constructor(private readonly options: CoreOptions) {
     this.store = new Store(options.dbFile ?? (process.env.MI_DB || path.join(options.dataDir, "mi.db")))
     this.checkpoints = new Checkpoints({ dataDir: options.dataDir, log: options.log })
+    this.mcpPool = new SessionMcpPool({ log: options.log })
     const builtIn =
       options.drivers ?? [
         new ClaudeDriver(),
@@ -365,6 +369,7 @@ export class Core {
             this.mcpTokens.delete(id)
             this.mcpSessions.delete(token)
           }
+          void this.mcpPool.closeSession(id)
         }
       },
       onDriverActivity: () => this.evictExcessIdleDrivers(id),
@@ -536,6 +541,7 @@ export class Core {
       this.mcpTokens.delete(id)
       this.mcpSessions.delete(token)
     }
+    await this.mcpPool.closeSession(id)
     this.store.deleteSession(id)
     this.emit([{ type: "session.deleted", data: { sessionID: id }, location: { directory: record.directory }, project: record.project ?? record.directory }])
   }
@@ -831,10 +837,10 @@ export class Core {
     return enabled
   }
 
-  /** The user's MCP servers, Mi's own (for enabled built-in tools), and this harness's MCP mode (`native` or `cli`). */
+  /** The user's MCP servers, Mi's own (for enabled built-in tools), this harness's MCP mode, and session proxy base URL. */
   private async mcpServers(
     record: SessionRecord,
-  ): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp: boolean; mcpMode: HarnessMcpMode }> {
+  ): Promise<{ servers: McpServer[]; enabledMiTools: ReadonlySet<MiTool>; miMcp: boolean; mcpMode: HarnessMcpMode; mcpProxyUrl?: string }> {
     const config = await this.readConfig()
     const { servers: parsedServers, invalid } = parseMcp(config?.mcp)
     if (invalid) this.options.log("mcp entries that aren't servers were skipped", { invalid })
@@ -845,11 +851,13 @@ export class Core {
     if (reserved) this.options.log(`mcp server name "${MI_SERVER}" is reserved by Mi and was ignored`, { server: MI_SERVER })
     const servers = reserved ? parsedServers.filter((server) => server.name !== MI_SERVER) : parsedServers
     if (!this.mcpEndpoint) return { servers, enabledMiTools: new Set(), miMcp: false, mcpMode }
+    const proxyBase = mcpProxyBase(this.mcpEndpoint)
+    const mcpProxyUrl = proxyBase ? `${proxyBase}/${this.mcpToken(record.id)}` : undefined
     const enabledMiTools = await this.enabledBuiltinTools(record, config)
     const miMcp = enabledMiTools.size > 0
-    if (!miMcp) return { servers, enabledMiTools: new Set(), miMcp: false, mcpMode }
+    if (!miMcp) return { servers, enabledMiTools: new Set(), miMcp: false, mcpMode, ...(mcpProxyUrl ? { mcpProxyUrl } : {}) }
     const mi: McpServer = { type: "remote", name: MI_SERVER, builtInMi: true, url: `${this.mcpEndpoint}/${this.mcpToken(record.id)}`, headers: {}, toolTimeout: MI_TOOL_TIMEOUT_S }
-    return { servers: [...servers, mi], enabledMiTools, miMcp: true, mcpMode }
+    return { servers: [...servers, mi], enabledMiTools, miMcp: true, mcpMode, ...(mcpProxyUrl ? { mcpProxyUrl } : {}) }
   }
 
   private async rules(directory: string): Promise<{ user: Rule[]; project: Rule[]; projectLocal: Rule[] }> {
@@ -937,6 +945,31 @@ export class Core {
           : {}),
       }
       return serveMcp(request, delegation)
+    })()
+  }
+
+  /** Proxies a session-scoped MCP request (`/mcp-proxy/<token>/<server>`) through the persistent pool. */
+  serveMcpProxy(request: Request, token: string, serverName: string): Promise<Response> | undefined {
+    const id = this.mcpSessions.get(token)
+    if (!id || !this.store.session(id)) return undefined
+    const session = this.session(id)
+    const isSessionValid = () => this.mcpSessions.get(token) === id && Boolean(this.store.session(id))
+    return (async () => {
+      const config = await this.readConfig()
+      if (!isSessionValid()) return new Response("Not found", { status: 404 })
+      const { servers } = parseMcp(config?.mcp)
+      const server = servers.find((item) => item.name === serverName && item.name !== MI_SERVER)
+      if (!server) {
+        await this.mcpPool.closeServer(id, serverName)
+        return new Response(`Unknown or disabled MCP server "${serverName}"`, { status: 404 })
+      }
+      return this.mcpPool.serveProxy(request, {
+        sessionId: id,
+        server,
+        directory: session.record.directory,
+        ...(session.env ? { baseEnv: session.env } : {}),
+        isSessionValid,
+      })
     })()
   }
 
@@ -1226,11 +1259,12 @@ export class Core {
 
   async close() {
     try {
-      await Promise.all(
-        [...this.live.values()].map((session) =>
+      await Promise.all([
+        ...[...this.live.values()].map((session) =>
           session.close().catch((error: unknown) => this.options.log("session close failed", { session: session.id, error: String(error) })),
         ),
-      )
+        this.mcpPool.closeAll().catch((error: unknown) => this.options.log("mcp pool close failed", { error: String(error) })),
+      ])
     } finally {
       this.store.close()
     }
@@ -1340,6 +1374,15 @@ function subagentBranchSlug(task: string): string {
     .slice(0, 40)
     .replace(/-+$/, "")
   return slug || `subagent-${crypto.randomUUID().slice(0, 8)}`
+}
+
+function mcpProxyBase(endpoint: string): string | undefined {
+  try {
+    const url = new URL("/mcp-proxy", endpoint)
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString().replace(/\/$/, "") : undefined
+  } catch {
+    return undefined
+  }
 }
 
 function readJson<T>(file: string): T | undefined {

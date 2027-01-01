@@ -151,6 +151,47 @@ describe("Codex driver", () => {
     }
   })
 
+  test("local MCP cwd (tilde and relative) and local/remote MCP timeout are forwarded as cwd and tool_timeout_sec", async () => {
+    const mcpServers: McpServer[] = [
+      { type: "local", name: "fs", command: "npx", args: ["-y", "fs-server"], env: {}, cwd: "~/mcp-dir", timeout: 1500 },
+      { type: "local", name: "rel", command: "node", args: ["srv.js"], env: {}, cwd: "tools/mcp" },
+      { type: "remote", name: "api", url: "https://example.com/mcp", headers: {}, timeout: 90_001 },
+      { type: "remote", name: "mi", url: "http://localhost/mcp", headers: {}, timeout: 5_000, toolTimeout: 300 },
+      { type: "remote", name: "mi_default", url: "http://localhost/mcp2", headers: {}, toolTimeout: 300 },
+    ]
+    const { session, server } = start({ mcpServers, baseEnv: { HOME: "/custom-home" } })
+    await session.prompt({ id: "msg_1", text: "hi", files: [] })
+    const config = server().requests.find((request) => request.method === "thread/start")!.params.config
+    expect(config["mcp_servers.fs"]).toEqual({
+      command: "npx",
+      args: ["-y", "fs-server"],
+      env: {},
+      cwd: path.resolve("/custom-home", "mcp-dir"),
+      tool_timeout_sec: 2,
+    })
+    expect(config["mcp_servers.rel"]).toEqual({
+      command: "node",
+      args: ["srv.js"],
+      env: {},
+      cwd: path.resolve("/p", "tools/mcp"),
+    })
+    expect(config["mcp_servers.api"]).toEqual({
+      url: "https://example.com/mcp",
+      http_headers: {},
+      tool_timeout_sec: 91,
+    })
+    expect(config["mcp_servers.mi"]).toEqual({
+      url: "http://localhost/mcp",
+      http_headers: {},
+      tool_timeout_sec: 5,
+    })
+    expect(config["mcp_servers.mi_default"]).toEqual({
+      url: "http://localhost/mcp2",
+      http_headers: {},
+      tool_timeout_sec: 300,
+    })
+  })
+
   test("a custom agent's instructions are the thread's developer instructions, new or resumed; the turn's mode keeps its own", async () => {
     const customAgent: StartAgent = { ...SAMPLE_USER_AGENT, prompt: "Review carefully.", scope: "project" }
     const fresh = start({ customAgent })

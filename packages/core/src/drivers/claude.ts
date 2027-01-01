@@ -1081,12 +1081,30 @@ export function claudeAgent(agent: StartInput["customAgent"]): Pick<Options, "ag
 /** Mi's MCP servers as the SDK's; Claude adds them to the servers in its own settings. */
 const claudeMcp = (servers: ReadonlyArray<McpServer>): NonNullable<Options["mcpServers"]> =>
   Object.fromEntries(
-    servers.map((server) => [
-      server.name,
-      server.type === "local"
-        ? { type: "stdio" as const, command: server.command, args: server.args, env: server.env }
-        : { type: "http" as const, url: server.url, headers: server.headers },
-    ]),
+    servers.map((server) => {
+      if (server.type === "local") {
+        return [
+          server.name,
+          {
+            type: "stdio" as const,
+            command: server.command,
+            args: server.args,
+            env: server.env,
+            ...(server.timeout !== undefined ? { timeout: server.timeout } : {}),
+          },
+        ]
+      }
+      const timeout = server.timeout ?? (server.toolTimeout ? server.toolTimeout * 1000 : undefined)
+      return [
+        server.name,
+        {
+          type: "http" as const,
+          url: server.url,
+          headers: server.headers,
+          ...(timeout !== undefined ? { timeout } : {}),
+        },
+      ]
+    }),
   )
 
 /** Mi's model ID for "Claude's default" is `default`; the SDK takes no model for it. */

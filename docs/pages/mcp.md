@@ -32,8 +32,10 @@ Each harness keeps its own MCP servers (`claude mcp add`, `codex mcp add`, `agy 
 | `type` | `"local"` \| `"remote"` | stdio process or HTTP server |
 | `command` | `string[]` | local: the command and its arguments |
 | `env` | `object` | local: extra environment variables |
+| `cwd` | `string` | local: working directory (supports `~/`; honored by `mi mcp`, Codex, and Copilot) |
 | `url` | `string` | remote: the server URL |
 | `headers` | `object` | remote: HTTP headers |
+| `timeout` | `number` | default request timeout in ms (honored by `mi mcp`, Claude Code, Codex, and Copilot) |
 | `enabled` | `boolean` | `false` keeps the entry but doesn't pass it |
 
 ## How it applies
@@ -69,7 +71,8 @@ To skip native MCP injection on a specific harness while keeping `mi mcp` workin
 
 - With `mcp: "cli"`, Mi passes no MCP servers to the harness (`mcpServers: []`) but still serves `/mcp/<token>` and exports `MI_MCP_URL` to top-level sessions so `mi mcp call mi ...` keeps working.
 - Calls to `mi` hit the same session-scoped host endpoint and enforce `builtinTools`, sandbox, plan-mode, and TUI `sudo` confirmation rules.
-- Calls to external servers run through shell execution (and therefore shell permission rules rather than `<server>_<tool>` MCP rules) and spawn local stdio servers per invocation.
+- Calls to external servers run through shell execution (and therefore shell permission rules rather than `<server>_<tool>` MCP rules). Inside a Mi session, `mi mcp` routes configured servers through `mi host`'s persistent per-session MCP pool—preserving stateful server state (such as browser tabs) and avoiding cold-start overhead—and falls back to direct one-shot connections outside a Mi session.
+- `mi mcp call` respects per-server `timeout` and accepts `--timeout <ms>` to override per call.
 - If you want agents to use `mi mcp` automatically, add a short note to your `AGENTS.md` or shared skills.
 
 ## Browser automation

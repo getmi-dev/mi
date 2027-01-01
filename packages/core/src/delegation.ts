@@ -4,12 +4,12 @@
 // answered with JSON once the call is done.
 import type { HarnessEntry } from "./core"
 import { READ_LIMIT, READ_MAX, type ReadInput } from "./handoff"
+import { MCP_PROTOCOL_VERSION, MCP_PROTOCOL_VERSIONS } from "./mcp"
 import type { SudoExecInput } from "./sudo"
 
 export const MI_SERVER = "mi"
 /** Subagents can run for long; Codex's default MCP tool timeout is a minute. */
 export const MI_TOOL_TIMEOUT_S = 6 * 60 * 60
-const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
 export interface SubagentPresetSummary {
   readonly name: string
@@ -154,7 +154,10 @@ async function answer(message: RpcMessage, delegation: Delegation, signal: Abort
     case "initialize": {
       const asked = message.params?.protocolVersion
       return reply({
-        protocolVersion: typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+        protocolVersion:
+          typeof asked === "string" && (MCP_PROTOCOL_VERSIONS as ReadonlyArray<string>).includes(asked)
+            ? asked
+            : MCP_PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: { name: MI_SERVER, title: "Mi", version: "0.2.3" },
       })

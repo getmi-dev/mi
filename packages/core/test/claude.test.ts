@@ -140,12 +140,18 @@ const lifecycle = (uuid: string, state: string) => ({ type: "command_lifecycle",
 describe("Claude Code driver", () => {
   testNotInstalledContract("Claude Code", () => new ClaudeDriver({ executable: () => undefined }), "claude")
 
-  test("Mi's MCP servers are added to Claude's own; none passes no mcpServers", async () => {
-    const { session } = start(undefined, SAMPLE_MCP_SERVERS)
+  test("Mi's MCP servers are added to Claude's own (forwarding timeout); none passes no mcpServers", async () => {
+    const { session } = start(undefined, [
+      ...SAMPLE_MCP_SERVERS,
+      { type: "local", name: "timed", command: "srv", args: [], env: {}, timeout: 15_000 },
+      { type: "remote", name: "mi", url: "http://127.0.0.1:9/mcp", headers: {}, toolTimeout: 90 },
+    ])
     await session.prompt({ id: "msg_1", text: "hi", files: [] })
     expect(lastOptions.mcpServers).toEqual({
       fs: { type: "stdio", command: "npx", args: ["-y", "fs-server"], env: { ROOT: "/p" } },
       api: { type: "http", url: "https://example.com/mcp", headers: { Authorization: "Bearer t" } },
+      timed: { type: "stdio", command: "srv", args: [], env: {}, timeout: 15_000 },
+      mi: { type: "http", url: "http://127.0.0.1:9/mcp", headers: {}, timeout: 90_000 },
     })
     const plain = start()
     await plain.session.prompt({ id: "msg_1", text: "hi", files: [] })

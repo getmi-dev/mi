@@ -48,7 +48,7 @@ import type {
   UsageWindow,
 } from "../driver"
 import { elicitationForm, elicitationResult, type Elicitation } from "../elicitation"
-import type { McpServer } from "../mcp"
+import { resolveMcpCwd, type McpServer } from "../mcp"
 import type { ResolvedSandbox } from "../permissions"
 import { CodexRpc } from "./codex-rpc"
 import { codexTool, codexToolResult, editedFiles, TOOL_ITEMS, unwrapCommand } from "./codex-tools"
@@ -465,7 +465,7 @@ class CodexSession implements DriverSession {
       config: {
         "features.default_mode_request_user_input": true,
         ...(this.input.webSearchDenied ? { web_search: "disabled" } : {}),
-        ...codexMcp(this.input.mcpServers ?? []),
+        ...codexMcp(this.input.mcpServers ?? [], this.input.baseEnv?.HOME || undefined, this.input.directory),
       },
       // Codex takes subagent instructions as the thread's developer instructions (on top of Codex's own;
       // the per-turn collaborationMode keeps null, the mode's built-in ones).
@@ -1192,19 +1192,32 @@ function connect(
 }
 
 /** Mi's MCP servers as thread config overrides, one key per server so Codex keeps its own `mcp_servers`. */
-const codexMcp = (servers: ReadonlyArray<McpServer>) =>
+const codexMcp = (servers: ReadonlyArray<McpServer>, home?: string, directory?: string) =>
   Object.fromEntries(
-    servers.map((server) => [
-      `mcp_servers.${server.name}`,
-      server.type === "local"
-        ? { command: server.command, args: server.args, env: server.env }
-        : {
-            url: server.url,
-            http_headers: server.headers,
-            ...(server.toolTimeout ? { tool_timeout_sec: server.toolTimeout } : {}),
-            ...(server.builtInMi ? { tools: { session_read: { approval_mode: "writes" } } } : {}),
+    servers.map((server) => {
+      if (server.type === "local") {
+        return [
+          `mcp_servers.${server.name}`,
+          {
+            command: server.command,
+            args: server.args,
+            env: server.env,
+            ...(server.cwd ? { cwd: resolveMcpCwd(server.cwd, home, directory) } : {}),
+            ...(server.timeout ? { tool_timeout_sec: Math.ceil(server.timeout / 1000) } : {}),
           },
-    ]),
+        ]
+      }
+      const timeoutSec = server.timeout !== undefined ? Math.ceil(server.timeout / 1000) : server.toolTimeout
+      return [
+        `mcp_servers.${server.name}`,
+        {
+          url: server.url,
+          http_headers: server.headers,
+          ...(timeoutSec ? { tool_timeout_sec: timeoutSec } : {}),
+          ...(server.builtInMi ? { tools: { session_read: { approval_mode: "writes" } } } : {}),
+        },
+      ]
+    }),
   )
 
 async function initialize(rpc: Pick<CodexRpc, "request" | "notify">) {

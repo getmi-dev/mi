@@ -8,11 +8,12 @@ import type { SessionMessageAssistant } from "../src/types"
 import { Core, type HostEvent } from "../src/core"
 import { buildProcessEnv } from "../src/drivers/driver-base"
 import { CustomAcpDriver } from "../src/drivers/custom-acp"
-import { MI_MCP_URL_ENV, listMcpTools, resolveMcpServers } from "../src/mcp-client"
+import { MI_MCP_PROXY_URL_ENV, MI_MCP_URL_ENV } from "../src/mcp"
+import { callMcpTool, formatMcpToolResult, listMcpTools, resolveMcpServers } from "../src/mcp-client"
 import { parsePatch } from "../src/patch"
 import { makeAcpRuntime, ScriptedAcpAgent } from "./driver-testkit"
 import { FakeDriver, settle } from "./fake-driver"
-import { waitUntil } from "./fixture"
+import { isProcessAlive, waitUntil, writeFakeMcpServer } from "./fixture"
 
 let root: string
 let project: string
@@ -193,6 +194,86 @@ describe("MCP servers", () => {
       await prompt(id, "msg_2", "switch")
       expect(other.last.input.mcpServers?.map((s) => s.name)).toEqual(["fs", "docs", "mi"])
       expect(other.last.input.env?.[MI_MCP_URL_ENV]).toBe(miUrl)
+      expect(other.last.input.env?.[MI_MCP_PROXY_URL_ENV]).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${server.port}/mcp-proxy/[\\w-]+$`))
+    } finally {
+      server.stop(true)
+    }
+  })
+
+  test("MI_MCP_PROXY_URL proxies persistently via serveMcpProxy and cleans up on disable, idle eviction, delete, and close", async () => {
+    const script = writeFakeMcpServer(root, "stateful-proxy-mcp.ts")
+    const configFile = path.join(root, "config.json")
+    const writeConfig = (mode: "empty" | "enabled" | "disabled") =>
+      writeFileSync(
+        configFile,
+        JSON.stringify({
+          builtinTools: false,
+          ...(mode === "empty"
+            ? {}
+            : { mcp: { browse: { type: "local", command: [process.execPath, script], ...(mode === "disabled" ? { enabled: false } : {}) } } }),
+          harnesses: { fake: { mcp: "cli" } },
+        }),
+      )
+    writeConfig("empty")
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const match = /^\/mcp-proxy\/([\w-]+)\/([\w-]+)$/.exec(new URL(request.url).pathname)
+        if (match) return core.serveMcpProxy(request, match[1]!, match[2]!) ?? new Response("Not found", { status: 404 })
+        return new Response("Not found", { status: 404 })
+      },
+    })
+    core.mcpEndpoint = `http://127.0.0.1:${server.port}/mcp`
+    const browseServer = { type: "local" as const, name: "browse", command: "unused-when-proxied", args: [], env: {} }
+    const postProxy = (url: string, body: Record<string, unknown>) =>
+      fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    const spawnPid = async (proxyUrl: string) =>
+      (JSON.parse(formatMcpToolResult(await callMcpTool(browseServer, "set", { key: "k", value: "v" }, undefined, { [MI_MCP_PROXY_URL_ENV]: proxyUrl }))) as { pid: number }).pid
+
+    try {
+      // Starting with no external MCP servers still exports MI_MCP_PROXY_URL so servers added later use the pool.
+      const s1 = create()
+      await prompt(s1.id, "msg_1", "hi")
+      expect(fake.last.input.mcpServers).toEqual([])
+      expect(fake.last.input.env?.[MI_MCP_URL_ENV]).toBeUndefined()
+      const proxyUrl1 = fake.last.input.env?.[MI_MCP_PROXY_URL_ENV]!
+      expect(proxyUrl1).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${server.port}/mcp-proxy/[\\w-]+$`))
+      expect((await postProxy(`${proxyUrl1}/browse`, { jsonrpc: "2.0", id: 9, method: "tools/list", params: {} })).status).toBe(404)
+
+      // Adding a server mid-session pools it; disabling tears down its child.
+      writeConfig("enabled")
+      const pid1 = await spawnPid(proxyUrl1)
+      expect(await spawnPid(proxyUrl1)).toBe(pid1)
+      writeConfig("disabled")
+      expect((await postProxy(`${proxyUrl1}/browse`, { jsonrpc: "2.0", id: 10, method: "tools/list", params: {} })).status).toBe(404)
+      await waitUntil(() => !isProcessAlive(pid1))
+
+      // Deleting the session terminates its child and invalidates its token.
+      writeConfig("enabled")
+      const pid1b = await spawnPid(proxyUrl1)
+      await core.delete(s1.id)
+      await waitUntil(() => !isProcessAlive(pid1b))
+      expect((await postProxy(`${proxyUrl1}/browse`, { jsonrpc: "2.0", id: 11, method: "ping" })).status).toBe(404)
+
+      // Idle eviction (`onIdle`) closes pooled MCP servers and invalidates the evicted session token.
+      const sIdle = create()
+      await prompt(sIdle.id, "msg_idle", "idle-check")
+      const proxyUrlIdle = fake.last.input.env?.[MI_MCP_PROXY_URL_ENV]!
+      const pidIdle = await spawnPid(proxyUrlIdle)
+      fake.last.host.emit({ type: "turn.completed", outcome: "succeeded" })
+      await settle()
+      expect(await core.session(sIdle.id).evictIdle()).toBe(true)
+      await waitUntil(() => !isProcessAlive(pidIdle))
+      expect((await postProxy(`${proxyUrlIdle}/browse`, { jsonrpc: "2.0", id: 12, method: "ping" })).status).toBe(404)
+
+      // Closing Core terminates pooled MCP child processes for remaining sessions.
+      const s2 = create()
+      await prompt(s2.id, "msg_2", "second")
+      const pid2 = await spawnPid(fake.last.input.env?.[MI_MCP_PROXY_URL_ENV]!)
+      await core.close()
+      await waitUntil(() => !isProcessAlive(pid2))
     } finally {
       server.stop(true)
     }
@@ -1239,6 +1320,7 @@ describe("reliability and diffs", () => {
         PWD: "/home/user",
         OLDPWD: "/tmp",
         MI_MCP_URL: "http://127.0.0.1:1/mcp/stale",
+        MI_MCP_PROXY_URL: "http://127.0.0.1:1/mcp-proxy/stale",
         MI_RELOAD_FILE: "/tmp/reload",
         MI_BUILD: "0.2.1",
         REPO_FLAG: "1",

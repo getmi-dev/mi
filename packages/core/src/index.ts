@@ -44,7 +44,6 @@ export {
   type UnlinkInstructionsOptions,
 } from "./instructions"
 export {
-  MI_MCP_URL_ENV,
   callMcpTool,
   formatMcpToolResult,
   listMcpTools,
@@ -53,7 +52,7 @@ export {
   type McpToolCallResult,
   type McpToolInfo,
 } from "./mcp-client"
-export { parseHarnessMcpModes, parseMcp, type HarnessMcpMode, type McpServer } from "./mcp"
+export { MI_MCP_URL_ENV, parseHarnessMcpModes, parseMcp, type HarnessMcpMode, type McpServer } from "./mcp"
 export { MI_SERVER, MI_TOOLS, type MiTool } from "./delegation"
 export {
   BUILTIN_SKILL_HARNESSES,
